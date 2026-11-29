@@ -79,6 +79,7 @@ class ScreenElement(BaseModel):
     label: str
     state: str | None = None
     action: str | None = None
+    condition: str | None = None
 
 
 # A02 출력 구조

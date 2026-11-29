@@ -136,6 +136,13 @@ def generate_screen_plan_with_ai(planning: PlanningInput, project_id: str) -> Sc
         - 화면 상단에는 제목과 주요 정보를, 주요 작업 영역에는 핵심 콘텐츠와 사용자 입력을 배치하도록 설계합니다.
         - 주요 행동과 보조 행동을 구분하고, 주요 행동이 시각적으로 강조되도록 구성합니다.
         - 반복되는 UI 요소는 일관된 컴포넌트 유형을 사용합니다.
+        - 요소의 state는 해당 요소가 적용되는 화면 전체 상태를 의미합니다.
+        - 요소의 state는 반드시 해당 화면의 states 목록에 존재하는 값을 사용합니다.
+        - 특정 화면 상태에 종속되지 않는 공통 요소의 state는 null로 설정합니다.
+        - 요소의 표시, 숨김, 활성화, 비활성화, 입력 가능 여부 등의 조건은 condition에 작성합니다.
+        - condition에 작성해야 할 내용을 state에 작성하지 않습니다.
+        - 적용 조건이 없는 요소의 condition은 null로 설정합니다.
+        - condition은 반드시 입력 기획서의 요구사항 및 정책에 근거하여 작성합니다.
 
         5. 화면 상태(states) 및 예외 처리
         - 각 화면에는 기본 상태(default)를 포함합니다.
@@ -145,7 +152,10 @@ def generate_screen_plan_with_ai(planning: PlanningInput, project_id: str) -> Sc
         - 사용자에게 보여줄 안내 문구는 간결하고 이해하기 쉽게 작성합니다.
         - 메시지 작성 시 원래 정책의 의미를 변경하지 않습니다.
         - 재시도나 복구 동작은 기획서에서 허용한 경우에만 추가합니다. 동일한 예외 상태를 복사하지 않습니다.
-
+        - states는 화면 전체의 상태를 정의합니다.
+        - 개별 UI 요소의 표시 및 활성화 조건을 화면 전체 상태와 혼동하지 않습니다.
+        - 단순히 UI 요소의 상태 참조 검증을 통과하기 위해 불필요한 화면 상태를 추가하지 않습니다.
+        
         6. 화면 이동(next_screens)
         - 사용자 행동과 user_experience.flow를 기준으로 화면 간 이동 관계를 정의합니다.
         - next_screens에는 실제 생성한 화면 ID만 사용합니다.
@@ -172,6 +182,8 @@ def generate_screen_plan_with_ai(planning: PlanningInput, project_id: str) -> Sc
         - 기획서에 없는 기능이 추가되지 않아야 합니다.
         - 각 화면의 elements, states, next_screens는 ScreenPlan 모델의 타입과 구조를 따라야 합니다.
         - 정보가 부족하더라도 임의로 사실을 만들어 검증을 통과시키지 않습니다.
+        - 모든 요소의 state는 null이거나 해당 화면의 states 목록에 존재해야 합니다.
+        - 개별 UI 요소의 적용 조건은 condition에 작성해야 합니다.
 
         [출력 규칙]
         - ScreenPlan Pydantic 모델에 맞는 JSON을 생성합니다.
