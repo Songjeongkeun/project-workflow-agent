@@ -1,6 +1,6 @@
 """3.2 프로젝트, 3.3 대화, 3.8 멤버와 역할."""
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
 from db import fetch_all, fetch_one, get_connection
@@ -8,6 +8,7 @@ from services import artifacts, jobs, members, planning, sessions, views
 
 router = APIRouter(prefix="/api/projects", tags=["projects"])
 
+MAX_TXT_BYTES = 500_000
 
 # ── 프로젝트 ──────────────────────────────────────────────
 
@@ -15,6 +16,20 @@ router = APIRouter(prefix="/api/projects", tags=["projects"])
 class ProjectRequest(BaseModel):
     name: str
 
+def _read_txt(file: UploadFile) -> str:
+    """올린 txt 파일을 글로 바꾼다. UTF-8을 먼저 보고, 안 되면 Windows메모장 기본으로 읽는다."""
+
+    if not(file.filename or "").lower().endswith(".txt"):
+        raise HTTPException(status_code=400, detail="txt 파일만 올릴 수 있습니다.")
+    raw = file.file.read(MAX_TXT_BYTES + 1)
+    if len(raw) > MAX_TXT_BYTES:
+        raise HTTPException(status_code=413, detail="파일이 너무 큽니다 (500KB 까지)")
+    for encoding in ("utf-8-sig", "cp949"):
+        try:
+            return raw.decode(encoding).replace("\r\n", "\n").strip()
+        except UnicodeDecodeError:
+            pass
+    raise HTTPException(status_code=400, detail="파일을 읽을 수 없습니다. UTF-8로 저장해주세요.")
 
 def _updated_at(conn, project: dict) -> str:
     """마지막 메시지나 에이전트 작업 시각. 없으면 만든 시각."""
@@ -134,6 +149,19 @@ def post_message(pid: int, body: MessageRequest, request: Request):
     jobs.submit_a01(pid)
     return {"message_id": message_id}
 
+@router.post("/{pid}/messages/file", status_code=202)
+def post_message_file(pid: int, request: Request, file: UploadFile = File(...), kind: str = Form("description"), note: str = Form("")):
+    if kind == "answer":
+        raise HTTPException(status_code=400, detail="질문에 대한 답은 입력창으로 보내 주세요.")
+    with get_connection() as conn:
+        # 로그인과 프로젝트 권한을 먼저 본 뒤에 파일을 읽는다
+        user = sessions.get_login_user(conn, request)
+        project, _ = members.project_access(conn, pid, user)
+        text = "\n\n".join(p for p in (note.strip(), _read_txt(file)) if p)
+        message_id = planning.receive_message(conn, project, user, kind, text, [])
+
+    jobs.submit_a01(pid)
+    return {"message_id": message_id}
 
 # ── 멤버와 역할 ───────────────────────────────────────────
 

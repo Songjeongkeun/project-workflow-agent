@@ -22,7 +22,8 @@ def commit_exists(repository: str, sha: str) -> bool:
     try:
         out = _call("get_commit", {"owner": owner, "repo": repo, "sha": sha})
     except McpError as e:
-        if "404" in str(e) or "No commit found" in str(e):
+        # 404·422: 그 커밋이 없음, 409: 저장소가 비어 있음 (아직 아무것도 올리지 않음)
+        if any(s in str(e) for s in ("404", "No commit found", "Repository is empty")):
             return False
         raise
     return isinstance(out, dict) and out.get("sha", "").startswith(sha)

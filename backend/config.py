@@ -50,12 +50,16 @@ ALLOWED_COMMANDS = [
 # 배포 전에 docker-compose.yml을 검사한다. 서버에서는 꼭 true. False면 폴더에서 바로 실행(개발용)
 USE_CONTAINER = os.getenv("ORBIT_USE_CONTAINER", "false") == "true"
 
-# A01 기획 에이전트: "stub"(임시, 기본) 또는 "planning_agent"(저장소의 planning_agent, OPENAI_API_KEY 필요)
+# A01 기획 에이전트: "stub"(임시, 기본) 또는 "planning_agent"(저장소의 planning_agent, ANTHROPIC_API_KEY 사용)
 A01_AGENT = os.getenv("ORBIT_A01_AGENT", "stub")
 SANDBOX_IMAGE = os.getenv("ORBIT_SANDBOX_IMAGE", "orbit-runner:1")
 SANDBOX_USER = os.getenv("ORBIT_SANDBOX_USER", "1000:1000")  # 서버 사용자(jeongkeun)의 uid:gid
 SANDBOX_MEMORY = os.getenv("ORBIT_SANDBOX_MEMORY", "2g")
 SANDBOX_CPUS = os.getenv("ORBIT_SANDBOX_CPUS", "2")
+
+
+# A02 디자인 에이전트:
+A02_AGENT = os.getenv("ORBIT_A02_AGENT", "stub")
 
 # -- 게시와 배포 대상 (04 6장, 7.3) --
 # 생성 서비스를 올릴 GitHub 테스트 저장소 "owner/name". 비어 있으면 게시(push)를 막는다

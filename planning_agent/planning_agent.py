@@ -5,8 +5,9 @@ from functools import cached_property
 from hashlib import sha256
 import json
 import os
+import re
 
-from openai import APIConnectionError, APIStatusError, ContentFilterFinishReasonError, LengthFinishReasonError, OpenAI
+import anthropic
 from pydantic import ValidationError
 
 from core.planning_logic import (
@@ -26,7 +27,9 @@ from updates.answer_flow import AnswerInterpretation
 from questions.decision_flow import BoundDecisionAnswer, BoundDecisionReview
 
 
-DEFAULT_MODEL = 'gpt-5.6-luna'
+DEFAULT_MODEL = 'claude-opus-5-5'
+# 구조화 출력 문법이 너무 커서 거절된 응답 모델. 다음부터는 바로 JSON 직접 검증 방식으로 부른다
+TOO_LARGE_FOR_STRUCTURED: set = set()
 
 
 def classification_prompt():
@@ -58,6 +61,18 @@ def coverage_prompt():
     return """원문→후보의 누락, 후보→원문 근거·왜곡·분류 오류를 모두 검토한다. source_segments의 모든 문장 번호를 정확히 한 번 coverage로 다루고 독립된 사실마다 description,disposition,targets,reason을 반환한다. represented는 교정 후 실제 저장된 관련 path/item을 지정한다. unresolved는 명시 사실 누락 또는 검증 실패이므로 issues에도 기록한다. not_requirement는 요구사항이 아닌 문장, undecided는 실제 미정/보류 결정(추측 금지)이며 각각 이유를 적는다. 미정 필드에 아직 질문이 없을 수 있으며 중요도와 질문 필요성은 후속 단계에서 판단한다. 존재하는 값만으로 의미가 보존됐다고 판단하지 않는다. 기존/교정 행 키와 기능 관계를 확인한다. 한 사실이 서로 다른 의미 역할을 갖는 경우 해당 필드의 누락도 확인한다. 데이터 항목의 입력자·용도·형식·필수 여부·기능 관계, 전달 플랫폼과 접근 방식, 기존 값·목록 원소의 보존은 독립적으로 확인한다. data_reviews와 field_reviews는 실제 수정·불확실성·중복·근거 문제가 있어 세부 영수증이 필요한 대상만 반환한다(일반 검토에서 문제없으면 []). 명시된 중요한 사실은 이 영수증이 없더라도 coverage와 최종 후보/교정으로 반드시 검증한다."""
 
 
+def model_name() -> str:
+    """사용할 Claude 모델. .env의 ANTHROPIC_MODEL로 바꿀 수 있다."""
+    return os.getenv('ANTHROPIC_MODEL', '').strip() or DEFAULT_MODEL
+
+
+def output_config() -> dict:
+    """생각(thinking) 수준. Claude는 답하기 전에 생각하고 그 토큰도 max_tokens에 포함된다.
+    추출·검토 작업은 깊은 추론이 필요 없어 기본을 low로 두어 길이 한도(response_length)를 넘지 않게 한다.
+    .env의 ANTHROPIC_EFFORT로 바꿀 수 있다: low | medium | high | xhigh | max"""
+    return {'effort': os.getenv('ANTHROPIC_EFFORT', '').strip() or 'low'}
+
+
 def system_prompt() -> str:
     """모든 모델 호출에 사용할 공통 프롬프트를 반환한다."""
     return """너는 서비스와 분야에 관계없이 요구사항을 구조화하는 Planning Agent다.
@@ -86,10 +101,11 @@ class OpenAIExtractor:
     @cached_property
     def client(self):
         """client 관련 작업을 수행한다"""
-        key = os.getenv('OPENAI_API_KEY', '').strip()
-        if not key or key == 'YOUR_OPENAI_API_KEY':
-            raise ModelError('.env의 OPENAI_API_KEY에 기존 API 키를 설정해 줘.')
-        return OpenAI(api_key=key, timeout=120.0, max_retries=0)
+        key = os.getenv('ANTHROPIC_API_KEY', '').strip()
+        if not key or key == 'YOUR_ANTHROPIC_API_KEY':
+            raise ModelError('.env의 ANTHROPIC_API_KEY에 API 키를 설정해 줘.')
+        # 재시도는 그래프의 복구 단계가 직접 하므로 SDK 자체 재시도는 끈다
+        return anthropic.Anthropic(api_key=key, timeout=300.0, max_retries=0)
 
     def __call__(self, payload: dict) -> Extraction:
         """입력 유형에 따라 추출 또는 수정 함수를 실행한다."""
@@ -349,58 +365,74 @@ corrections.records는 실패 대상에 한정한다. path, item, value, quotes,
         except (TypeError, ValueError) as exc:
             raise ModelError('모델 요청 데이터가 JSON으로 직렬화되지 않아.',
                              kind='request_payload', issues=['non_json_serializable_payload']) from exc
+        # OpenAI의 system + developer 두 메시지를 Claude의 system 하나로 합친다
+        system = system_prompt() + '\n\n' + prompt
+        messages = [{'role': 'user', 'content': serialized_payload}]
         try:
-            completion = self.client.chat.completions.parse(
-                model=os.getenv('OPENAI_MODEL', '').strip() or DEFAULT_MODEL,
-                messages=[
-                    {'role': 'system', 'content': system_prompt()},
-                    {'role': 'developer', 'content': prompt},
-                    {'role': 'user', 'content': serialized_payload},
-                ],
-                response_format=response_format,
-            )
-        except APIConnectionError as exc:
-            raise ModelError('모델 서버 연결 또는 응답 시간이 초과됐어.', kind='connection') from exc
-        except APIStatusError as exc:
-            status = exc.status_code
-            if status in (408, 409) or 500 <= status <= 599:
-                kind = 'server_transient'
-            elif status == 429:
-                kind = 'rate_limit'
-                body = getattr(exc,'body',None)
-                details = body.get('error',body) if isinstance(body,dict) else {}
-                code = getattr(exc,'code',None) or (details.get('code') if isinstance(details,dict) else None)
-                headers = getattr(getattr(exc,'response',None),'headers',{}) or {}
-                retry_after = headers.get('retry-after')
-                try:
-                    delay = float(retry_after) if retry_after is not None else 1.0
-                except (TypeError,ValueError):
-                    delay = -1.0
-                if code == 'rate_limit_exceeded' and 0 <= delay <= 10:
-                    error = ModelError('일시적인 모델 요청량 제한에 도달했어.',kind='rate_limited_transient')
-                    error.retry_after = delay
-                    raise error from exc
+            if response_format in TOO_LARGE_FOR_STRUCTURED:
+                response, parsed = self._request_json(system, messages, response_format)
             else:
-                kind = 'request_rejected'
+                try:
+                    # Claude 구조화 출력: Pydantic 모델(response_format)에 맞춘 응답을 받아 검증까지 한다
+                    response = self.client.messages.parse(
+                        model=model_name(), max_tokens=16000, system=system, messages=messages,
+                        output_format=response_format, output_config=output_config(),
+                    )
+                    parsed = response.parsed_output
+                except anthropic.BadRequestError as exc:
+                    # 스키마가 커서 구조화 출력 문법을 만들 수 없으면, 스키마를 프롬프트로 주고 JSON을 직접 검증한다
+                    if 'grammar is too large' not in str(exc):
+                        raise
+                    TOO_LARGE_FOR_STRUCTURED.add(response_format)
+                    response, parsed = self._request_json(system, messages, response_format)
+        except anthropic.APIConnectionError as exc:  # 응답 시간 초과(APITimeoutError)도 여기에 포함
+            raise ModelError('모델 서버 연결 또는 응답 시간이 초과됐어.', kind='connection') from exc
+        except anthropic.RateLimitError as exc:
+            headers = getattr(getattr(exc, 'response', None), 'headers', {}) or {}
+            retry_after = headers.get('retry-after')
+            try:
+                delay = float(retry_after) if retry_after is not None else 1.0
+            except (TypeError, ValueError):
+                delay = -1.0
+            if 0 <= delay <= 10:
+                error = ModelError('일시적인 모델 요청량 제한에 도달했어.', kind='rate_limited_transient')
+                error.retry_after = delay
+                raise error from exc
+            raise ModelError('모델 요청량 제한에 도달했어. 사용 한도를 확인해 줘.', kind='rate_limit') from exc
+        except anthropic.APIStatusError as exc:
+            status = exc.status_code
+            kind = 'server_transient' if status in (408, 409) or status >= 500 else 'request_rejected'
             raise ModelError(f'모델 요청에 실패했어 (HTTP {status}). 키·모델·사용 한도를 확인해 줘.', kind=kind) from exc
         except (ValidationError, json.JSONDecodeError) as exc:
             raise ModelError('모델 응답 형식을 읽을 수 없었어.', kind='response_schema') from exc
-        except LengthFinishReasonError as exc:
-            raise ModelError('모델 응답 길이 한도를 초과했어. 문서를 나누거나 모델 설정을 확인해 줘.', kind='response_length') from exc
-        except ContentFilterFinishReasonError as exc:
-            raise ModelError('모델 응답이 안전 필터에서 중단됐어.', kind='content_filter') from exc
-        usage = getattr(completion, 'usage', None)
+        usage = getattr(response, 'usage', None)
         if usage is not None and getattr(self, '_usage_trace', None):
-            self._usage_trace('token_usage', {'input_tokens': getattr(usage, 'prompt_tokens', None),
-                'output_tokens': getattr(usage, 'completion_tokens', None), 'total_tokens': getattr(usage, 'total_tokens', None)})
-        if not completion.choices:
-            raise ModelError('모델이 응답을 반환하지 않았어.', kind='response_schema')
-        message = completion.choices[0].message
-        if getattr(message, 'refusal', None):
+            self._usage_trace('token_usage', {'input_tokens': usage.input_tokens, 'output_tokens': usage.output_tokens,
+                'total_tokens': usage.input_tokens + usage.output_tokens})
+        if response.stop_reason == 'max_tokens':
+            raise ModelError('모델 응답 길이 한도를 초과했어. 문서를 나누거나 모델 설정을 확인해 줘.', kind='response_length')
+        if response.stop_reason == 'refusal':
             raise ModelError('모델이 요청에 대한 응답을 거부했어.', kind='refusal')
-        if not isinstance(message.parsed, response_format):
+        if not isinstance(parsed, response_format):
             raise ModelError('모델이 지정된 구조의 응답을 반환하지 않았어.', kind='response_schema')
-        return message.parsed
+        return parsed
+
+    def _request_json(self, system: str, messages: list, response_format):
+        """구조화 출력을 쓸 수 없는 큰 스키마: 스키마를 프롬프트에 넣고 받은 JSON을 Pydantic으로 검증한다.
+        검증에 실패하면 ValidationError → response_schema 오류로 바뀌어 그래프의 복구 단계가 다시 시도한다."""
+        schema = json.dumps(response_format.model_json_schema(), ensure_ascii=False)
+        response = self.client.messages.create(
+            model=model_name(), max_tokens=16000, output_config=output_config(),
+            system=system +'\n\n응답은 아래 JSON 스키마를 따르는 JSON 객체 하나만 출력한다. 코드 블록, 설명, 앞뒤 문장 없이 JSON만 쓴다.\n' + schema,
+            messages=messages,
+        )
+        text = ''.join(block.text for block in response.content if block.type == 'text').strip()
+        # 모델이 ```json 코드 블록으로 감싼 경우 벗긴다
+        fenced = re.fullmatch(r'```(?:json)?\s*(.*?)\s*```', text, re.S)
+        if fenced:
+            text = fenced.group(1)
+        parsed = response_format.model_validate_json(text) if response.stop_reason not in ('max_tokens', 'refusal') else None
+        return response, parsed
 
 
 
@@ -753,7 +785,7 @@ class PlanningProcessor:
         emit('input', lambda: {
             'source_name': source_name, 'source_digest': source.digest,
             'source_length': len(text),
-            'model': os.getenv('OPENAI_MODEL', '').strip() or DEFAULT_MODEL,
+            'model': model_name(),
             'extraction_prompt_sha256': sha256((OBJECT_EXTRACT if structured_path else OpenAIExtractor().extract()).encode('utf-8')).hexdigest(),
             'review_prompt_sha256': sha256((OBJECT_REVIEW if structured_path else OpenAIExtractor().review_source()).encode('utf-8')).hexdigest(),
             'system_prompt_sha256': sha256(system_prompt().encode('utf-8')).hexdigest(),

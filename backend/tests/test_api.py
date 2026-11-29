@@ -24,6 +24,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DB_PATH", tmp_path / "orbit.db")
     monkeypatch.setattr(config, "NOTIFY_ENABLED", False)  # .env에서 켜 두었어도 테스트는 Slack에 보내지 않는다
     monkeypatch.setattr(config, "AGENT_INLINE", True)  # 에이전트를 요청 안에서 바로 실행
+    monkeypatch.setitem(AGENTS, "plan", stubs.plan)  # .env에서 실제 A01을 켜 두어도 테스트는 임시 에이전트 (실제 API를 부르지 않게)
     # 서버 .env의 주소 값과 상관없이 같은 결과가 나오게 고정한다
     monkeypatch.setattr(config, "DEPLOY_HOST", "localhost")
     monkeypatch.setattr(config, "APP_URL", "http://localhost:5173")
@@ -376,3 +377,30 @@ def test_redeploy_tells_a05_to_skip_push(client, monkeypatch):
     assert seen["redeploy"] is True
     st = ok(client.get(f"/api/projects/{pid}/run", headers=kim))
     assert st["status"] == "done", st.get("failure")
+
+
+# ── txt 파일로 메시지 보내기 ──────────────────────────────
+
+
+def test_message_file_upload(client):
+    kim, out = login(client, "kim"), login(client, "out")
+    pid = ok(client.post("/api/projects", json={"name": "장비 대여"}, headers=kim), 201)["id"]
+    url = f"/api/projects/{pid}/messages/file"
+
+    def send(name, data: bytes, headers=kim, **form):
+        return client.post(url, files={"file": (name, data, "text/plain")}, data=form, headers=headers)
+
+    # 권한 먼저, 그다음 파일 검사 (로그인 쿠키를 지워야 '로그인 안 함'이 된다)
+    client.cookies.clear()
+    err(send("a.txt", b"x", headers={}), 401)
+    err(send("a.txt", b"x", headers=out), 403)
+    err(send("a.md", b"x"), 400, "txt 파일만")
+    err(send("a.txt", b"x" * 500_001), 413, "500KB")
+    err(send("a.txt", b"   \r\n "), 400, "내용을 입력")
+    err(send("a.txt", b"x", kind="answer"), 400, "입력창으로")
+
+    # UTF-8(BOM 포함)과 cp949(메모장) 모두 읽고, 입력창의 말을 앞에 붙인다. 줄바꿈은 \n으로
+    ok(send("a.txt", "﻿사내 장비 대여\r\n웹 서비스".encode("utf-8"), note="참고해 줘"), 202)
+    ok(send("b.txt", "모니터 반납 알림".encode("cp949")), 202)
+    bodies = [m["body"] for m in ok(client.get(f"/api/projects/{pid}/messages", headers=kim))["messages"] if m["sender"] == "user"]
+    assert bodies == ["참고해 줘\n\n사내 장비 대여\n웹 서비스", "모니터 반납 알림"]

@@ -14,59 +14,59 @@ from schemas import PlanningInput, ScreenPlan
 
 load_dotenv() 
 
-def generate_text(prompt: str) -> str:
-    """
-    Claude API에 프롬프트를 전달하고 텍스트 응답 반환
-    """
-    api_key = os.getenv("ANTHROPIC_API_KEY")
+# def generate_text(prompt: str) -> str:
+#     """
+#     Claude API에 프롬프트를 전달하고 텍스트 응답 반환
+#     """
+#     api_key = os.getenv("ANTHROPIC_API_KEY")
 
-    if not api_key:
-        raise ValueError("ANTHROPIC_API_KEY 환경 변수가 설정되지 않았습니다.")
+#     if not api_key:
+#         raise ValueError("ANTHROPIC_API_KEY 환경 변수가 설정되지 않았습니다.")
 
-    model = os.getenv(
-        "ANTHROPIC_MODEL", 
-        "claude-sonnet-5-5"
-    )
+#     model = os.getenv(
+#         "ANTHROPIC_MODEL", 
+#         "claude-sonnet-5-5"
+#     )
 
-    # Claude 클라이언트 생성
-    client = anthropic.Anthropic(api_key=api_key)
-    # client = anthropic.Anthropic(
-    #     api_key=api_key
-    #     default_headers={
-    #         "anthropic-workspace-id": os.environ["ANTHROPIC_WORKSPACE_ID"]
-    #     }
-    # )
+#     # Claude 클라이언트 생성
+#     client = anthropic.Anthropic(api_key=api_key)
+#     # client = anthropic.Anthropic(
+#     #     api_key=api_key
+#     #     default_headers={
+#     #         "anthropic-workspace-id": os.environ["ANTHROPIC_WORKSPACE_ID"]
+#     #     }
+#     # )
 
-    # API 요청
-    response = client.messages.create(
-        model=model,
-        max_tokens=8192,
-        messages=[{
-            "role": "user",
-            "content": prompt
-        }]
-    )
+#     # API 요청
+#     response = client.messages.create(
+#         model=model,
+#         max_tokens=8192,
+#         messages=[{
+#             "role": "user",
+#             "content": prompt
+#         }]
+#     )
 
-    # 응답 완료 검사
-    if response.stop_reason != "end_turn":
-        raise RuntimeError(f"응답이 정상적으로 완료되지 않았습니다.\n{response.stop_reason}")
+#     # 응답 완료 검사
+#     if response.stop_reason != "end_turn":
+#         raise RuntimeError(f"응답이 정상적으로 완료되지 않았습니다.\n{response.stop_reason}")
 
-    # 텍스트 추출
-    result = "\n".join(
-        block.text for block in response.content if block.type == "text"
-    )
+#     # 텍스트 추출
+#     result = "\n".join(
+#         block.text for block in response.content if block.type == "text"
+#     )
 
-    if not result:
-        raise RuntimeError("Claude의 텍스트 응답이 비어있습니다.")
+#     if not result:
+#         raise RuntimeError("Claude의 텍스트 응답이 비어있습니다.")
 
-    # 토큰 사용량 출력
-    print(
-        f"[토큰 사용량] "
-        f"입력: {response.usage.input_tokens}, "
-        f"출력: {response.usage.output_tokens}"
-    )
+#     # 토큰 사용량 출력
+#     print(
+#         f"[토큰 사용량] "
+#         f"입력: {response.usage.input_tokens}, "
+#         f"출력: {response.usage.output_tokens}"
+#     )
 
-    return result
+#     return result
 
 
 def generate_screen_plan_with_ai(planning: PlanningInput, project_id: str) -> ScreenPlan:

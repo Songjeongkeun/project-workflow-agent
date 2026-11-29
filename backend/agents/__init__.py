@@ -17,9 +17,16 @@ AGENTS = {
     "deploy": stubs.deploy,                # A05 배포
 }
 
-# A01을 실제 planning_agent로 (.env: ORBIT_A01_AGENT=planning_agent, OPENAI_API_KEY 필요)
+# A01을 실제 planning_agent로 (.env: ORBIT_A01_AGENT=planning_agent, ANTHROPIC_API_KEY 사용)
 # 설정하지 않으면 임시 에이전트를 쓴다. 테스트와 개발 PC가 모르게 OpenAI를 부르지 않게 하려는 것.
 if config.A01_AGENT == "planning_agent":
     from agents import a01_planner
 
     AGENTS["plan"] = a01_planner.plan
+
+# A02를 실제 design_agent로
+if config.A02_AGENT == "design_agent":
+    from agents import a02_designer
+
+    AGENTS["propose_scope"] = a02_designer.propose_scope
+    AGENTS["design"] = a02_designer.design

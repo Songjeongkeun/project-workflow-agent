@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import config
+from agents import AGENTS, stubs
 from db import fetch_all, get_connection, init_db, insert, update
 from main import app
 from services import notify, sessions
@@ -21,6 +22,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DB_PATH", tmp_path / "orbit.db")
     monkeypatch.setattr(config, "NOTIFY_ENABLED", False)    # 서버의 작업자는 보내지 않는다 (테스트가 직접 부른다)
     monkeypatch.setattr(config, "AGENT_INLINE", True)  # 에이전트를 요청 안에서 바로 실행
+    monkeypatch.setitem(AGENTS, "plan", stubs.plan)  # .env에서 실제 A01을 켜 두어도 테스트는 임시 에이전트 (실제 API를 부르지 않게)
     monkeypatch.setattr(config, "APP_URL", "http://localhost:5173")  # 서버 .env의 주소와 상관없이 고정
     monkeypatch.setattr(config, "DEPLOY_HOST", "localhost")
     monkeypatch.setattr(config, "SLACK_CHANNEL_ID", "C_TEAM")

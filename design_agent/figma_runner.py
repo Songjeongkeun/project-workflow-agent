@@ -1,27 +1,27 @@
-"""
-실행 : python figma_runner.py 기획서명_UI.json    
-python figma_runner.py EQUIPFLOW_TEST02_requirements_UI.json
+# """
+# 실행 : python figma_runner.py 기획서명_UI.json    
+# python figma_runner.py EQUIPFLOW_TEST02_requirements_UI.json
 
-Figma MCP (Codex)
-- Figma 디자인 생성
-- Figma 결과 검증
+# Figma MCP (Codex)
+# - Figma 디자인 생성
+# - Figma 결과 검증
 
-Codex CLI 확인 : codex --version
-"""
-import argparse
-import json
-import os
-import re
-import subprocess
-from pathlib import Path
-from urllib.parse import urlparse, parse_qs
-from schemas import ScreenPlan
-from figma_prompt import build_figma_prompt
-from codex_app_server import run_codex_with_approvals
+# Codex CLI 확인 : codex --version
+# """
+# import argparse
+# import json
+# import os
+# import re
+# import subprocess
+# from pathlib import Path
+# from urllib.parse import urlparse, parse_qs
+# from schemas import ScreenPlan
+# from figma_prompt import build_figma_prompt
+# from codex_app_server import run_codex_with_approvals
 
 
-BASE_DIR = Path(__file__).resolve().parent
-REGISTRY_DIR = BASE_DIR / "figma_projects"
+# BASE_DIR = Path(__file__).resolve().parent
+# REGISTRY_DIR = BASE_DIR / "figma_projects"
 
 """A02 Figma MCP 실행기.
 

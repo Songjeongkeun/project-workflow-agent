@@ -120,8 +120,8 @@ class TestOutput(TypedDict, total=False):
 
 
 class DeployOutput(TypedDict, total=False):
-    pushed_sha: str
+    pushed_sha: str         # 올린 커밋
     deployment_id: str
-    deployment_url: str
+    deployment_url: str     # 테스트 환경 주소
     summary: str
     usage: Usage
