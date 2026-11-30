@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 from extractor import ExtractionError
-from readers import read_input
+from readers import load_screen_plan, read_input
 from spec_generator import assign_feature_ids, derive_acceptance_criteria, generate_tech_spec
 
 
@@ -22,9 +22,10 @@ def main() -> int:
     p.add_argument("--stack", help="확정한 기술 스택 (예: 'FastAPI + SQLite')")
     p.add_argument("--criteria", help="완료 조건 JSON 파일 (생략하면 기획서의 기능별 완료 기준에서 자동 생성)")
     p.add_argument("--ui-doc", help="UI 기획서/화면 계획 파일 (.pdf .docx .md .txt)")
+    p.add_argument("--design-dir", help="피그마에서 페이지별로 뽑은 txt 폴더 (UI JSON과 함께 쓰면 문구·배치를 이 폴더 기준으로 구현)")
     p.add_argument("--update", metavar="JSON", help="이전 기술 명세 JSON (수정 모드)")
     p.add_argument("--no-tools", action="store_true", help="업무 영역 도구를 쓰지 않고 공통 점검 축만 사용 (비교용)")
-    p.add_argument("--model", help="모델 이름 (기본: .env의 OPENAI_MODEL)")
+    p.add_argument("--model", help="모델 이름 (기본: .env의 ANTHROPIC_MODEL 또는 OPENAI_MODEL)")
     args = p.parse_args()
 
     load = lambda path: json.loads(Path(path).read_text(encoding="utf-8"))  # noqa: E731
@@ -34,7 +35,7 @@ def main() -> int:
         spec, problems = generate_tech_spec(
             plan,
             acceptance_criteria=load(args.criteria) if args.criteria else derive_acceptance_criteria(plan) or None,
-            screen_plan=read_input(args.ui_doc) if args.ui_doc else None,
+            screen_plan=load_screen_plan(args.ui_doc, args.design_dir),
             tech_stack=args.stack,
             previous=load(args.update) if args.update else None,
             use_domain_tools=not args.no_tools,

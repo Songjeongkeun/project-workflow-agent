@@ -20,7 +20,7 @@ def assign_feature_ids(plan: dict[str, Any]) -> list[dict[str, Any]]:
     ID는 코드가 정하고 모델은 정하지 않는다 (같은 입력이면 항상 같은 ID).
     """
     feats = [f for f in (plan.get("release_scope") or {}).get("features") or []
-             if f.get("name") and f.get("included_in_release") is not False]
+            if f.get("name") and f.get("included_in_release") is not False]
     used = {f["id"] for f in feats if f.get("id")}
     out, n = [], 0
     for f in feats:

@@ -84,7 +84,7 @@ def run_with_tools(
             tools=[t.schema() for t in tools],
             tool_choice=tool_choice,
             response_format=rf,
-            # 일부 추론 모델은 Chat Completions에서 함수 도구와 추론을 같이 못 쓴다.
+            # (OpenAI 전용; Anthropic 어댑터는 무시한다) 일부 추론 모델은 함수 도구와 추론을 같이 못 쓴다.
             # 기본 "none", .env의 OPENAI_REASONING_EFFORT로 변경 (low/medium/high)
             reasoning_effort=os.environ.get("OPENAI_REASONING_EFFORT", "none"),
         )

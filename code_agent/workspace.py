@@ -17,6 +17,14 @@ MAX_LIST = 500
 OUTPUT_TAIL = 4000
 
 
+# 숨김 파일 중 비밀 값이 들어가지 않는 일반 설정 파일 (정확히 이 이름일 때만 허용)
+SAFE_DOTFILES = {
+    ".gitlab-ci.yml", ".gitignore", ".dockerignore", ".gitattributes", ".editorconfig",
+    ".env.example", ".env.sample", ".eslintrc", ".eslintrc.json", ".prettierrc", ".prettierrc.json",
+    ".nvmrc", ".python-version",
+}
+
+
 class ScopeError(Exception):
     pass
 
@@ -31,7 +39,10 @@ def normalize_path(rel: Any) -> str:
     p = PurePosixPath(rel)
     if any(part == ".." for part in p.parts):
         raise ValueError(f"상위 폴더(..)는 쓸 수 없습니다: {rel}")
-    if any(part.startswith(".") for part in p.parts):
+    # 폴더는 숨김이면 안 되고(.git/, .ssh/ 등), 파일은 허용 목록에 있는 설정 파일만 숨김 이름을 쓸 수 있다
+    hidden_dir = any(part.startswith(".") for part in p.parts[:-1])
+    hidden_file = p.parts and p.parts[-1].startswith(".") and p.parts[-1] not in SAFE_DOTFILES
+    if hidden_dir or hidden_file:
         raise ValueError(f"숨김 파일/폴더(.env, .git 등)는 쓸 수 없습니다: {rel}")
     if not p.parts:
         raise ValueError("경로가 비어 있습니다.")

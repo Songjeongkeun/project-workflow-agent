@@ -90,3 +90,50 @@ def read_input(path: str | Path) -> str:
     if suffix in {".txt", ".md", ".json", ""}:
         return p.read_text(encoding="utf-8")
     raise ExtractionError(f"지원하지 않는 파일 형식입니다: {suffix} (txt, md, json, pdf, docx만 가능)")
+
+
+MAX_PAGE_CHARS = 12_000   # 한 페이지 텍스트 상한
+MAX_DESIGN_CHARS = 60_000  # 폴더 전체 상한 (모델 입력 크기 보호)
+
+
+def read_design_dir(folder: str | Path) -> str:
+    """피그마에서 페이지별로 뽑은 txt 폴더를 하나의 문서로 합친다.
+
+    파일 이름 순으로 읽고, 각 파일을 `[디자인 페이지: 파일이름]` 머리 아래에 둔다.
+    (파일 이름에 SCR-001 같은 화면 ID나 화면 이름을 넣어 두면 모델이 UI JSON과 짝지을 수 있다.)
+    상한을 넘으면 뒤쪽을 자르고 그 사실을 문서 끝에 적는다.
+    """
+    d = Path(folder)
+    if not d.is_dir():
+        raise ExtractionError(f"디자인 폴더를 찾을 수 없습니다: {d}")
+    files = sorted(f for f in d.iterdir() if f.is_file() and f.suffix.lower() in {".txt", ".md"} and not f.name.startswith("."))
+    if not files:
+        raise ExtractionError(f"디자인 폴더에 txt/md 파일이 없습니다: {d}")
+    parts, total, skipped = [], 0, []
+    for f in files:
+        text = f.read_text(encoding="utf-8", errors="replace").strip()
+        if not text:
+            continue
+        if len(text) > MAX_PAGE_CHARS:
+            text = text[:MAX_PAGE_CHARS] + f"\n... (이 페이지는 {MAX_PAGE_CHARS}자에서 잘렸습니다)"
+        if total + len(text) > MAX_DESIGN_CHARS:
+            skipped.append(f.name)
+            continue
+        total += len(text)
+        parts.append(f"[디자인 페이지: {f.name}]\n{text}")
+    if skipped:
+        parts.append("[잘린 페이지 — 크기 상한 때문에 포함하지 못함: " + ", ".join(skipped) + "]")
+    return "\n\n".join(parts)
+
+
+def load_screen_plan(ui_doc: str | None = None, design_dir: str | None = None) -> str | None:
+    """UI JSON(구조)과 페이지별 디자인 텍스트(문구·배치)를 하나의 화면 계획 문서로 합친다. 둘 다 없으면 None."""
+    parts = []
+    if ui_doc:
+        parts.append(read_input(ui_doc))
+    if design_dir:
+        parts.append(
+            "=== 페이지별 디자인 텍스트 (피그마에서 추출한 원문. 문구와 배치는 이 내용을 우선한다) ===\n"
+            + read_design_dir(design_dir)
+        )
+    return "\n\n".join(parts) if parts else None
