@@ -46,6 +46,15 @@ def me(request: Request):
         }
 
 
+@router.get("/users")
+def list_users(request: Request):
+    """팀원 목록 (새 프로젝트에 초대할 사람 고르기). 로그인한 사람만, 이름과 아이디만 보여 준다."""
+    with get_connection() as conn:
+        sessions.get_login_user(conn, request)
+        rows = conn.execute("select id, login_id, name from users order by name").fetchall()
+        return {"users": [{"id": r["id"], "login_id": r["login_id"], "name": r["name"]} for r in rows]}
+
+
 @router.get("/health")
 def health():
     with get_connection() as conn:

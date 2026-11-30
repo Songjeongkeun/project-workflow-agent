@@ -140,7 +140,7 @@ function StatusNotice({ data, pid, busy, onRetry }) {
         <Box tone="warn" title={needAnswer ? "답해야 할 질문이 있습니다" : "기획서 확정을 기다리고 있습니다"}>
           {needAnswer
             ? "대화에서 질문에 답하면 기획서 초안이 갱신됩니다."
-            : "기획서 검토 화면에서 확정하면 실행이 시작됩니다."}
+            : "기획서 검토 화면에서 승인하면 실행이 시작됩니다."}
         </Box>
         <ActionRow button={<Button to={`/projects/${pid}/${needAnswer ? "chat" : "planning"}`}>{needAnswer ? "대화에서 보완하기" : "기획서 검토"}</Button>} />
       </>

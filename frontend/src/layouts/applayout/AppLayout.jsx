@@ -13,8 +13,15 @@ import styles from "./AppLayout.module.css";
 export default function AppLayout() {
   const { me, loading, logout } = useContext(AuthContext);
   const navigate = useNavigate();
-  // 승인함 대기 건수를 3초마다 갱신
+  // 결재 대기 건수를 3초마다 갱신
   const [, , liveMe] = useApi(me ? "/me" : null, POLL_MS);
+  // 왼쪽 메뉴의 진행 중 / 완료 프로젝트 개수
+  const [, , projectList] = useApi(me ? "/projects" : null, POLL_MS);
+  const allProjects = projectList?.projects ?? [];
+  const counts = {
+    active: allProjects.filter((p) => p.status !== "done").length,
+    done: allProjects.filter((p) => p.status === "done").length,
+  };
 
   const match = useMatch("/projects/:pid/*");
   const pid = match?.params.pid;
@@ -38,7 +45,7 @@ export default function AppLayout() {
 
   return (
     <div className={styles.shell}>
-      <Sidebar me={me} pending={pending} project={pid ? project : null} onLogout={handleLogout} />
+      <Sidebar me={me} pending={pending} counts={counts}project={pid ? project : null} onLogout={handleLogout} />
       <div className={styles.body}>
         <Header me={me} project={pid ? project : null} />
         <main className={styles.main}>

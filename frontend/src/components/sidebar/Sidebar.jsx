@@ -1,4 +1,4 @@
-import { NavLink } from "react-router-dom";
+import { Link, NavLink, useLocation } from "react-router-dom";
 import { rolesText } from "../../utils/labels";
 import styles from "./Sidebar.module.css";
 
@@ -13,22 +13,34 @@ const PROJECT_MENU = [
 ];
 
 // 왼쪽 메뉴 (어두운 색)
-// 위: 프로젝트 목록, 승인함(대기 건수)
+// 위: 프로젝트(진행 중 / 완료, 각 개수), 결재 대기(대기 건수)
 // 가운데: 프로젝트 안이면 프로젝트 이름과 그 프로젝트의 메뉴
 // 아래: 사용자 이름, 역할(프로젝트 안) 또는 아이디, 로그아웃
-export default function Sidebar({ me, pending, project, onLogout }) {
+export default function Sidebar({ me, pending, counts, project, onLogout }) {
   const linkClass = ({ isActive }) => `${styles.link} ${isActive ? styles.active : ""}`;
   const base = project ? `/projects/${project.id}` : "";
+
+  // 프로젝트 목록은 ?view=active|done 으로 나눈다 (NavLink는 ?뒤를 보지 않아 직접 비교)
+  const location = useLocation();
+  const onList = location.pathname === "/projects";
+  const view = new URLSearchParams(location.search).get("view") === "done" ? "done" : "active";
+  const listClass = (name) => `${styles.link} ${onList && view === name ? styles.active : ""}`;
 
   return (
     <aside className={styles.sidebar}>
       <div className={styles.brand}>Orbit</div>
       <nav className={styles.nav}>
-        <NavLink to="/projects" end className={linkClass}>
-          프로젝트 목록
-        </NavLink>
+        <div className={styles.group}>
+          <div className={styles.groupTitle}>프로젝트</div>
+          <Link to="/projects?view=active" className={`${listClass("active")} ${styles.sub}`}>
+            진행 중인 프로젝트 <span className={styles.count}>{counts?.active ?? 0}</span>
+          </Link>
+          <Link to="/projects?view=done" className={`${listClass("done")} ${styles.sub}`}>
+            완료된 프로젝트 <span className={styles.count}>{counts?.done ?? 0}</span>
+          </Link>
+        </div>
         <NavLink to="/approvals" className={linkClass}>
-          승인함 <span className={styles.count}>{pending ?? 0}</span>
+          결재 대기 <span className={styles.count}>{pending ?? 0}</span>
         </NavLink>
       </nav>
 

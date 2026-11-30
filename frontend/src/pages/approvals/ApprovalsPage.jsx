@@ -16,11 +16,11 @@ import styles from "./ApprovalsPage.module.css";
 const targetPath = (item) => (item.gate === "G1" ? `/projects/${item.project_id}/planning` : `/approvals/${item.id}`);
 // "G2 화면 1개" 처럼 승인 지점과 대상
 const targetText = (item) => `${item.gate} ${item.summary}`;
-// G1 승인은 기획서 "확정"이라 부른다
+// 결재 대기에서는 G1도 다른 지점처럼 "승인"이라 부른다 (기획서 화면에서는 "확정")
 const decisionText = (item) =>
-  item.decision === "reject" ? "반려" : item.decision === "carry_over" ? "승계" : item.gate === "G1" ? "확정" : "승인";
+  item.decision === "reject" ? "반려" : item.decision === "carry_over" ? "승계" : "승인";
 
-// 승인함 (SCR-006). 탭은 주소(?view=done)에 남겨 새로고침해도 유지한다.
+// 결재 대기 (SCR-006, 예전 이름 승인함). 탭은 주소(?view=done)에 남겨 새로고침해도 유지한다.
 // data = { items: [{ id, project_id, project_name, gate, role, summary, requested_at, decision?, comment?, decided_at? }] }
 export default function ApprovalsPage() {
   const { me } = useContext(AuthContext);
@@ -41,7 +41,7 @@ export default function ApprovalsPage() {
   return (
     <div className={styles.page}>
       <PageTitle
-        title="승인함"
+        title="결재 대기"
         sub={view === "pending" ? "내 역할에 도착한 요청만 표시합니다." : "내가 승인하거나 반려한 요청입니다."}
       />
       <Tabs items={tabs} value={view} onChange={(v) => setParams(v === "done" ? { view: "done" } : {})} />

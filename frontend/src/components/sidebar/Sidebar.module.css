@@ -10,6 +10,10 @@
   display: flex; justify-content: space-between; align-items: center;
   height: 42px; padding: 0 16px; border-radius: 6px; color: var(--nav-text); font-size: 14px;
 }
+/* 프로젝트 묶음: 제목 아래에 진행 중 / 완료 메뉴를 들여 쓴다 */
+.group { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+.groupTitle { padding: 0 16px; font-size: 12px; font-weight: 700; line-height: 28px; color: var(--nav-text); opacity: 0.7; }
+.sub { padding-left: 28px; }
 .link:hover { color: #fff; text-decoration: none; background: rgba(255, 255, 255, 0.04); }
 .active, .active:hover { background: var(--nav-active-bg); color: var(--nav-active-text); font-weight: 700; }
 .count {
@@ -41,6 +45,9 @@
   }
   .brand { font-size: 20px; line-height: 32px; padding: 0 8px 0 4px; margin: 0; }
   .nav { flex-direction: row; }
+  .group { flex-direction: row; margin: 0; }
+  .groupTitle { display: none; }
+  .sub { padding-left: 10px; }
   .link { height: 36px; padding: 0 10px; gap: 6px; white-space: nowrap; }
   .user { margin: 0 0 0 auto; padding: 0; border-top: none; flex-direction: row; align-items: center; gap: 8px; }
   .userSub { display: none; }

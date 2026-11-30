@@ -12,8 +12,14 @@ router = APIRouter(prefix="/api/projects", tags=["projects"])
 # ── 프로젝트 ──────────────────────────────────────────────
 
 
+class NewMember(BaseModel):
+    login_id: str
+    roles: list[str] = Field(default_factory=list)
+
+
 class ProjectRequest(BaseModel):
     name: str
+    members: list[NewMember] = Field(default_factory=list)  # 만들면서 같이 초대할 팀원
 
 
 def _updated_at(conn, project: dict) -> str:
@@ -47,7 +53,14 @@ def list_projects(request: Request):
 def create_project(body: ProjectRequest, request: Request):
     with get_connection() as conn:
         user = sessions.get_login_user(conn, request)
-        return {"id": members.create_project(conn, body.name, user)}
+        pid = members.create_project(conn, body.name, user)
+        # 같이 초대할 팀원. 한 명이라도 실패하면 오류가 나서 프로젝트도 만들어지지 않는다 (같은 연결에서 되돌림)
+        project = fetch_one(conn, "select * from projects where id = ?", (pid,))
+        for m in body.members:
+            if m.login_id.strip() == user["login_id"]:
+                continue  # 만든 사람은 이미 멤버
+            members.invite(conn, project, user, m.login_id, m.roles, None)
+        return {"id": pid}
 
 
 @router.get("/{pid}")
