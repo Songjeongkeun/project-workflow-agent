@@ -28,7 +28,10 @@ export default function Sidebar({ me, pending, counts, project, onLogout }) {
 
   return (
     <aside className={styles.sidebar}>
-      <div className={styles.brand}>Orbit</div>
+      {/* 로고를 누르면 메인 화면(진행 중인 프로젝트)으로 */}
+      <Link to="/projects?view=active" className={styles.brand}>
+        Orbit
+      </Link>
       <nav className={styles.nav}>
         <div className={styles.group}>
           <div className={styles.groupTitle}>프로젝트</div>

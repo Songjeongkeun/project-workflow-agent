@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import config
+from agents import AGENTS, stubs
 from db import fetch_all, get_connection, init_db, insert, update
 from main import app
 from services import notify, sessions
@@ -21,6 +22,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DB_PATH", tmp_path / "orbit.db")
     monkeypatch.setattr(config, "NOTIFY_ENABLED", False)    # 서버의 작업자는 보내지 않는다 (테스트가 직접 부른다)
     monkeypatch.setattr(config, "AGENT_INLINE", True)  # 에이전트를 요청 안에서 바로 실행
+    monkeypatch.setitem(AGENTS, "plan", stubs.plan)  # .env에서 실제 A01을 켜 두어도 테스트는 임시 에이전트 (실제 API를 부르지 않게)
     monkeypatch.setattr(config, "APP_URL", "http://localhost:5173")  # 서버 .env의 주소와 상관없이 고정
     monkeypatch.setattr(config, "DEPLOY_HOST", "localhost")
     monkeypatch.setattr(config, "SLACK_CHANNEL_ID", "C_TEAM")
@@ -80,6 +82,8 @@ def test_events_follow_the_run(client):
     assert ok(client.get(f"/api/projects/{pid}/run", headers=kim))["status"] == "done"
 
     assert sent_events() == [
+        ("project_created", "U_KIM"),                           # 프로젝트 만듦: 만든 사람
+        ("member_joined", "U_LEE"), ("member_joined", "U_PARK"), ("member_joined", "U_CHOI"),  # 초대된 멤버
         ("a01_done", "U_KIM"), ("a01_done", "U_KIM"),          # 초안 v1, v2
         ("scope_waiting", "U_LEE"),                             # Figma 범위 확인
         ("g2_requested", "U_LEE"),                              # G2
@@ -99,8 +103,8 @@ def test_events_follow_the_run(client):
     # 보내기: 켜고 가짜 보내기 함수로 모두 보낸다
     config.NOTIFY_ENABLED = True
     got = []
-    assert notify.send_pending(sender=lambda to, text: got.append(to)) == 11
-    assert len(got) == 11
+    assert notify.send_pending(sender=lambda to, text: got.append(to)) == 15
+    assert len(got) == 15
     assert notify.send_pending(sender=lambda to, text: got.append(to)) == 0  # 이미 보낸 것은 다시 안 보낸다
 
 
@@ -194,8 +198,8 @@ def test_notion_pages_follow_the_run(client, monkeypatch):
     config.NOTIFY_ENABLED = True
     fake = FakeNotion()
     fake.fail_next = "rate_limited for ntn_secret-token"       # 처음 실제로 게시하는 것(확정 기획서)은 실패한다
-    # Slack 9 + Notion 3 (초안 v1·v2는 더 새 확정본이 있어 건너뛰고, 확정본은 실패)
-    assert notify.send_pending(sender=lambda to, text: None, notion=fake) == 12
+    # Slack 13(만듦 1, 초대 3 포함) + Notion 3 (초안 v1·v2는 더 새 확정본이 있어 건너뛰고, 확정본은 실패)
+    assert notify.send_pending(sender=lambda to, text: None, notion=fake) == 16
 
     with get_connection() as conn:
         rows = fetch_all(conn, "select event, status, last_error from notifications where channel = 'notion' order by id")

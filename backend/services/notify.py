@@ -238,6 +238,45 @@ def deployed(conn, run: dict, results: list[dict]) -> None:
             notion_docs.deploy(run, results, _criteria(conn, p["id"]), record), run_id=run["id"])
 
 
+def _roles_line(conn, project_id: int, user_id: int) -> str:
+    roles = members.roles_of(conn, project_id, user_id)
+    return "맡은 역할: " + (", ".join(members.role_label(r) for r in roles) if roles else "아직 없음")
+
+
+def _github_line(project: dict, invite: dict | None) -> str:
+    """GitHub 협력자 초대를 보냈으면 수락 안내 한 줄 (초대 메일은 GitHub이 따로 보낸다)."""
+    if not invite:
+        return ""
+    return (f"\nGitHub 저장소 {project['repository']}에 협력자로 초대했습니다. "
+            f"7일 안에 수락해 주세요: {invite['url']}")
+
+
+def project_created(conn, project: dict, creator: dict, invite: dict | None = None) -> None:
+    """프로젝트를 만듦 → 만든 사람에게 Slack 개인 메시지.
+
+    저장소는 토큰 주인 계정에 생기므로, 다른 사람이 만들면 만든 사람도 협력자 초대(invite)를 받는다.
+    """
+    repo = f"\nGitHub 저장소: https://github.com/{project['repository']}" if project.get("repository") else ""
+    text = (
+        f"[{project['name']}] 프로젝트를 만들었습니다.\n"
+        f"{_roles_line(conn, project['id'], creator['id'])}{repo}\n"
+        f"대화에서 만들 서비스를 설명하면 기획이 시작됩니다: {link('/projects/' + str(project['id']) + '/chat')}"
+        f"{_github_line(project, invite)}"
+    )
+    enqueue(conn, project["id"], "project_created", f"p{project['id']}-created", text, user_ids=(creator["id"],))
+
+
+def member_joined(conn, project: dict, user: dict, by: dict, invite: dict | None = None) -> None:
+    """프로젝트 멤버로 초대됨 → 그 사람에게 Slack 개인 메시지. GitHub 협력자 초대도 했으면 한 메시지에 같이 쓴다."""
+    text = (
+        f"[{project['name']}] 프로젝트에 초대됐습니다 (초대한 사람: {by['name']}).\n"
+        f"{_roles_line(conn, project['id'], user['id'])}\n"
+        f"프로젝트 보기: {run_page(project)}"
+        f"{_github_line(project, invite)}"
+    )
+    enqueue(conn, project["id"], "member_joined", f"p{project['id']}-joined-{user['id']}", text, user_ids=(user["id"],))
+
+
 def github_invited(conn, project: dict, user: dict, invite: dict) -> None:
     """GitHub 저장소 협력자로 초대함 → 그 사람에게 Slack 개인 메시지 (초대 메일은 GitHub이 따로 보낸다)."""
     text = (

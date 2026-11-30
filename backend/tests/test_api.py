@@ -459,9 +459,13 @@ def test_github_collaborator_invites(client, monkeypatch):
     # kim은 초대되고, lee는 아이디가 틀려 실패 목록에, park은 GitHub 아이디가 없어 건너뜀. 프로젝트는 그대로
     assert sent == [("Songjeongkeun/room", "kim-gh")]
     assert len(out["github_failures"]) == 1 and "이디자인" in out["github_failures"][0]
+    # Slack: 만든 사람(kim)에게 "만들었습니다" + GitHub 수락 링크, 같이 초대한 lee에게 "초대됐습니다" (GitHub은 실패라 링크 없음)
+    # park은 Slack ID가 없어 쌓이지 않는다. 생성 때는 GitHub 안내를 따로 보내지 않는다
     with get_connection() as conn:
-        rows = conn.execute("select recipient, payload from notifications where event = 'github_invited'").fetchall()
-    assert [r["recipient"] for r in rows] == ["UKIM"] and "invitations" in rows[0]["payload"]
+        rows = {r["recipient"]: r for r in conn.execute("select recipient, event, payload from notifications where channel = 'slack'")}
+    assert set(rows) == {"UKIM", "ULEE"}
+    assert rows["UKIM"]["event"] == "project_created" and "invitations" in rows["UKIM"]["payload"] and "기획" in rows["UKIM"]["payload"]
+    assert rows["ULEE"]["event"] == "member_joined" and "디자인" in rows["ULEE"]["payload"] and "invitations" not in rows["ULEE"]["payload"]
 
     # 멤버 화면에서 아이디를 고치면 다시 초대한다. 같은 값이면 다시 보내지 않는다
     members_view = ok(client.get(f"/api/projects/{pid}/members", headers=kim))
@@ -470,8 +474,13 @@ def test_github_collaborator_invites(client, monkeypatch):
     assert ok(client.patch(f"/api/projects/{pid}/members/{lee_id}", json={"github_login": "lee-gh"}, headers=kim))["github_failures"] == []
     ok(client.patch(f"/api/projects/{pid}/members/{lee_id}", json={"github_login": "lee-gh"}, headers=kim))
     assert sent[-1] == ("Songjeongkeun/room", "lee-gh") and len(sent) == 2
+    with get_connection() as conn:  # 아이디를 고쳐 다시 초대하면 GitHub 안내만 따로 간다
+        assert [r["recipient"] for r in conn.execute("select recipient from notifications where event = 'github_invited'")] == ["ULEE"]
     err(client.patch(f"/api/projects/{pid}/members/{lee_id}", json={"github_login": "bad id!"}, headers=kim), 400, "GitHub 아이디")
 
     # 나중에 초대하는 멤버도 GitHub 아이디를 함께 넣으면 협력자로 초대된다
-    ok(client.post(f"/api/projects/{pid}/members", json={"login_id": "choi", "roles": ["deployer"], "github_login": "choi-gh"}, headers=kim), 201)
+    ok(client.post(f"/api/projects/{pid}/members", json={"login_id": "choi", "roles": ["deployer"], "github_login": "choi-gh", "slack_user_id": "UCHOI"}, headers=kim), 201)
     assert sent[-1] == ("Songjeongkeun/room", "choi-gh")
+    with get_connection() as conn:  # 초대 알림 하나에 역할과 GitHub 수락 링크가 같이 들어간다
+        rows = conn.execute("select event, payload from notifications where recipient = 'UCHOI'").fetchall()
+    assert [r["event"] for r in rows] == ["member_joined"] and "배포" in rows[0]["payload"] and "invitations" in rows[0]["payload"]

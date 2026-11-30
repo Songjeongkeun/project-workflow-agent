@@ -4,7 +4,8 @@
   display: flex; flex-direction: column; padding: 25px 16px 6px;
   position: sticky; top: 0; height: 100vh; overflow-y: auto;
 }
-.brand { color: #fff; font-weight: 700; font-size: 26px; line-height: 42px; padding: 0 12px; margin-bottom: 23px; }
+.brand { display: block; color: #fff; font-weight: 700; font-size: 26px; line-height: 42px; padding: 0 12px; margin-bottom: 23px; text-decoration: none; cursor: pointer; }
+.brand:hover { color: #fff; text-decoration: none; }
 .nav { display: flex; flex-direction: column; gap: 4px; }
 .link {
   display: flex; justify-content: space-between; align-items: center;
