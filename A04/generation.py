@@ -32,6 +32,7 @@ def generate_test_draft(
     *,
     feature_behavior: str = ""
 ) -> TestDraft:
+    """완료 조건과 구현을 바탕으로 테스트 한 건을 생성하고, Python 문법과 함수 이름·본문을 검사한다."""
 
     if item["ac_id"] != criterion["id"]:
         raise ValueError("테스트 계획과 완료 조건의 ID가 일치하지 않습니다.")
@@ -73,6 +74,16 @@ def generate_test_draft(
             f"{item['test_name']} 함수가 파일 최상위에 정확히 한 번 있어야 합니다."
         )
 
+    if all(
+        isinstance(statement, ast.Pass)
+        or (
+            isinstance(statement, ast.Expr)
+            and isinstance(statement.value, ast.Constant)
+        )
+        for statement in matches[0].body
+    ):
+        raise ValueError(f"{item['test_name']} 함수에 실행할 내용이 없습니다.")
+
     return {
         "ac_id": item["ac_id"],
         "test_file": item["test_file"],
@@ -90,6 +101,7 @@ def generate_test_drafts(
     *,
     feature_behaviors: dict[str, str] | None = None
 ) -> list[TestDraft]:
+    """테스트 계획의 각 항목에 완료 조건과 기능 설명을 연결해 테스트 초안 목록을 만든다."""
     behavior_by_feature = feature_behaviors or {}
     criteria_by_id = {criterion["id"]: criterion for criterion in criteria}
     drafts: list[TestDraft] = []
@@ -110,6 +122,7 @@ def generate_test_drafts(
 
 
 def group_drafts_by_file(drafts: list[TestDraft]) -> dict[str, list[TestDraft]]:
+    """같은 파일에 반영할 테스트 초안끼리 저장 대상 경로를 기준으로 묶는다."""
     drafts_by_file: dict[str, list[TestDraft]] = {}
 
     for draft in drafts:
@@ -124,6 +137,7 @@ def merge_test_file(
     drafts: list[TestDraft],
     generate_code: Callable[[str], str]
 ) -> str:
+    """테스트 초안을 기존 파일에 반영하고, 각 초안의 함수 정의가 병합 중 유지됐는지 검사한다."""
     if not drafts:
         return existing_code
 
@@ -184,6 +198,7 @@ def merge_test_file(
 
 
 async def call_workspace(client, name: str, arguments: dict) -> dict:
+    """Workspace MCP 도구를 호출하고, 오류가 없는 구조화된 응답을 반환한다."""
     result = await client.call_tool(name, arguments)
     if result.is_error or not isinstance(result.structured_content, dict):
         raise RuntimeError(f"Workspace 호출에 실패했습니다. {name}")
@@ -196,6 +211,7 @@ def check_existing_code(
     merged_code: str,
     drafts: list[TestDraft]
 ) -> None:
+    """교체 대상 테스트를 제외한 기존 최상위 문장이 병합 후에도 같은 순서로 남아 있는지 검사한다."""
     target_names = {draft["test_name"] for draft in drafts}
     function_types = (ast.FunctionDef, ast.AsyncFunctionDef)
 
@@ -225,6 +241,7 @@ async def commit_test_drafts(
     drafts: list[TestDraft],
     generate_code: Callable[[str], str]
 ) -> str:
+    """테스트 초안을 파일별로 병합해 Workspace에 기록하고, 검사에 사용할 커밋 SHA를 반환한다."""
     drafts_by_file = group_drafts_by_file(drafts)
     if not drafts_by_file: 
         return candidate_sha
@@ -278,6 +295,7 @@ def run_candidate_tests(
         candidate_sha: str,
         timeout: int = 120
 ) -> tuple[dict, str | None]:
+    """지정한 커밋을 임시 폴더에 풀어 로컬 pytest를 실행하고, 실행 정보와 JUnit XML을 반환한다."""
     if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", candidate_sha):
         raise ValueError("전체 Git 커밋 SHA가 필요합니다.")
 
@@ -356,6 +374,7 @@ async def execute_test_plan(
     *,
     candidate_repo: Path
 ):
+    """테스트를 커밋하고 실행한 뒤, 커밋 SHA와 실행 정보·조건별 결과·실패 분석을 반환한다."""
     test_commit_sha = await commit_test_drafts(
         client,
         candidate_sha,
@@ -366,7 +385,15 @@ async def execute_test_plan(
     run_result, report_xml = await asyncio.to_thread(
         run_candidate_tests, candidate_repo, test_commit_sha
     )
-    results_by_ac = summarize_test_results(criteria, plan, report_xml)
+    try:
+        results_by_ac = summarize_test_results(criteria, plan, report_xml)
+    except ET.ParseError as error:
+        run_result.update(
+            status="execution_error",
+            message=f"JUnit XML을 읽지 못했습니다. {error}"
+        )
+        report_xml = None
+        results_by_ac = summarize_test_results(criteria, plan, report_xml)
 
     failure_analysis = analyze_test_failures(
         criteria, plan, results_by_ac, run_result, report_xml, generate_analysis
@@ -381,6 +408,7 @@ def summarize_test_results(
     plan: TestPlan,
     report_xml: str | None
 ) -> dict[str, TestStatus]:
+    """JUnit XML에 기록된 테스트를 계획과 대조해 완료 조건별 통과·실패·미실행 상태를 만든다."""
     observed: dict[tuple[str, str], list[TestStatus]] = defaultdict(list)
 
     if report_xml:
@@ -426,10 +454,16 @@ def analyze_test_failures(
     report_xml: str | None,
     generate_analysis: Callable[[str], str]
 ) -> dict[str, object] | None:
+    """실패한 완료 조건과 pytest 실행 로그를 모아 A03가 확인할 실패 분석을 작성한다."""
     failed_ac_ids = {
         ac_id for ac_id, status in results_by_ac.items() if status == "fail"
     }
-    if not failed_ac_ids:
+    execution_failed = (
+        run_result["status"] != "exited"
+        or run_result["exit_code"] != 0
+    )
+
+    if not failed_ac_ids and not execution_failed:
         return None
 
     errors_by_test: dict[tuple[str, str], list[dict[str, str]]] = defaultdict(list)
@@ -468,7 +502,9 @@ def analyze_test_failures(
 
     evidence = {
         "sha": run_result["sha"],
+        "status": run_result["status"],
         "exit_code": run_result["exit_code"],
+        "message": run_result["message"],
         "failed_ac_ids": sorted(failed_ac_ids),
         "failed_tests": failed_tests,
         "log": run_result["log"]
@@ -490,7 +526,7 @@ async def run_post_deploy_checks(
     criteria: list[AcceptanceCriterion],
     checks: dict[str, Callable[["Page", str], Awaitable[None]]],
 ) -> dict[str, object]:
-    """Run registered checks for the required criteria on the deployed app."""
+    """배포 URL에서 등록된 필수 조건 검사를 실행하고, 배포 SHA와 조건별 결과·오류를 반환한다."""
     url = urlsplit(deployed_url)
     if url.scheme not in {"http", "https"} or not url.hostname:
         raise ValueError("배포 URL은 호스트가 포함된 HTTP 또는 HTTPS 주소여야 합니다.")
@@ -560,11 +596,12 @@ async def run_post_deploy_checks(
     return result
 
 async def check_employee_login(
-        page: "Page", depolyed_url: str, *, email: str, password: str
+        page: "Page", deployed_url: str, *, email: str, password: str
 ) -> None:
+    """테스트 계정으로 배포된 서비스에 로그인하고, 로그아웃 버튼이 표시되는지 확인한다."""
     from playwright.async_api import Error as PlaywrightError, expect
 
-    await page.goto(f"{depolyed_url.rstrip('/')}/login")
+    await page.goto(f"{deployed_url.rstrip('/')}/login")
 
     try:
         await page.get_by_label("이메일", exact=True).fill(email)

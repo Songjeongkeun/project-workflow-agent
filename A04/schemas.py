@@ -1,5 +1,4 @@
-import json
-from typing import TypedDict, Literal, cast, Callable 
+from typing import TypedDict, Literal, cast
 
 
 class AcceptanceCriterion(TypedDict):
@@ -30,6 +29,7 @@ class TestDraft(TypedDict):
 TestStatus = Literal["pass", "fail", "not_run"]
 
 def parse_acceptance_criterion(data: object) -> AcceptanceCriterion:
+    """완료 조건 한 건의 필수 필드와 자료형, 허용 값을 검사해 반환한다."""
     if not isinstance(data, dict):
         raise ValueError("완료 조건은 JSON 객체여야 합니다.")
 
@@ -51,6 +51,7 @@ def parse_acceptance_criterion(data: object) -> AcceptanceCriterion:
 
 
 def parse_acceptance_criteria(data: object) -> list[AcceptanceCriterion]:
+    """완료 조건 목록의 각 항목을 검사하고, 조건 ID에 중복이 없는지 확인한다."""
     if not isinstance(data, list):
         raise ValueError("완료 조건 목록은 JSON 배열이어야 합니다.")
 
@@ -72,37 +73,3 @@ def parse_acceptance_criteria(data: object) -> list[AcceptanceCriterion]:
         criteria.append(criterion)
 
     return criteria
-
-
-
-
-
-
-# if __name__ == "__main__":
-#     raw_criteria = [
-#         {
-#             "id": "AC-002-01",
-#             "feature_id": "FEAT-002",
-#             "kind": "정상",
-#             "condition": (
-#                 "안내 페이지를 열면"
-#                 "'점검 중 결재 문서 신규 작성 및 승인 불가' 안내가 표시된다."
-#             ),
-#             "source": "release_scope.features[1].behavior_and_value",
-#             "origin": "명시",
-#             "required": True
-#         }
-#     ]
-
-#     criteria = parse_acceptance_criteria(raw_criteria)
-#     criterion = criteria[0]
-
-#     plan_item: TestPlanItem = {
-#         "ac_id": criterion["id"],
-#         "method": "화면",
-#         "test_file": "tests/test_maintenance_notice.py",
-#         "test_name": "test_AC_002_01_displays_maintenance_notice"
-#     }
-
-#     print(criterion["condition"])
-#     print(plan_item)

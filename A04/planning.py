@@ -13,9 +13,6 @@ else:
     from generation import generate_test_draft, call_workspace, generate_test_drafts, execute_test_plan
     from schemas import AcceptanceCriterion, TestPlan, TestPlanItem, parse_acceptance_criteria
 
-# WORKSPACE_BACKEND = "docker"
-WORKSPACE_BACKEND = "local"
-
 A04_DIR = Path(__file__).resolve().parent
 
 # 사용할 제공자를 anthropic, openai, google_genai 중 선택하세요.
@@ -31,27 +28,27 @@ SMOKE_DIR = Path(r"C:\Users\SHJ\Documents\Codex\A04-local-smoke-wesh3toi")
 # WORKSPACE_AC_ID:str | None = "AC-001-01"
 WORKSPACE_AC_ID:str | None = None
 
-CRITERIA_PATH = SMOKE_DIR / "requirements.json"
-TECH_SPEC_PATH = None
-DRAFT_AC_ID = "AC-001-01"
-DRAFT_CONTEXT_PATHS: tuple[Path, ...] = ()
-
-CANDIDATE_REPO = SMOKE_DIR / "candidate"
-CANDIDATE_SHA = "6b25c9d5a434dbf8a51313d44acc4c22e3127eff"
-WORKSPACE_RUN_ID = 12
-WORKSPACE_POLICY_PATH = SMOKE_DIR / "workspace-policy.json"
-WORKSPACE_CONTEXT_PATHS = ("app.py",)
-
-# CRITERIA_PATH = A04_DIR / "EQUIPFLOW_TEST02_requirements.json"
-# TECH_SPEC_PATH: Path | None = None
+# CRITERIA_PATH = SMOKE_DIR / "requirements.json"
+# TECH_SPEC_PATH = None
 # DRAFT_AC_ID = "AC-001-01"
 # DRAFT_CONTEXT_PATHS: tuple[Path, ...] = ()
 
-# CANDIDATE_REPO: Path | None = None
-# CANDIDATE_SHA = ""
-# WORKSPACE_RUN_ID: int | None = None
-# WORKSPACE_POLICY_PATH: Path | None = None
-# WORKSPACE_CONTEXT_PATHS: tuple[str, ...] = ()
+# CANDIDATE_REPO = SMOKE_DIR / "candidate"
+# CANDIDATE_SHA = "6b25c9d5a434dbf8a51313d44acc4c22e3127eff"
+# WORKSPACE_RUN_ID = 12
+# WORKSPACE_POLICY_PATH = SMOKE_DIR / "workspace-policy.json"
+# WORKSPACE_CONTEXT_PATHS = ("app.py",)
+
+CRITERIA_PATH = A04_DIR / "EQUIPFLOW_TEST02_requirements.json"
+TECH_SPEC_PATH: Path | None = None
+DRAFT_AC_ID = "AC-001-01"
+DRAFT_CONTEXT_PATHS: tuple[Path, ...] = ()
+
+CANDIDATE_REPO: Path | None = None
+CANDIDATE_SHA = ""
+WORKSPACE_RUN_ID: int | None = None
+WORKSPACE_POLICY_PATH: Path | None = None
+WORKSPACE_CONTEXT_PATHS: tuple[str, ...] = ()
 
 def build_test_plan(
     criteria: list[AcceptanceCriterion],
@@ -60,6 +57,7 @@ def build_test_plan(
     *,
     feature_behaviors: dict[str, str] | None = None
 ) -> TestPlan:
+    """확정된 완료 조건의 테스트 계획을 LLM으로 만들고, 필수 조건 누락과 파일 경로·함수 이름을 검사한다."""
     pending_ac_ids = [
         criterion["id"] for criterion in criteria if criterion["origin"] == "미정"
     ]
@@ -122,9 +120,22 @@ def build_test_plan(
             raise ValueError(f"{ac_id}의 테스트 방식이 잘못되었습니다.")
 
         test_file = item["test_file"]
+        path_parts = test_file.split("/")
+
+        if (
+            "\\" in test_file
+            or ":" in test_file
+            or any(part in {"", ".", ".."} for part in path_parts)
+        ):
+            raise ValueError(
+                f"{ac_id}의 테스트 파일은 저장소 기준 상대 경로여야 합니다. {test_file}"
+            )
+
         filename = PurePosixPath(test_file).name
         if not filename.startswith("test_") or not test_file.endswith(".py"):
-            raise ValueError(f"{ac_id}의 파일명은 test_*.py 형식이어야 합니다. {test_file}")
+            raise ValueError(
+                f"{ac_id}의 파일명은 test_*.py 형식이어야 합니다. {test_file}"
+            )
 
         prefix = f"test_{ac_id.replace('-', '_')}_"
         name = item["test_name"]
@@ -149,11 +160,13 @@ def build_test_plan(
 
 
 def create_model_call(model_id: str) -> Callable[[str], str]:
+    """지정한 모델 ID로 LangChain 모델을 만들고, 프롬프트를 받아 텍스트를 반환하는 호출 함수를 만든다."""
     from langchain.chat_models import init_chat_model
 
     model = init_chat_model(model_id)
 
     def call_model(prompt: str) -> str:
+        """프롬프트를 모델에 보내고, 응답을 감싼 코드 블록을 제거한 뒤 텍스트를 반환한다."""
         text = model.invoke(prompt).text.strip()
 
         lines = text.splitlines()
@@ -169,6 +182,7 @@ def create_model_call(model_id: str) -> Callable[[str], str]:
 
 
 def create_configured_model_call() -> Callable[[str], str]:
+    """A04 폴더의 .env에서 선택한 공급자의 모델과 API 키를 확인해 모델 호출 함수를 만든다."""
     from dotenv import load_dotenv
 
     load_dotenv(A04_DIR / ".env")
@@ -191,6 +205,7 @@ def load_criteria_for_planning(
     *,
     required_by_default: bool
 ) -> list[AcceptanceCriterion]:
+    """완료 조건 목록을 검증하거나, 기획 JSON의 출시 대상 기능에서 조건을 추출하고 정상·실패·경계로 분류한다."""
     if isinstance(data, list):
         return parse_acceptance_criteria(data)
 
@@ -254,6 +269,7 @@ def load_criteria_for_planning(
 
 
 def extract_tech_spec(data: object) -> str:
+    """기획 JSON의 release_scope에서 테스트 계획에 필요한 기술 명세를 추출한다."""
     scope = data.get("release_scope") if isinstance(data, dict) else None
     if not isinstance(scope, dict):
         raise ValueError("기획 JSON의 release_scope 또는 별도 기술 명세 파일이 필요합니다.")
@@ -273,60 +289,134 @@ def extract_tech_spec(data: object) -> str:
     return json.dumps(context, ensure_ascii=False, indent=2)
 
 
-async def run_workspace_plan(criteria, plan, tech_spec, feature_behaviors, call_model):
+async def run_workspace_plan(
+    criteria: list[AcceptanceCriterion],
+    plan: TestPlan,
+    tech_spec: str,
+    feature_behaviors: dict[str, str],
+    call_model: Callable[[str], str],
+    *,
+    candidate_repo: Path,
+    candidate_sha: str,
+    run_id: int | None,
+    policy_path: Path | None,
+    context_paths: tuple[str, ...],
+    workspace_server_path: Path
+) -> dict[str, object]:
+    """후보 저장소의 참고 코드를 Workspace에서 읽고, 테스트 초안을 작성해 실행한 뒤 결과를 반환한다."""
     from importlib.util import find_spec
     from mcp import Client, StdioServerParameters
 
     if find_spec("pytest") is None:
         raise RuntimeError("A04 가상환경에 pytest를 설치하세요.")
 
-    if(
-        CANDIDATE_REPO is None
-        or not CANDIDATE_SHA
-        or WORKSPACE_RUN_ID is None
-        or WORKSPACE_POLICY_PATH is None
-        or not WORKSPACE_CONTEXT_PATHS
-    ):
-        raise ValueError("후보 저장소, SHA, 실행, ID, 정책, 참고 파일 경로를 설정하세요.")
+    if not candidate_sha or run_id is None or policy_path is None or not context_paths:
+        raise ValueError("후보 SHA, 실행 ID, 정책 파일, 참고 파일 경로를 입력하세요.")
+
+    if not workspace_server_path.is_file():
+        raise FileNotFoundError(
+            f"Workspace 서버 파일을 찾을 수 없습니다. {workspace_server_path}"
+        )
 
     server = StdioServerParameters(
         command=sys.executable,
         args=[
-            "-B", str(A04_DIR.parent / "workspace-server" / "workspace_server.py"),
-            "--repo", str(CANDIDATE_REPO),
-            "--sha", CANDIDATE_SHA,
-            "--run-id", str(WORKSPACE_RUN_ID),
-            "--policy", str(WORKSPACE_POLICY_PATH),
-            "--image", "unused"
-        ]
+            "-B", str(workspace_server_path),
+            "--repo", str(candidate_repo),
+            "--sha", candidate_sha,
+            "--run-id", str(run_id),
+            "--policy", str(policy_path),
+            "--image", "unused",
+        ],
     )
 
     async with Client(server) as client:
         parts = []
-        for path in WORKSPACE_CONTEXT_PATHS:
+        for path in context_paths:
             file = await call_workspace(client, "read_file", {"path": path})
             parts.append(f"파일 {path}\n{file['content']}")
 
         drafts = generate_test_drafts(
-            plan, criteria, tech_spec, "\n\n".join(parts), call_model, feature_behaviors=feature_behaviors
+            plan, criteria, tech_spec, "\n\n".join(parts), call_model,
+            feature_behaviors=feature_behaviors,
         )
 
         sha, execution, results, analysis = await execute_test_plan(
-            client, CANDIDATE_SHA, criteria, plan, drafts,
+            client, candidate_sha, criteria, plan, drafts,
             generate_code=call_model,
             generate_analysis=call_model,
-            candidate_repo=CANDIDATE_REPO
+            candidate_repo=candidate_repo,
         )
 
     return {
         "test_commit_sha": sha,
         "execution": execution,
         "results_by_ac": results,
-        "failure_analysis": analysis
+        "failure_analysis": analysis,
     }
 
 
+def build_plan_from_requirements(
+    requirements: dict,
+    call_model: Callable[[str], str],
+) -> tuple[list[AcceptanceCriterion], TestPlan, str, dict[str, str]]:
+    """전달받은 요구사항으로 완료 조건, 테스트 계획, 기술 명세, 기능 설명을 준비해 반환한다."""
+    tech_spec = extract_tech_spec(requirements)
+
+    criteria = load_criteria_for_planning(
+        requirements,
+        classify=call_model,
+        required_by_default=True,
+    )
+
+    feature_behaviors = {
+        feature["id"]: feature["behavior_and_value"]
+        for feature in requirements["release_scope"]["features"]
+        if feature["included_in_release"] is True
+        and isinstance(feature.get("behavior_and_value"), str)
+    }
+
+    plan = build_test_plan(
+        criteria,
+        tech_spec,
+        generate_json=call_model,
+        feature_behaviors=feature_behaviors,
+    )
+
+    return criteria, plan, tech_spec, feature_behaviors
+
+
+async def run_a04(
+    requirements: dict,
+    *,
+    candidate_repo: Path,
+    candidate_sha: str,
+    run_id: int,
+    policy_path: Path,
+    context_paths: tuple[str, ...],
+    workspace_server_path: Path,
+    call_model: Callable[[str], str],
+) -> dict[str, object]:
+    """전달받은 요구사항과 후보 실행 정보로 T01부터 T04까지 수행하고 실행 ID와 테스트 결과를 반환한다."""
+    criteria, plan, tech_spec, feature_behaviors = build_plan_from_requirements(
+        requirements, call_model,
+    )
+
+    result = await run_workspace_plan(
+        criteria, plan, tech_spec, feature_behaviors, call_model,
+        candidate_repo=candidate_repo,
+        candidate_sha=candidate_sha,
+        run_id=run_id,
+        policy_path=policy_path,
+        context_paths=context_paths,
+        workspace_server_path=workspace_server_path,
+    )
+
+    return {"run_id": run_id, **result}
+
+
 def main() -> None:
+    """로컬 설정으로 입력 파일을 읽고, 선택된 실행 방식에 따라 계획·테스트 초안·실행 결과를 출력한다."""
     missing_paths = [path for path in (CRITERIA_PATH, TECH_SPEC_PATH) if path is not None and not path.is_file()]
     if missing_paths:
         paths = "\n".join(str(path) for path in missing_paths)
@@ -384,7 +474,15 @@ def main() -> None:
 
         result = asyncio.run(
             run_workspace_plan(
-                run_criteria, run_plan, tech_spec, feature_behaviors, call_model
+                run_criteria, run_plan, tech_spec, feature_behaviors, call_model,
+                candidate_repo=CANDIDATE_REPO,
+                candidate_sha=CANDIDATE_SHA,
+                run_id=WORKSPACE_RUN_ID,
+                policy_path=WORKSPACE_POLICY_PATH,
+                context_paths=WORKSPACE_CONTEXT_PATHS,
+                workspace_server_path=(
+                    A04_DIR.parents[1] / "workspace-server" / "workspace_server.py"
+                ),
             )
         )
         print(json.dumps(result, ensure_ascii=False, indent=2))
