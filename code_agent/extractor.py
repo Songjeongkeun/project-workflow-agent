@@ -1,4 +1,4 @@
-"""프롬프트(자연어) → 기획서 JSON 추출기 (OpenAI API)."""
+"""프롬프트(자연어) → 기획서 JSON 추출기 (Anthropic 또는 OpenAI API)."""
 from __future__ import annotations
 
 import json
@@ -40,8 +40,34 @@ def load_env(path: str | Path | None = None) -> None:
         return
 
 
+DEFAULT_ANTHROPIC_MODEL = "claude-sonnet-5-5"
+
+
+def provider() -> str:
+    """사용할 모델 공급자. LLM_PROVIDER=anthropic|openai로 지정하고, 없으면 ANTHROPIC_API_KEY가 있을 때 anthropic, 아니면 openai."""
+    chosen = os.environ.get("LLM_PROVIDER", "").strip().lower()
+    if chosen in ("anthropic", "openai"):
+        return chosen
+    return "anthropic" if os.environ.get("ANTHROPIC_API_KEY") else "openai"
+
+
+def default_model() -> str | None:
+    if provider() == "anthropic":
+        return os.environ.get("ANTHROPIC_MODEL") or DEFAULT_ANTHROPIC_MODEL
+    return os.environ.get("OPENAI_MODEL")
+
+
 def _make_client():
     load_env()
+    if provider() == "anthropic":
+        if not os.environ.get("ANTHROPIC_API_KEY"):
+            raise ExtractionError(".env 또는 환경변수에 ANTHROPIC_API_KEY가 없습니다.")
+        try:
+            from anthropic_client import make_anthropic_client
+
+            return make_anthropic_client()
+        except ImportError as e:  # pragma: no cover
+            raise ExtractionError("`pip install -r requirements.txt` 를 먼저 실행하세요 (anthropic 패키지 필요).") from e
     if not os.environ.get("OPENAI_API_KEY"):
         raise ExtractionError(".env 또는 환경변수에 OPENAI_API_KEY가 없습니다.")
     try:
@@ -54,7 +80,7 @@ def _make_client():
 def prepare(client: Any, model: str | None) -> tuple[Any, str]:
     """클라이언트와 모델 이름을 확정한다 (없으면 .env에서 읽음)."""
     client = client or _make_client()
-    model = model or os.environ.get("OPENAI_MODEL")
+    model = model or default_model()
     if not model:
         raise ExtractionError(".env 또는 환경변수에 OPENAI_MODEL이 없습니다 (또는 --model 사용).")
     return client, model
@@ -70,7 +96,7 @@ def response_format(model_cls: type[BaseModel], schema_name: str) -> dict[str, A
 def parse_final(choice: Any, model_cls: type[BaseModel]) -> dict[str, Any]:
     """최종 응답(choice)을 검사하고 model_cls 구조의 dict로 바꾼다."""
     if choice.finish_reason == "length":
-        raise ExtractionError("응답이 길이 제한으로 잘렸습니다. 입력을 나누어 다시 시도하세요.")
+        raise ExtractionError("응답이 길이 제한으로 잘렸습니다. .env의 ANTHROPIC_MAX_TOKENS를 늘리거나 입력을 나누어 다시 시도하세요.")
     if getattr(choice.message, "refusal", None):
         raise ExtractionError(f"모델이 응답을 거부했습니다: {choice.message.refusal}")
     try:

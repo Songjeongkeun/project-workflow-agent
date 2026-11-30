@@ -21,10 +21,10 @@ from pathlib import Path
 
 from extractor import ExtractionError
 from code_generator import plan_work, validate_work_plan, write_code
-from readers import read_input
+from readers import load_screen_plan, read_input
 from spec_generator import assign_feature_ids, derive_acceptance_criteria
 
-
+# json 파일을 읽어서 Python 데이터로 바꿔주는 함수
 def _load(path):
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
@@ -46,6 +46,9 @@ def print_write_result(result, report, trace, workspace) -> int:
     if report["ac_not_referenced"]:
         bad = True
         print("  ✗ 어떤 파일에도 나오지 않는 완료 조건:", ", ".join(report["ac_not_referenced"]))
+    for w in report.get("entry_warnings", []):
+        bad = True
+        print("  ✗", w)
     t = report["tests"]
     if t is None:
         print("  - 테스트는 실행하지 않았습니다 (--test-cmd 없음)")
@@ -61,11 +64,11 @@ def print_write_result(result, report, trace, workspace) -> int:
             print(f"    ? {u}")
     return 2 if bad else 0
 
-
+# 개발할 계획 생성
 def cmd_plan(a) -> int:
     spec, plan = _load(a.spec), _load(a.plan)
     criteria = _load(a.criteria) if a.criteria else derive_acceptance_criteria(plan) or None
-    ui = read_input(a.ui_doc) if a.ui_doc else None
+    ui = load_screen_plan(a.ui_doc, a.design_dir)
     wp, problems = plan_work(
         spec, plan, acceptance_criteria=criteria, screen_plan=ui, tech_stack=a.stack,
         **({"model": a.model} if a.model else {}),
@@ -86,11 +89,11 @@ def cmd_plan(a) -> int:
         return 2
     return 0
 
-
+# 계획대로 코드를 만드는 단계
 def cmd_write(a) -> int:
     wp, spec, plan = _load(a.work_plan), _load(a.spec), _load(a.plan)
     criteria = _load(a.criteria) if a.criteria else derive_acceptance_criteria(plan) or None
-    ui = read_input(a.ui_doc) if a.ui_doc else None
+    ui = load_screen_plan(a.ui_doc, a.design_dir)
     problems = validate_work_plan(
         wp, [f["id"] for f in assign_feature_ids(plan)], [c["id"] for c in criteria or [] if c.get("id")]
     )
@@ -123,6 +126,7 @@ def main() -> int:
     pl.add_argument("--stack")
     pl.add_argument("--criteria", help="완료 조건 JSON (생략하면 기획서의 기능별 완료 기준에서 자동 생성)")
     pl.add_argument("--ui-doc", help="UI 기획서/화면 계획 파일 (.pdf .docx .md .txt)")
+    pl.add_argument("--design-dir", help="피그마에서 페이지별로 뽑은 txt 폴더 (UI JSON과 함께 쓰면 문구·배치를 이 폴더 기준으로 구현)")
     pl.add_argument("--model")
     pl.set_defaults(fn=cmd_plan)
 
@@ -134,6 +138,7 @@ def main() -> int:
     wr.add_argument("--stack")
     wr.add_argument("--criteria")
     wr.add_argument("--ui-doc", help="UI 기획서/화면 계획 파일 (.pdf .docx .md .txt)")
+    wr.add_argument("--design-dir", help="피그마에서 페이지별로 뽑은 txt 폴더 (UI JSON과 함께 쓰면 문구·배치를 이 폴더 기준으로 구현)")
     wr.add_argument("--test-cmd", help="테스트 명령 (생략하면 테스트를 실행하지 않음)")
     wr.add_argument("--model")
     wr.set_defaults(fn=cmd_write)

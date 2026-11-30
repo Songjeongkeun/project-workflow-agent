@@ -233,6 +233,35 @@ def test_strip_repeated_lines_keeps_id_lists():
     assert strip_repeated_lines(pages[:2]) == pages[:2]       # 2쪽 이하는 건드리지 않음
 
 
+def test_design_dir_and_load_screen_plan():
+    import tempfile
+
+    from extractor import ExtractionError
+    from readers import MAX_PAGE_CHARS, load_screen_plan, read_design_dir
+
+    d = Path(tempfile.mkdtemp())
+    (d / "02_SCR-002_작성.txt").write_text("오프라인 점검표 작성\n저장 버튼", encoding="utf-8")
+    (d / "01_SCR-001_다운로드.txt").write_text("점검표 사전 다운로드", encoding="utf-8")
+    (d / "빈.txt").write_text("  ", encoding="utf-8")        # 빈 파일은 건너뜀
+    (d / "memo.png").write_bytes(b"x")                       # txt/md 외는 무시
+    text = read_design_dir(d)
+    assert text.index("01_SCR-001") < text.index("02_SCR-002")  # 파일 이름 순
+    assert "[디자인 페이지: 01_SCR-001_다운로드.txt]" in text and "빈.txt" not in text and "memo" not in text
+    (d / "03_긴.txt").write_text("가" * (MAX_PAGE_CHARS + 50), encoding="utf-8")
+    assert "잘렸습니다" in read_design_dir(d)
+    ui = d / "ui.json"
+    ui.write_text('{"screens": []}', encoding="utf-8")
+    both = load_screen_plan(str(ui), str(d))
+    assert both.index('"screens"') < both.index("페이지별 디자인 텍스트") and "점검표 사전 다운로드" in both
+    assert load_screen_plan(None, None) is None and load_screen_plan(str(ui), None) == '{"screens": []}'
+    for bad in (d / "없음", Path(tempfile.mkdtemp())):         # 없는 폴더 / 빈 폴더
+        try:
+            read_design_dir(bad)
+        except ExtractionError:
+            continue
+        raise AssertionError(bad)
+
+
 def test_find_missing():
     assert find_missing({"a": None, "b": [], "c": [{"d": None}]}) == ["a", "b[]", "c[0].d"]
 

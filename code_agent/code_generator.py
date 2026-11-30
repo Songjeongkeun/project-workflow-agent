@@ -95,14 +95,14 @@ def make_workspace_tools(ws: Workspace, with_tests: bool) -> list[Tool]:
     path_param = {"type": "object", "properties": {"path": {"type": "string", "description": "프로젝트 루트 기준 상대 경로"}}, "required": ["path"]}
     tools = [
         Tool("list_files", "작업 공간에 있는 파일 목록을 본다.", {"type": "object", "properties": {}},
-            lambda a: "\n".join(ws.list_files()) or "(비어 있음)"),
+             lambda a: "\n".join(ws.list_files()) or "(비어 있음)"),
         Tool("read_file", "작업 공간의 파일 내용을 읽는다.", path_param, lambda a: ws.read_file(a.get("path"))),
         Tool(
             "write_file",
             "작업 계획에 있는 파일을 쓴다(전체 내용으로 덮어씀). 계획 밖 파일은 거부된다.",
             {"type": "object",
-            "properties": {"path": {"type": "string"}, "content": {"type": "string", "description": "파일 전체 내용"}},
-            "required": ["path", "content"]},
+             "properties": {"path": {"type": "string"}, "content": {"type": "string", "description": "파일 전체 내용"}},
+             "required": ["path", "content"]},
             lambda a: ws.write_file(a.get("path"), a.get("content", "")),
         ),
     ]
@@ -114,6 +114,34 @@ def make_workspace_tools(ws: Workspace, with_tests: bool) -> list[Tool]:
 
         tools.append(Tool("run_tests", "정해진 테스트 명령을 실행하고 결과를 본다.", {"type": "object", "properties": {}}, _run))
     return tools
+
+
+def entry_warnings(ws) -> list[str]:
+    """서버와 화면 파일이 같이 있는데 서버가 화면을 제공하지 않으면(접속하면 404) 경고한다."""
+    files = ws.list_files()
+    servers = [f for f in files if f.count("/") == 0 and f in ("server.py", "app.py", "main.py")]
+    if "index.html" not in files or not servers:
+        return []
+    out = []
+    for srv in servers:
+        text = (ws.root / srv).read_text(encoding="utf-8", errors="ignore")
+        if "index.html" not in text:
+            out.append(f"{srv}가 index.html을 제공하지 않습니다. 서버를 실행해 `/`로 접속하면 404가 날 수 있습니다.")
+    return out
+
+
+def readme_warnings(ws) -> list[str]:
+    """README.md에 실행 방법이 있는지 확인한다 (실행 명령 코드 블록, 접속 주소)."""
+    path = ws.root / "README.md"
+    if not path.is_file():
+        return []  # 없는 경우는 missing_files로 이미 보고된다
+    text = path.read_text(encoding="utf-8", errors="ignore")
+    out = []
+    if "```" not in text:
+        out.append("README.md에 실행 명령 코드 블록이 없습니다.")
+    if not any(k in text for k in ("localhost", "127.0.0.1", "http://", "https://")):
+        out.append("README.md에 접속 주소(localhost 등)가 없습니다.")
+    return out
 
 
 def write_code(
@@ -136,7 +164,8 @@ def write_code(
 
     보고서는 모델의 말이 아니라 코드가 직접 확인한 사실이다 (파일 존재, 범위 위반, 완료 조건 참조, 테스트 결과).
     """
-    planned = sorted({normalize_path(f["path"]) for t in work_plan["tasks"] for f in t["files"]})
+    # README.md는 모든 프로젝트가 가지므로 작업 계획에 없어도 쓸 수 있는 범위에 항상 포함한다
+    planned = sorted({normalize_path(f["path"]) for t in work_plan["tasks"] for f in t["files"]} | {"README.md"})
     ws = Workspace(workspace_dir, allowed_files=planned, test_command=test_command)
     features = assign_feature_ids(plan)
     user = build_code_message(
@@ -157,6 +186,7 @@ def write_code(
         "scope_violations": sorted(set(ws.scope_violations)),
         # 함수 이름에는 하이픈을 못 쓰므로 AC-001-01 과 AC_001_01 형태를 모두 인정한다
         "ac_not_referenced": [a for a in ac_ids if not ws.files_containing(a, a.replace("-", "_"))],
+        "entry_warnings": entry_warnings(ws) + readme_warnings(ws),
         "tests": ws.run_tests() if test_command else None,
     }
     return result, report

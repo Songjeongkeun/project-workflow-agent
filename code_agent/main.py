@@ -44,7 +44,7 @@ def main() -> int:
     p.add_argument("-f", "--file", help="텍스트가 담긴 파일 (.txt, .md, .pdf)")
     p.add_argument("-o", "--output", help="결과 JSON 경로 (기본: 새로 추출=output/planning.json, 수정=--update 파일)")
     p.add_argument("--update", metavar="JSON", help="수정할 기존 기획서 JSON. 텍스트는 수정 요청으로 처리")
-    p.add_argument("--model", help="모델 이름 (기본: .env의 OPENAI_MODEL)")
+    p.add_argument("--model", help="모델 이름 (기본: .env의 ANTHROPIC_MODEL 또는 OPENAI_MODEL)")
     args = p.parse_args()
 
     if args.text:

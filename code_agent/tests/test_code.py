@@ -127,18 +127,20 @@ def test_write_code_end_to_end():
         [call("write_file", {"path": "app/main.py", "content": "def sub(): ...\n"}, "c1"),
          call("write_file", {"path": "app/evil.py", "content": "x"}, "c2"),      # 범위 밖
          call("write_file", {"path": "../escape.py", "content": "x"}, "c3")],    # 경로 탈출
-        [call("write_file", {"path": "tests/test_sub.py", "content": "def test_AC_001_01(): assert True\n"}, "c4")],
+        [call("write_file", {"path": "tests/test_sub.py", "content": "def test_AC_001_01(): assert True\n"}, "c4"),
+         call("write_file", {"path": "README.md", "content": "# 실행\n```\npython -m app.main\n```\nhttp://localhost:8000\n"}, "c5")],
         final(unresolved=["재시도 횟수 미정"]),
     ])
     trace = []
     result, report = write_code(work_plan(), good_spec(), PLAN, tmp, client=client, model="m", trace=trace)
-    assert report["written_files"] == ["app/main.py", "tests/test_sub.py"]
+    assert report["written_files"] == ["README.md", "app/main.py", "tests/test_sub.py"]
     assert report["missing_files"] == ["app/notify.py"]          # 쓰지 않은 계획 파일을 코드가 찾아냄
     assert report["scope_violations"] == ["app/evil.py"]
     assert report["ac_not_referenced"] == []                      # AC-001-01이 테스트 파일에 있음
+    assert report["entry_warnings"] == []                         # README에 실행 명령·접속 주소가 있음
     assert report["tests"] is None                                # --test-cmd 없으면 실행 안 함
     assert not (Path(tmp) / "app/evil.py").exists() and not (Path(tmp).parent / "escape.py").exists()
-    assert [t["ok"] for t in trace] == [True, False, False, True]
+    assert [t["ok"] for t in trace] == [True, False, False, True, True]
     tools_offered = {t["function"]["name"] for t in client.calls[0]["tools"]}
     assert tools_offered == {"list_files", "read_file", "write_file"}  # 테스트 명령이 없으면 run_tests는 주지 않음
     assert result["unresolved"] == ["재시도 횟수 미정"]
@@ -172,6 +174,52 @@ def test_ac_not_referenced_detected():
     client = StepClient([[call("write_file", {"path": "tests/test_sub.py", "content": "def test_x(): pass\n"}, "c1")], final()])
     _, report = write_code(work_plan(), good_spec(), PLAN, tmp, client=client, model="m")
     assert report["ac_not_referenced"] == ["AC-001-01"]
+
+
+def test_entry_warnings_server_without_index():
+    """서버가 index.html을 제공하지 않으면 경고한다 (실행해 보니 404가 나던 문제)."""
+    import tempfile
+    from pathlib import Path
+    from code_generator import entry_warnings
+    from workspace import Workspace
+
+    d = Path(tempfile.mkdtemp())
+    ws = Workspace(d, allowed_files=["server.py", "index.html"])
+    (d / "index.html").write_text("x")
+    (d / "server.py").write_text("print('api only')")
+    assert len(entry_warnings(ws)) == 1
+    (d / "server.py").write_text("open('index.html')")
+    assert entry_warnings(ws) == []
+
+
+def test_safe_dotfiles_allowed_but_secrets_blocked():
+    """.gitlab-ci.yml 같은 일반 설정 파일은 허용하고, 비밀·저장소 내부 경로는 계속 막는다."""
+    from workspace import normalize_path
+
+    for ok in (".gitlab-ci.yml", ".gitignore", ".env.example", "frontend/.dockerignore"):
+        assert normalize_path(ok) == ok
+    for bad in (".env", ".env.local", ".git/config", ".ssh/id_rsa", "a/.hidden/x.py", ".github/../x", "../.gitignore", ".gitlab-ci.yml/x"):
+        try:
+            normalize_path(bad)
+        except ValueError:
+            continue
+        raise AssertionError(bad)
+
+
+def test_readme_warnings():
+    """README.md에 실행 명령 코드 블록과 접속 주소가 없으면 경고한다."""
+    import tempfile
+    from pathlib import Path
+    from code_generator import readme_warnings
+    from workspace import Workspace
+
+    d = Path(tempfile.mkdtemp())
+    ws = Workspace(d, allowed_files=["README.md"])
+    assert readme_warnings(ws) == []                      # 파일이 없으면 missing_files가 따로 보고
+    (d / "README.md").write_text("# 개요", encoding="utf-8")
+    assert len(readme_warnings(ws)) == 2
+    (d / "README.md").write_text("# 실행\n```\npython server.py\n```\nhttp://localhost:8000", encoding="utf-8")
+    assert readme_warnings(ws) == []
 
 
 if __name__ == "__main__":

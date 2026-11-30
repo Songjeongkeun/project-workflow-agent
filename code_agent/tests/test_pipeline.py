@@ -116,7 +116,8 @@ def test_pipeline_end_to_end():
         work_plan_json(),                                              # 3) 작업 계획
         [call("write_file", {"path": "index.html", "content": "<h1>점검</h1>"}, "w1"),
          call("write_file", {"path": "restrictions.html", "content": "<p>제한</p>"}, "w2"),
-         call("write_file", {"path": "tests/test_page.py", "content": "# AC-001-01\n"}, "w3")],
+         call("write_file", {"path": "tests/test_page.py", "content": "# AC-001-01\n"}, "w3"),
+         call("write_file", {"path": "README.md", "content": "```\npython -m http.server\n```\nhttp://localhost:8000\n"}, "w4")],
         final(),                                                       # 4) 코드 요약
     ])
     r, tmp, logs = run(client, ui_text="SCR-001: 제목 아래에 점검 시간")

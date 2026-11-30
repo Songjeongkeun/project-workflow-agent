@@ -15,7 +15,7 @@ SPEC_SYSTEM_PROMPT = f"""\
 - <features>: 이번에 구현할 기능 목록 (기능마다 FEAT-xxx ID가 있음)
 - <confirmed_plan>: 사람이 확정한 기획서
 - <acceptance_criteria>: 기능별 완료 조건 (AC-xxx-xx ID가 있음, 없을 수 있음)
-- <screen_plan>: 화면 계획 (화면이 필요한 프로젝트에만 있음)
+- <screen_plan>: 화면 계획 (화면이 필요한 프로젝트에만 있음). 페이지별 디자인 텍스트가 붙어 있으면 화면의 문구·구성은 그 텍스트가 기준
 - <tech_stack>, <execution_contract>: 확정한 기술 스택과 모든 생성 프로젝트가 따르는 실행·테스트·상태 확인 방식
 - <previous_tech_spec>: 이전 명세 (있으면 수정 모드)
 - <validation_problems>: 직전 결과에서 코드 검사가 찾은 문제 (있으면 반드시 고쳐서 다시 제출)
