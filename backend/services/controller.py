@@ -79,10 +79,14 @@ def next_step(plan: dict, step: str) -> str | None:
 # ── 실행 만들기 ───────────────────────────────────────────
 
 
-def default_target(project_id: int) -> dict:
-    """실행 계획에 적을 게시·배포 대상. G4에서 배포 담당이 SHA와 함께 이것을 승인한다."""
+def default_target(project: dict) -> dict:
+    """실행 계획에 적을 게시·배포 대상. G4에서 배포 담당이 SHA와 함께 이것을 승인한다.
+
+    프로젝트를 만들 때 GitHub 저장소를 만들었으면 그 저장소에, 아니면 공용 테스트 저장소(ORBIT_DEPLOY_REPOSITORY)에 올린다.
+    """
+    project_id = project["id"]
     return {
-        "repository": config.DEPLOY_REPOSITORY,
+        "repository": project.get("repository") or config.DEPLOY_REPOSITORY,
         "branch": config.DEPLOY_BRANCH.format(project_id=project_id),
         "environment": config.DEPLOY_ENVIRONMENT,
         "url": f"http://{config.DEPLOY_HOST}:{config.DEPLOY_PORT_BASE + project_id}",
@@ -104,7 +108,7 @@ def start_run(conn, project: dict, planning: dict, steps: list[str] | None = Non
         conn, "run_plans",
         project_id=project["id"], version=prev["version"] + 1 if prev else 1, steps=steps,
         input_versions={"planning": {"id": planning["id"], "version": planning["version"], "hash": planning["content_hash"]}},
-        gates=gates, target=default_target(project["id"]), limits={"fix_retry": config.FIX_RETRY_LIMIT}, status="valid",
+        gates=gates, target=default_target(project), limits={"fix_retry": config.FIX_RETRY_LIMIT}, status="valid",
     )
     return insert(
         conn, "runs",

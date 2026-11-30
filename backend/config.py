@@ -105,6 +105,10 @@ NOTIFY_RETRY_SECONDS = 30
 
 # -- GitHub : 게시한 커밋 확인용. 읽기 전용 토큰 --
 GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "")
+# true면 새 프로젝트를 만들 때 GitHub에 그 프로젝트의 저장소를 만든다 (토큰 주인 계정 아래).
+# 개발 PC와 테스트에서 실제 저장소가 생기지 않게 기본은 false
+CREATE_REPOSITORY = os.getenv("ORBIT_CREATE_REPOSITORY", "false") == "true"
+REPOSITORY_PRIVATE = os.getenv("ORBIT_REPOSITORY_PRIVATE", "false") == "true"  # 기본은 공개 저장소
 GITHUB_MCP_URL = os.getenv("GITHUB_MCP_URL", "https://api.githubcopilot.com/mcp/")
 
 

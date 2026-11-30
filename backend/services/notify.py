@@ -42,15 +42,20 @@ def slack_ids(conn, project_id: int, roles: tuple[str, ...]) -> list[str]:
 
 
 def enqueue(conn, project_id: int, event: str, key: str, text: str, *,
-            run_id: int | None = None, roles: tuple[str, ...] = (), to_channel: bool = False) -> int:
+            run_id: int | None = None, roles: tuple[str, ...] = (), to_channel: bool = False, user_ids: tuple[int, ...] = ()) -> int:
     """알림을 쌓는다. 쌓은 수를 돌려준다.
 
     key       : 이 이벤트를 구분하는 값. 받는 사람마다 뒤에 ID를 붙여 dedupe_key가 된다.
                 같은 dedupe_key는 한 번만 쌓인다 (서버를 다시 켜서 같은 단계를 또 지나가도 두 번 안 간다)
     roles     : 이 역할을 가진 멤버 모두에게 개인 메시지 (Slack ID가 있는 멤버만)
     to_channel: 프로젝트 알림 채널(SLACK_CHANNEL_ID)에도 보낼지
+    user_ids  : 역할과 상관없이 이 사용자들에게 개인 메시지 (Slack ID가 있는 사람만)
     """
     recipients = slack_ids(conn, project_id, roles)
+    for uid in user_ids:
+        row = fetch_one(conn, "select slack_user_id from users where id = ?", (uid,))
+        if row and row["slack_user_id"] and row["slack_user_id"] not in recipients:
+            recipients.append(row["slack_user_id"])
     if to_channel and config.SLACK_CHANNEL_ID:
         recipients.append(config.SLACK_CHANNEL_ID)
 
@@ -231,6 +236,16 @@ def deployed(conn, run: dict, results: list[dict]) -> None:
     record = link("/projects/" + str(p["id"]) + "/runs/" + str(run["id"]))
     publish(conn, p["id"], "deployed", f"run{run['id']}-deploy", "deploy",
             notion_docs.deploy(run, results, _criteria(conn, p["id"]), record), run_id=run["id"])
+
+
+def github_invited(conn, project: dict, user: dict, invite: dict) -> None:
+    """GitHub 저장소 협력자로 초대함 → 그 사람에게 Slack 개인 메시지 (초대 메일은 GitHub이 따로 보낸다)."""
+    text = (
+        f"[{project['name']}] GitHub 저장소 {project['repository']}에 협력자로 초대했습니다.\n"
+        f"초대 수락: {invite['url']}\n"
+        f"7일 안에 수락해 주세요. GitHub 메일({user['github_login']} 계정)로도 초대가 갑니다."
+    )
+    enqueue(conn, project["id"], "github_invited", f"p{project['id']}-github-{user['id']}-{user['github_login']}", text, user_ids=(user["id"],))
 
 
 def change_registered(conn, cr: dict) -> None:

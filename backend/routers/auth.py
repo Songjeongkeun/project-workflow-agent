@@ -3,6 +3,7 @@
 from fastapi import APIRouter, Request
 from pydantic import BaseModel
 
+import config
 from db import get_connection
 from services import approvals, members, sessions
 
@@ -43,6 +44,8 @@ def me(request: Request):
             "slack_user_id": user["slack_user_id"],
             "projects": projects,
             "pending_approvals": len(approvals.inbox_pending(conn, user["id"])),
+            # 새 프로젝트 창에 GitHub 저장소 이름 칸을 보일지 (서버가 저장소를 만드는 설정일 때)
+            "create_repository": config.CREATE_REPOSITORY,
         }
 
 

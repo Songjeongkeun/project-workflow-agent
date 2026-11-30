@@ -23,11 +23,11 @@ def get_project(conn, project_id: int) -> dict:
     return project
 
 
-def create_project(conn, name: str, user: dict) -> int:
+def create_project(conn, name: str, user: dict, repository: str | None = None) -> int:
     name = name.strip()
     if not name:
         raise HTTPException(status_code=400, detail="프로젝트 이름을 입력해 주세요.")
-    project_id = insert(conn, "projects", name=name, created_by=user["id"])
+    project_id = insert(conn, "projects", name=name, created_by=user["id"], repository=repository)
     # 만든 사람은 멤버가 되고 기획 담당을 맡는다 (06 2장 예시 1)
     member_id = insert(conn, "project_members", project_id=project_id, user_id=user["id"], invited_by=user["id"])
     insert(conn, "member_roles", member_id=member_id, role="planner", assigned_by=user["id"])
@@ -89,7 +89,7 @@ def list_members(conn, project_id: int) -> list[dict]:
     rows = fetch_all(
         conn,
         """
-        select m.id as member_id, m.invited_by, u.id as user_id, u.login_id, u.name, u.slack_user_id
+        select m.id as member_id, m.invited_by, u.id as user_id, u.login_id, u.name, u.slack_user_id, u.github_login
         from project_members m
         join users u on u.id = m.user_id
         where m.project_id = ?
@@ -114,7 +114,8 @@ def _require_owner(project: dict, user: dict, action: str) -> None:
         raise HTTPException(status_code=403, detail=f"프로젝트를 만든 사람만 {action} 수 있습니다.")
 
 
-def invite(conn, project: dict, by: dict, login_id: str, roles: list[str], slack_user_id: str | None) -> int:
+def invite(conn, project: dict, by: dict, login_id: str, roles: list[str], slack_user_id: str | None,
+           github_login: str | None = None) -> int:
     _require_owner(project, by, "멤버를 초대할")
     user = fetch_one(conn, "select * from users where login_id = ?", (login_id.strip(),))
     if user is None:
@@ -127,10 +128,13 @@ def invite(conn, project: dict, by: dict, login_id: str, roles: list[str], slack
         insert(conn, "member_roles", member_id=member_id, role=role, assigned_by=by["id"])
     if slack_user_id is not None:
         update(conn, "users", user["id"], slack_user_id=slack_user_id.strip() or None)
+    if github_login is not None:
+        update(conn, "users", user["id"], github_login=_github_login(github_login))
     return user["id"]
 
 
-def update_member(conn, project: dict, by: dict, user_id: int, roles: list[str] | None, slack_user_id: str | None) -> None:
+def update_member(conn, project: dict, by: dict, user_id: int, roles: list[str] | None, slack_user_id: str | None,
+                  github_login: str | None = None) -> None:
     _require_owner(project, by, "역할을 바꿀")
     member = get_member(conn, project["id"], user_id)
     if member is None:
@@ -146,6 +150,18 @@ def update_member(conn, project: dict, by: dict, user_id: int, roles: list[str] 
             insert(conn, "member_roles", member_id=member["id"], role=role, assigned_by=by["id"])
     if slack_user_id is not None:
         update(conn, "users", user_id, slack_user_id=slack_user_id.strip() or None)
+    if github_login is not None:
+        update(conn, "users", user_id, github_login=_github_login(github_login))
+
+
+def _github_login(value: str) -> str | None:
+    """GitHub 아이디 확인. 빈 값이면 None(지움), 모양이 틀리면 400."""
+    from integrations.github import GITHUB_LOGIN
+
+    value = value.strip().lstrip("@")
+    if value and not GITHUB_LOGIN.fullmatch(value):
+        raise HTTPException(status_code=400, detail="GitHub 아이디는 영문, 숫자, 하이픈(-)만 쓸 수 있습니다 (39자까지).")
+    return value or None
 
 
 def gates_without_owner(conn, project_id: int) -> list[str]:

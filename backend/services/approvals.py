@@ -94,7 +94,7 @@ def deploy_target_problem(conn, req: dict) -> str | None:
     if run and run["redeploy_of_run_id"]:
         return None
     try:
-        guards.check_deploy_target(req["deploy_target"] or {})
+        guards.check_deploy_target(req["deploy_target"] or {}, guards.project_repository(conn, req["project_id"]))
     except guards.Denied as e:
         return str(e)
     return None

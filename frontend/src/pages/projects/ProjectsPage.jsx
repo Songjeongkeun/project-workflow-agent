@@ -13,6 +13,9 @@ import ProjectCard from "../../components/projectcard/ProjectCard";
 import { ROLE_LABEL, ROLES } from "../../utils/labels";
 import styles from "./ProjectsPage.module.css";
 
+// GitHub 저장소 이름 규칙 (backend/integrations/github.py와 같다)
+const REPO_NAME = /^[A-Za-z0-9._-]{1,100}$/;
+
 // 프로젝트 목록 (SCR-002). data = { projects: [...] }
 export default function ProjectsPage() {
   const [loading, error, data] = useApi("/projects", POLL_MS);
@@ -21,6 +24,13 @@ export default function ProjectsPage() {
   const [searchParams] = useSearchParams();
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
+  // GitHub 저장소 이름 (서버가 저장소를 만드는 설정일 때만 칸을 보이고 꼭 받는다)
+  const [repo, setRepo] = useState("");
+  const needRepo = Boolean(me?.create_repository);
+  const repoProblem =
+    repo && (!REPO_NAME.test(repo) || repo === "." || repo === ".." || repo.toLowerCase().endsWith(".git"))
+      ? "영문, 숫자, -, _, . 만 쓸 수 있습니다."
+      : "";
   // 같이 초대할 팀원: { login_id: [역할, ...] }. 키가 있으면 초대한다
   const [invites, setInvites] = useState({});
   const [busy, setBusy] = useState(false);
@@ -32,6 +42,7 @@ export default function ProjectsPage() {
   const closeDialog = () => {
     setCreating(false);
     setName("");
+    setRepo("");
     setInvites({});
     setActionError("");
   };
@@ -57,7 +68,11 @@ export default function ProjectsPage() {
     setActionError("");
     try {
       const members = Object.entries(invites).map(([login_id, roles]) => ({ login_id, roles }));
-      const result = await postJson("/projects", { name: name.trim(), members });
+      const result = await postJson("/projects", { name: name.trim(), members, repository: repo.trim() });
+      // 프로젝트는 만들어졌지만 GitHub 협력자 초대가 안 된 사람이 있으면 알린다 (멤버와 역할에서 아이디를 고치면 다시 초대)
+      if (result.github_failures?.length) {
+        window.alert(`GitHub 협력자로 초대하지 못한 사람이 있습니다.\n${result.github_failures.join("\n")}\n\n[멤버와 역할]에서 GitHub 아이디를 확인해 주세요.`);
+      }
       await refresh();
       navigate(`/projects/${result.id}/chat`);
     } catch (e) {
@@ -110,6 +125,21 @@ export default function ProjectsPage() {
             </label>
             <p className={styles.help}>생성 후 대화에서 만들 서비스를 설명합니다.</p>
 
+            {needRepo && (
+              <label className={`${styles.field} ${styles.repoField}`}>
+                GitHub 저장소 이름
+                <input
+                  placeholder="예: room-booking"
+                  value={repo}
+                  onChange={(e) => setRepo(e.target.value.trim())}
+                  maxLength={100}
+                />
+                <span className={repoProblem ? styles.repoError : styles.repoHint}>
+                  {repoProblem || "공개 저장소로 만들고, A05가 G4 승인 뒤 여기에 올립니다. 만들지 못하면 프로젝트도 만들지 않습니다."}
+                </span>
+              </label>
+            )}
+
             <div className={styles.inviteHead}>
               팀원 초대 <span>선택 · 나중에 [멤버와 역할]에서도 할 수 있습니다</span>
             </div>
@@ -150,7 +180,9 @@ export default function ProjectsPage() {
               <Button type="button" variant="secondary" onClick={closeDialog}>
                 취소
               </Button>
-              <Button disabled={busy || !name.trim()}>{busy ? "만드는 중…" : "프로젝트 만들기"}</Button>
+              <Button disabled={busy || !name.trim() || (needRepo && (!repo || repoProblem))}>
+                {busy ? "만드는 중…" : "프로젝트 만들기"}
+              </Button>
             </div>
           </form>
         </Modal>

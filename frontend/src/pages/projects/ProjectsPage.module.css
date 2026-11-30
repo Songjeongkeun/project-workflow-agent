@@ -11,6 +11,11 @@
 .help { margin: 28px 0 0; color: var(--muted); font-size: 14px; line-height: 22px; }
 .buttons { display: grid; grid-template-columns: 160px 1fr; gap: 22px; margin-top: 40px; }
 
+/* GitHub 저장소 이름 칸 */
+.repoField { margin-top: 24px; }
+.repoHint, .repoError { font-size: 12px; font-weight: 400; line-height: 18px; color: var(--muted); }
+.repoError { color: var(--danger, #c0392b); }
+
 /* 팀원 초대: 사람 고르기 + 사람마다 역할 칩 */
 .inviteHead { margin-top: 28px; font-size: 13px; font-weight: 700; line-height: 21px; }
 .inviteHead span { margin-left: 6px; color: var(--muted); font-weight: 400; font-size: 12px; }
