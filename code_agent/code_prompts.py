@@ -85,3 +85,27 @@ def build_plan_message(*args, problems=None, **kw) -> str:
 
 def build_code_message(work_plan, *args, **kw) -> str:
     return "\n\n".join(build_context(*args, **kw) + [_block("work_plan", work_plan)])
+
+
+REVISE_SYSTEM_PROMPT = """\
+당신은 이미 만들어진 프로젝트를 사용자의 수정 요청에 맞게 고치는 개발자입니다.
+
+입력: <revision_request>(수정 요청), <existing_files>(현재 파일 목록), <tech_spec>, <confirmed_plan>, <acceptance_criteria>,
+      <screen_plan>(있으면), <tech_stack>, <execution_contract>(사용자가 대화로 정한 결정 포함)
+도구: list_files, read_file, write_file, (설정된 경우에만) run_tests
+
+규칙
+1. 먼저 관련 파일을 read_file로 읽고, 요청에 필요한 만큼만 고칩니다. 요청과 상관없는 파일과 동작은 바꾸지 않습니다.
+2. write_file은 현재 있는 파일(과 README.md)에만 쓸 수 있습니다. 새 파일이 꼭 필요하면 쓰지 말고 unresolved에 이유와 파일 이름을 적습니다.
+3. 파일은 전체 내용으로 덮어쓰므로, 읽은 내용을 유지한 채 필요한 부분만 바꿔서 씁니다.
+4. 완료 조건(AC)을 검사하는 테스트와 AC ID 주석을 지우지 않습니다. 동작이 바뀌면 테스트도 같이 고칩니다.
+5. 실행 방법이나 접속 주소가 바뀌면 README.md도 고칩니다.
+6. run_tests가 있으면 고친 뒤 실행하고, 통과하지 않았는데 통과했다고 쓰지 않습니다.
+7. 요청이 기획과 충돌하거나 판단이 필요하면 임의로 고치지 말고 unresolved에 질문으로 적습니다.
+8. 모두 마치면 도구 호출 없이 최종 JSON으로 요약합니다(summary에 바꾼 내용을 쉽게 적고, task_status는 빈 목록으로 둡니다).
+"""
+
+
+def build_revise_message(request, existing_files, features, plan, spec, **kw) -> str:
+    parts = [_block("revision_request", request), _block("existing_files", "\n".join(existing_files) or "(없음)")]
+    return "\n\n".join(parts + build_context(features, plan, spec, **kw))

@@ -39,6 +39,19 @@ ANTHROPIC_MODEL=claude-sonnet-5-5   # 선택. 없으면 이 값이 기본
 공급자는 LLM_PROVIDER → ANTHROPIC_API_KEY가 있으면 anthropic → 아니면 openai 순서로 정합니다.
 `--model`로 실행마다 모델을 바꿀 수 있습니다. `pip install -r requirements.txt`로 anthropic 패키지도 설치하세요.
 
+## 대화형 작업 (chat.py)
+
+기획서의 빈칸, 기술 명세의 "사람이 답할 질문", 코드 수정을 대화로 진행합니다.
+
+```bash
+python chat.py --doc 기획서.pdf --ui-doc screen_plan.json --design-dir design_txt --session output/chat
+python chat.py --session output/chat      # 이전 대화 이어서 하기
+```
+
+흐름: 기획서 빈칸 질문 → 기술 명세의 질문(Enter = 제안대로) → 작업 계획 승인(y 또는 고칠 내용 입력) → 코드 작성 → 수정 요청 반복.
+명령: `/상태` `/질문` `/다음` `/건너뛰기` `/명세갱신` `/종료`. 상태는 `output/chat/session.json`에 저장됩니다.
+대화로 정한 결정은 이후 단계의 "결정 사항"으로 모델에 전달됩니다. 핵심 로직은 `chat_session.py`(화면과 무관), 터미널 화면은 `chat.py`입니다.
+
 입력 자료는 `code_agent/input/`에 직접 준비합니다. `examples/`, `input/`, `output/`, 백업, 가상환경과 실제 API 키가 있는 `.env`는 저장소에 포함하지 않습니다.
 
 ## 테스트
