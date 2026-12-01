@@ -5,6 +5,7 @@ anthropic: Claude API 호출
 
 """
 import os
+import json
 from dotenv import load_dotenv
 # from openai import OpenAI
 # from anthropic import Anthropic
@@ -136,6 +137,13 @@ def generate_screen_plan_with_ai(planning: PlanningInput, project_id: str) -> Sc
         - 화면 상단에는 제목과 주요 정보를, 주요 작업 영역에는 핵심 콘텐츠와 사용자 입력을 배치하도록 설계합니다.
         - 주요 행동과 보조 행동을 구분하고, 주요 행동이 시각적으로 강조되도록 구성합니다.
         - 반복되는 UI 요소는 일관된 컴포넌트 유형을 사용합니다.
+        - 요소의 state는 해당 요소가 적용되는 화면 전체 상태를 의미합니다.
+        - 요소의 state는 반드시 해당 화면의 states 목록에 존재하는 값을 사용합니다.
+        - 특정 화면 상태에 종속되지 않는 공통 요소의 state는 null로 설정합니다.
+        - 요소의 표시, 숨김, 활성화, 비활성화, 입력 가능 여부 등의 조건은 condition에 작성합니다.
+        - condition에 작성해야 할 내용을 state에 작성하지 않습니다.
+        - 적용 조건이 없는 요소의 condition은 null로 설정합니다.
+        - condition은 반드시 입력 기획서의 요구사항 및 정책에 근거하여 작성합니다.
 
         5. 화면 상태(states) 및 예외 처리
         - 각 화면에는 기본 상태(default)를 포함합니다.
@@ -145,7 +153,10 @@ def generate_screen_plan_with_ai(planning: PlanningInput, project_id: str) -> Sc
         - 사용자에게 보여줄 안내 문구는 간결하고 이해하기 쉽게 작성합니다.
         - 메시지 작성 시 원래 정책의 의미를 변경하지 않습니다.
         - 재시도나 복구 동작은 기획서에서 허용한 경우에만 추가합니다. 동일한 예외 상태를 복사하지 않습니다.
-
+        - states는 화면 전체의 상태를 정의합니다.
+        - 개별 UI 요소의 표시 및 활성화 조건을 화면 전체 상태와 혼동하지 않습니다.
+        - 단순히 UI 요소의 상태 참조 검증을 통과하기 위해 불필요한 화면 상태를 추가하지 않습니다.
+        
         6. 화면 이동(next_screens)
         - 사용자 행동과 user_experience.flow를 기준으로 화면 간 이동 관계를 정의합니다.
         - next_screens에는 실제 생성한 화면 ID만 사용합니다.
@@ -172,6 +183,8 @@ def generate_screen_plan_with_ai(planning: PlanningInput, project_id: str) -> Sc
         - 기획서에 없는 기능이 추가되지 않아야 합니다.
         - 각 화면의 elements, states, next_screens는 ScreenPlan 모델의 타입과 구조를 따라야 합니다.
         - 정보가 부족하더라도 임의로 사실을 만들어 검증을 통과시키지 않습니다.
+        - 모든 요소의 state는 null이거나 해당 화면의 states 목록에 존재해야 합니다.
+        - 개별 UI 요소의 적용 조건은 condition에 작성해야 합니다.
 
         [출력 규칙]
         - ScreenPlan Pydantic 모델에 맞는 JSON을 생성합니다.
@@ -207,38 +220,102 @@ def generate_screen_plan_with_ai(planning: PlanningInput, project_id: str) -> Sc
 
     return screen_plan
     
-    # # OpenAI API를 사용하여 화면 계획 JSON 생성
-    # response = client.responses.parse(
-    #     model=model,
-    #     input=[
-    #         {
-    #             "role": "user",
-    #             "content": prompt
-    #         }
-    #     ],
-    #     text_format=ScreenPlan
-    # )
 
-    # # 응답 완료 여부 확인
-    # if response.status != "completed":
-    #     raise RuntimeError(
-    #         f"OpenAI 응답이 완료되지 않았습니다: {response.status}"
-    #     )
 
-    # # Pydantic ScreenPlan 객체 추출
-    # screen_plan = response.output_parsed
+def revise_screen_plan(
+    screen_plan: ScreenPlan,
+    user_request: str
+) -> ScreenPlan:
+    """
+    사용자 수정 요청을 분석하여 변경할 UI 요소만 수정
+    """
+    prompt = f"""
+    당신은 UI 디자인 수정 에이전트입니다.
 
-    # if screen_plan is None:
-    #     raise RuntimeError("화면 계획 JSON 파싱 실패")
+    [기존 화면 계획]
+    {screen_plan.model_dump_json(indent=2)}
 
-    # screen_plan.project_id = project_id
+    [사용자 수정 요청]
+    {user_request}
 
-    # # 토큰 사용량 출력
-    # if response.usage:
-    #     print(
-    #         f"[OpenAI 토큰 사용량] "
-    #         f"입력 {response.usage.input_tokens}, "
-    #         f"출력 {response.usage.output_tokens}"
-    #     )
+    [규칙]
+    - 수정 대상 화면 ID와 UI 요소를 식별합니다.
+    - 문구 변경 요청은 기존 label과 변경할 label을 반환합니다.
+    - 색상, 폰트, 크기, 배치 등 시각적 수정 요청은 화면 계획 JSON에서 수정하지 않습니다.
+    - 기능, 정책, 권한 변경 요청은 허용하지 않습니다.
+    - 허용되지 않은 요청이 포함되면 rejected로 반환합니다.
+    - 수정 대상이 불명확하면 rejected로 반환합니다.
+    - 기존 화면 계획 전체를 출력하지 않습니다.
+    - JSON 이외의 설명이나 Markdown을 출력하지 않습니다.
 
-    # return screen_plan
+    [출력 형식]
+    {{
+        "status": "success",
+        "message": "수정 요청 분석 완료",
+        "changes": [
+            {{
+                "screen_id": "SCR-001",
+                "old_label": "로그인",
+                "new_label": "Login"
+            }}
+        ]
+    }}
+
+    문구 변경 없이 색상이나 배치만 수정하는 경우에는
+    changes를 빈 배열로 반환합니다.
+
+    허용되지 않은 요청이면 status를 rejected로 설정하고
+    message에 이유를 작성합니다.
+    """
+
+    result = generate_text(prompt)
+
+    # Claude 응답 파싱
+    data = json.loads(result)
+
+    if data.get("status") != "success":
+        raise ValueError(
+            data.get("message", "허용되지 않은 수정 요청입니다.")
+        )
+
+    # 원본 화면 계획 복사
+    revised_plan = screen_plan.model_copy(deep=True)
+
+    changes = data.get("changes")
+
+    if not isinstance(changes, list):
+        raise ValueError("수정 목록의 형식이 올바르지 않습니다.")
+
+    # 변경할 요소만 수정
+    for change in changes:
+        screen_id = change["screen_id"]
+        old_label = change["old_label"]
+        new_label = change["new_label"]
+
+        if not isinstance(new_label, str) or not new_label.strip():
+            raise ValueError("변경할 문구가 비어 있습니다.")
+
+        matched_elements = [
+            element
+            for screen in revised_plan.screens
+            if screen.screen_id == screen_id
+            for element in screen.elements
+            if element.label == old_label
+        ]
+
+        if len(matched_elements) != 1:
+            raise ValueError(
+                f"수정 대상을 정확하게 식별할 수 없습니다: "
+                f"{screen_id} / {old_label}"
+            )
+
+        matched_elements[0].label = new_label
+
+        print(
+            f"[화면 계획 수정] "
+            f"{screen_id}: {old_label} → {new_label}"
+        )
+
+    return ScreenPlan.model_validate(
+        revised_plan.model_dump()
+    )
