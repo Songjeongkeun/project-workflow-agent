@@ -1,4 +1,4 @@
-"""임시 에이전트. LLM과 외부 도구를 부르지 않고 정해진 모양의 결과를 바로 돌려준다.
+"""A05 에이전트. LLM과 외부 도구를 부르지 않고 정해진 모양의 결과를 바로 돌려준다.
 
 화면과 서버의 전체 흐름(기획 → G1 → 화면 → G2 → 개발 → 테스트 → G4 → 배포)을 확인하기 위한 것이다.
 팀원의 실제 에이전트가 준비되면 agents/__init__.py의 AGENTS에서 하나씩 바꿔 끼운다.
@@ -43,8 +43,8 @@ def plan(inp: PlanningInput) -> PlanningOutput:
             top += 1
             fid = f"FEAT-{top:03d}"
         features.append({
-            "id": fid, "name": _title(m["body"]), "behavior": m["body"].strip(),
-            "priority": "필수", "included": True, "_source": key,
+            "id": fid, "name": _title(m["body"]), "behavior_and_value": m["body"].strip(),
+            "priority": "필수", "included_in_release": True, "_source": key,
         })
         evidence.append({
             "field_path": f"release_scope.features[{len(features) - 1}].behavior",
@@ -91,7 +91,7 @@ def plan(inp: PlanningInput) -> PlanningOutput:
     lines = ["# 기획서 (임시 에이전트 초안)", "", "## 개요", "", planning["overview"]["summary"] or "**미정**", "", "## 대상 사용자", ""]
     lines += [f"- {u}" for u in target_users] or ["- **미정**"]
     lines += ["", "## 출시 범위", "", "| ID | 기능 | 동작 |", "|---|---|---|"]
-    lines += [f"| {f['id']} | {f['name']} | {f['behavior'].replace('|', '/').replace(chr(10), ' ')} |" for f in features]
+    lines += [f"| {f['id']} | {f['name']} | {f['behavior_and_value'].replace('|', '/').replace(chr(10), ' ')} |" for f in features]
     lines += ["", "## 기술 스택 제안", ""]
     lines += [f"- {t['area']}: {t['choice']} ({t['reason']})" for t in planning["release_scope"]["tech_stack"]]
 

@@ -36,21 +36,14 @@ def call_tool(package: str, tool: str, args: dict, env: dict, timeout: int = 90)
         async with stdio_client(_params(package, env)) as (read, write):
             async with ClientSession(read, write) as session:
                 await session.initialize()
-                result = await session.call_tool(tool, args)
-                text = "".join(c.text for c in result.content if getattr(c, "text", None))
-                if result.isError:
-                    raise McpError(text[:300])
-                try:
-                    return json.loads(text)
-                except ValueError:
-                    return text
+                return await session.call_tool(tool, args)
 
     try:
-        return asyncio.run(asyncio.wait_for(run(), timeout))
-    except McpError:
-        raise
+        result = asyncio.run(asyncio.wait_for(run(), timeout))
     except Exception as e:  # 연결 실패, 시간 초과, npx 없음 등
         raise McpError(f"{type(e).__name__}: {str(e)[:300]}") from e
+    # 도구 오류는 연결을 닫은 뒤에 낸다 (연결 안에서 내면 ExceptionGroup에 싸여 오류 문장이 사라진다)
+    return _result(result)
 
 
 def list_tools(package: str, env: dict, timeout: int = 90) -> list[dict]:
@@ -95,14 +88,14 @@ def call_tool_http(url: str, tool: str, args: dict, headers: dict | None = None,
         async with _http(headers, timeout) as http, streamable_http_client(url, http_client=http) as (read, write, _):
             async with ClientSession(read, write) as session:
                 await session.initialize()
-                return _result(await session.call_tool(tool, args))
+                return await session.call_tool(tool, args)
 
     try:
-        return asyncio.run(asyncio.wait_for(run(), timeout))
-    except McpError:
-        raise
+        result = asyncio.run(asyncio.wait_for(run(), timeout))
     except Exception as e:
         raise McpError(f"{type(e).__name__}: {str(e)[:300]}") from e
+    # 도구 오류는 연결을 닫은 뒤에 낸다. 연결 안에서 내면 ExceptionGroup에 싸여 오류 문장이 사라진다
+    return _result(result)
 
 
 def list_tools_http(url: str, headers: dict | None = None, timeout: int = 60) -> list[dict]:

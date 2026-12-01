@@ -21,14 +21,16 @@ async function request(method, path, body) {
   const headers = {};
   const token = localStorage.getItem(TOKEN_KEY);
   if (token) headers.Authorization = `Bearer ${token}`;
-  if (body !== undefined) headers["Content-Type"] = "application/json";
+  // FormData(파일)는 브라우저가 Content-Type(경계 값 포함)을 직접 넣는다
+  const isForm = body instanceof FormData;
+  if (body !== undefined && !isForm) headers["Content-Type"] = "application/json";
 
   let response;
   try {
     response = await fetch(`${API_URL}${path}`, {
       method,
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined ? undefined : isForm? body: JSON.stringify(body),
     });
   } catch {
     throw new Error("서버에 연결할 수 없습니다. 서버가 켜져 있는지 확인해 주세요.");
@@ -46,4 +48,5 @@ async function request(method, path, body) {
 
 export const getJson = (path) => request("GET", path);
 export const postJson = (path, body = {}) => request("POST", path, body);
+export const postForm = (path, form) => request("POST", path, form);
 export const patchJson = (path, body) => request("PATCH", path, body);

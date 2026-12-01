@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from "react";
+import { FiPlus } from "react-icons/fi";
 import { useOutletContext } from "react-router-dom";
-import { postJson } from "../../api/client";
+import { postJson, postForm } from "../../api/client";
 import useApi, { POLL_MS } from "../../hooks/useApi";
 import Button from "../../components/button/Button";
 import ErrorBox from "../../components/errorbox/ErrorBox";
@@ -23,6 +24,7 @@ export default function ChatPage() {
   const [actionError, setActionError] = useState("");
   const log = useRef(null);
   const composer = useRef(null);
+  const fileInput = useRef(null); // 훅은 아래 조기 return보다 위에 둔다 (렌더마다 개수가 같아야 한다)
 
   // 새 메시지가 오면 대화 기록 상자를 맨 아래로
   useEffect(() => {
@@ -39,11 +41,11 @@ export default function ChatPage() {
   const question = open[0];
 
   // 메시지를 보내고 대화와 프로젝트 상태를 다시 불러온다
-  const sendMessage = async (body) => {
+  const sendMessage = async (send) => {
     setBusy(true);
     setActionError("");
     try {
-      await postJson(path, body);
+      await send();
       await reload();
       await reloadProject();
       return true;
@@ -59,10 +61,22 @@ export default function ChatPage() {
   const handleSubmit = async (e) => {
     e?.preventDefault();
     if (text.trim().length === 0 || disabled) return;
-    const ok = await sendMessage({ kind: hasDraft ? "revision" : "description", body: text });
+    const ok = await sendMessage(() => postJson(path, { kind: hasDraft ? "revision" : "description", body: text }));
     if (ok) setText("");
   };
 
+  // txt 파일을 고르면 바로 보낸다. 입력창에 적은 말이 있으면 같이 보낸다.
+  const handleFile = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = ""; // 같은 파일을 다시 골라도 동작하게
+    if (!file || disabled) return;
+    const form = new FormData();
+    form.append("file", file)
+    form.append("kind", hasDraft ? "revision" : "description")
+    form.append("note", text)
+    const ok = await sendMessage(() => postForm(`${path}/file`, form))
+    if (ok) setText("")
+  }
   // Enter는 보내기, Shift + Enter는 줄바꿈
   const handleKeyDown = (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -74,7 +88,7 @@ export default function ChatPage() {
   const handleAnswer = async () => {
     const body = answer.trim();
     if (!question || body.length === 0) return;
-    const ok = await sendMessage({ kind: "answer", body, answers: [{ question_id: question.id }] });
+    const ok = await sendMessage(() => postJson(path, { kind: "answer", body, answers: [{ question_id: question.id }] }))
     if (ok) setAnswer("");
   };
 
@@ -172,10 +186,25 @@ export default function ChatPage() {
               disabled={disabled}
             />
             <div className={styles.composerBottom}>
-              <span className={styles.small}>Shift + Enter로 줄바꿈</span>
-              <Button disabled={disabled || !text.trim()} className={styles.sendButton}>
-                보내기
-              </Button>
+              <input ref={fileInput} type="file" accept=".txt,text/plain" hidden onChange={handleFile} />
+              {/* 글자 없는 아이콘 버튼이라 title(마우스 안내)과 aria-label(화면 낭독기)로 뜻을 알린다 */}
+              <button
+                type="button"
+                className={styles.attach}
+                disabled={disabled}
+                onClick={() => fileInput.current?.click()}
+                title="txt 파일 보내기 (고르면 바로 보냅니다)"
+                aria-label="txt 파일 보내기"
+              >
+                <FiPlus aria-hidden="true" />
+              </button>
+
+              <div className={styles.composerRight}>
+                <span className={styles.small}>Shift + Enter로 줄바꿈</span>
+                <Button disabled={disabled || !text.trim()} className={styles.sendButton}>
+                  보내기
+                </Button>
+              </div>
             </div>
           </form>
           <ErrorBox error={actionError} />
