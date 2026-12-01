@@ -5,6 +5,7 @@ anthropic: Claude API 호출
 
 """
 import os
+import json
 from dotenv import load_dotenv
 # from openai import OpenAI
 # from anthropic import Anthropic
@@ -219,38 +220,102 @@ def generate_screen_plan_with_ai(planning: PlanningInput, project_id: str) -> Sc
 
     return screen_plan
     
-    # # OpenAI API를 사용하여 화면 계획 JSON 생성
-    # response = client.responses.parse(
-    #     model=model,
-    #     input=[
-    #         {
-    #             "role": "user",
-    #             "content": prompt
-    #         }
-    #     ],
-    #     text_format=ScreenPlan
-    # )
 
-    # # 응답 완료 여부 확인
-    # if response.status != "completed":
-    #     raise RuntimeError(
-    #         f"OpenAI 응답이 완료되지 않았습니다: {response.status}"
-    #     )
 
-    # # Pydantic ScreenPlan 객체 추출
-    # screen_plan = response.output_parsed
+def revise_screen_plan(
+    screen_plan: ScreenPlan,
+    user_request: str
+) -> ScreenPlan:
+    """
+    사용자 수정 요청을 분석하여 변경할 UI 요소만 수정
+    """
+    prompt = f"""
+    당신은 UI 디자인 수정 에이전트입니다.
 
-    # if screen_plan is None:
-    #     raise RuntimeError("화면 계획 JSON 파싱 실패")
+    [기존 화면 계획]
+    {screen_plan.model_dump_json(indent=2)}
 
-    # screen_plan.project_id = project_id
+    [사용자 수정 요청]
+    {user_request}
 
-    # # 토큰 사용량 출력
-    # if response.usage:
-    #     print(
-    #         f"[OpenAI 토큰 사용량] "
-    #         f"입력 {response.usage.input_tokens}, "
-    #         f"출력 {response.usage.output_tokens}"
-    #     )
+    [규칙]
+    - 수정 대상 화면 ID와 UI 요소를 식별합니다.
+    - 문구 변경 요청은 기존 label과 변경할 label을 반환합니다.
+    - 색상, 폰트, 크기, 배치 등 시각적 수정 요청은 화면 계획 JSON에서 수정하지 않습니다.
+    - 기능, 정책, 권한 변경 요청은 허용하지 않습니다.
+    - 허용되지 않은 요청이 포함되면 rejected로 반환합니다.
+    - 수정 대상이 불명확하면 rejected로 반환합니다.
+    - 기존 화면 계획 전체를 출력하지 않습니다.
+    - JSON 이외의 설명이나 Markdown을 출력하지 않습니다.
 
-    # return screen_plan
+    [출력 형식]
+    {{
+        "status": "success",
+        "message": "수정 요청 분석 완료",
+        "changes": [
+            {{
+                "screen_id": "SCR-001",
+                "old_label": "로그인",
+                "new_label": "Login"
+            }}
+        ]
+    }}
+
+    문구 변경 없이 색상이나 배치만 수정하는 경우에는
+    changes를 빈 배열로 반환합니다.
+
+    허용되지 않은 요청이면 status를 rejected로 설정하고
+    message에 이유를 작성합니다.
+    """
+
+    result = generate_text(prompt)
+
+    # Claude 응답 파싱
+    data = json.loads(result)
+
+    if data.get("status") != "success":
+        raise ValueError(
+            data.get("message", "허용되지 않은 수정 요청입니다.")
+        )
+
+    # 원본 화면 계획 복사
+    revised_plan = screen_plan.model_copy(deep=True)
+
+    changes = data.get("changes")
+
+    if not isinstance(changes, list):
+        raise ValueError("수정 목록의 형식이 올바르지 않습니다.")
+
+    # 변경할 요소만 수정
+    for change in changes:
+        screen_id = change["screen_id"]
+        old_label = change["old_label"]
+        new_label = change["new_label"]
+
+        if not isinstance(new_label, str) or not new_label.strip():
+            raise ValueError("변경할 문구가 비어 있습니다.")
+
+        matched_elements = [
+            element
+            for screen in revised_plan.screens
+            if screen.screen_id == screen_id
+            for element in screen.elements
+            if element.label == old_label
+        ]
+
+        if len(matched_elements) != 1:
+            raise ValueError(
+                f"수정 대상을 정확하게 식별할 수 없습니다: "
+                f"{screen_id} / {old_label}"
+            )
+
+        matched_elements[0].label = new_label
+
+        print(
+            f"[화면 계획 수정] "
+            f"{screen_id}: {old_label} → {new_label}"
+        )
+
+    return ScreenPlan.model_validate(
+        revised_plan.model_dump()
+    )

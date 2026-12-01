@@ -1,6 +1,7 @@
 """
 실행 : python figma_runner.py 기획서명_UI.json    
 python figma_runner.py EQUIPFLOW_TEST02_requirements_UI.json
+python figma_runner.py EQUIPFLOW_TEST02_requirements_UI.json --chat
 
 Figma MCP (Codex)
 - Figma 디자인 생성
@@ -19,6 +20,7 @@ from urllib.parse import urlparse, parse_qs
 from schemas import ScreenPlan
 from figma_prompt import build_figma_prompt
 from codex_app_server import run_codex_with_approvals
+from llm_client import revise_screen_plan
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -402,7 +404,8 @@ def validate_screen_results(
 
 def run_codex(
         input_file: str,
-        existing_url: str | None = None
+        existing_url: str | None = None,
+        revision_request: str | None = None
 ) -> int:
     """
     Codex App Server를 실행하여 Figma 디자인을 생성 및 수정하고 결과를 저장
@@ -476,7 +479,12 @@ def run_codex(
     mode = "update" if record["screens"] or any(s.design_ref for s in screen_plan.screens) else "create"
     print(f"[Figma 작업] mode={mode}, screens={len(screen_plan.screens)}")
 
-    prompt = build_figma_prompt(screen_plan, figma_url, mode=mode)
+    prompt = build_figma_prompt(
+        screen_plan, 
+        figma_url, 
+        mode=mode,
+        revision_request=revision_request
+    )
     data = call_codex(
         prompt,
         OUTPUT_SCHEMA,
@@ -519,15 +527,94 @@ def run_codex(
     return 0
 
 
+def design_chat(input_file: str) -> None:
+    """
+    CMD에서 사용자 수정 요청을 입력받아
+    기존 Figma 디자인에 반복 반영
+    """
+    input_path = resolve_input_path(input_file)
+
+    print("\n===== A02 디자인 수정 챗봇 =====")
+    print("디자인 수정 요청을 입력하세요.")
+    print("종료하려면 exit를 입력하세요.")
+
+    while True:
+        try:
+            user_request = input("\n사용자: ").strip()
+        except (KeyboardInterrupt, EOFError):
+            print("\n[A02] 디자인 작업을 종료합니다.")
+            break
+
+        if user_request.lower() in {"exit", "quit", "종료"}:
+            print("[A02] 디자인 작업을 종료합니다.")
+            break
+
+        if not user_request:
+            continue
+
+        original_json = None
+
+        try:
+            # 기존 화면 계획 불러오기
+            original_json = input_path.read_text(encoding="utf-8")
+
+            screen_plan = ScreenPlan.model_validate_json(original_json)
+
+            print("[A02] 수정 요청 분석 중...")
+
+            # Claude를 사용한 화면 계획 수정
+            revised_plan = revise_screen_plan(
+                screen_plan,
+                user_request
+            )
+
+            # 수정된 화면 계획 저장
+            write_json(
+                input_path,
+                revised_plan.model_dump(mode="json")
+            )
+
+            print("[A02] Figma 디자인 수정 중...")
+
+            # 기존 Figma 디자인 수정
+            result = run_codex(
+                str(input_path),
+                revision_request=user_request
+            )
+
+            if result != 0:
+                raise RuntimeError("Figma 디자인 수정 실패")
+
+            print("[A02] 디자인 수정 완료")
+
+        except Exception as exc:
+            # 실패 시 기존 화면 계획 복구
+            if original_json is not None:
+                input_path.write_text(
+                    original_json,
+                    encoding="utf-8"
+                )
+
+            print(f"[A02 수정 실패] {exc}")
+            print(
+                "화면 계획은 복구했지만 "
+                "Figma에 일부 변경이 남아 있을 수 있습니다."
+            )
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Figma 파일 최초 생성 및 기존 화면 수정")
     parser.add_argument("input_file", help="화면 계획 JSON 파일 경로 (기획서명_UI.json)")
     parser.add_argument("--figma-url", help="기존 Figma 파일을 최초 등록할 때만 사용")
+    parser.add_argument("--chat", action="store_true", help="디자인 수정 챗봇 실행")
+    
     args = parser.parse_args()
 
     try:
-        return run_codex(args.input_file, args.figma_url)
+        result = run_codex(args.input_file, args.figma_url)
+        if result == 0 and args.chat:
+            design_chat(args.input_file)
+        return result
     except (OSError, RuntimeError, ValueError, TimeoutError, subprocess.TimeoutExpired) as exc:
         print(f"[실패] {exc}")
         print("Figma에 일부 변경이 반영됐을 수 있습니다. 재실행 전 파일을 확인하세요.")
