@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from importlib.metadata import metadata
 import json
-import os
+import os, sys
 import queue
 import subprocess # 외부 프로세스 실행
 # 멀티스레딩. 서버 응답을 별도 스레드에서 읽어 프로그램이 멈추지 않도록 처리
@@ -14,6 +14,19 @@ from typing import Any # 타입 힌트. 데이터 타입 표현
 
 # 현재 실행에서 승인한 Figma MCP 도구
 _APPROVED_FIGMA_TOOLS = set()
+
+
+AUTO_APPROVE_FIGMA = os.getenv("DESIGN_AGENT_AUTO_APPROVE", "").strip().lower() == "figma"
+
+def _ask(question: str) -> str:
+    """
+    사용자에게 묻는다. 물어볼 사람이 없으면(서버, 백그라운드 스레드) 거절로 답한다.
+    input()은 키보드가 없으면 EOFError로 멈추기 때문에 먼저 확인한다.
+    """
+    if sys.stdin is None or not sys.stdin.isatty():
+        print(question + "(대화형 입력 불가 → 거절)")
+        return "n"
+    return input(question)
 
 
 def _read_lines(stream, out: queue.Queue, label: str):
@@ -42,19 +55,32 @@ def _mcp_approval(msg: dict[str, Any]) -> dict[str, Any]:
     tool_name = metadata.get("tool_name")
     server_name = params.get("serverName", "")
 
-    is_figma_write = (
-        tool_name == "figma.use_figma"
-        and server_name in ("codex_apps", "figma")
+    # is_figma_write = (
+    #     tool_name == "figma.use_figma"
+    #     and server_name in ("codex_apps", "figma")
+    # )
+
+    # 수정 부분
+    short_name = (tool_name or "").split(".")[-1]
+    is_figma = server_name == "figma" or (
+        server_name == "codex_apps" and (tool_name or "").startswith("figma")
     )
+    is_figma_write = is_figma and short_name == "use_figma"
 
     schema = request.get("requestedSchema") or {}
     required = schema.get("required", []) if isinstance(schema, dict) else []
 
     # 같은 실행에서 이미 승인한 Figma 도구는 자동 승인
-    if is_figma_write and tool_name in _APPROVED_FIGMA_TOOLS and not required:
+    # is_figma_wirte -> is_figma 수정
+    if is_figma and tool_name in _APPROVED_FIGMA_TOOLS and not required:
         print("[자동 승인] figma.use_figma")
         return {"action": "accept", "content": {}}
-    
+
+    if is_figma and AUTO_APPROVE_FIGMA and not required:
+        print("[자동 승인: DESIGN_AGENT_AUTO_APPROVE] figma.use_figma")
+        return {"action": "accept", "content": {}}
+
+
     print("\n[MCP 승인 요청]")
     print("서버:", params.get("serverName", "(알 수 없음)"))
     if metadata:
@@ -63,12 +89,14 @@ def _mcp_approval(msg: dict[str, Any]) -> dict[str, Any]:
 
     if schema:
         print("입력 형식:", json.dumps(schema, ensure_ascii=False)[:2000])
-    answer = input("작업을 승인할까요? (Y/N): ").strip().lower()
+    # answer = input("작업을 승인할까요? (Y/N): ").strip().lower()
+    answer = _ask("작업을 승인할까요? (Y/N): ").strip().lower()
     if answer not in ("y", "yes"):
         return {"action": "decline", "content": None}
     
     if required:
-        raw = input("필수 입력을 JSON 객체로 입력하세요 (취소: 빈 입력): ").strip()
+        # raw = input("필수 입력을 JSON 객체로 입력하세요 (취소: 빈 입력): ").strip()
+        raw = _ask("필수 입력을 JSON 객체로 입력하세요 (취소: 빈 입력): ").strip()
         if not raw:
             return {"action": "decline", "content": None}
         try:
@@ -81,7 +109,8 @@ def _mcp_approval(msg: dict[str, Any]) -> dict[str, Any]:
     else:
         content = {}
 
-    if is_figma_write and not required:
+    # is_figma_wirte -> is_figma 
+    if is_figma and not required:
         _APPROVED_FIGMA_TOOLS.add(tool_name)
 
     return {"action": "accept", "content": content}
@@ -101,7 +130,8 @@ def _server_request(msg: dict[str, Any]) -> dict[str, Any]:
     if method in ("item/commandExecution/requestApproval", "item/fileChange/requestApproval"):
         print(f"\n[Codex 승인 요청: {method}]")
         print(json.dumps(params, ensure_ascii=False, indent=2)[:3500])
-        choice = input("승인하시겠습니까? (Y/N): ").strip().lower()
+        # choice = input("승인하시겠습니까? (Y/N): ").strip().lower()
+        choice = _ask("승인하시겠습니까? (Y/N): ").strip().lower()
         return {"decision": "accept" if choice in ("y", "yes") else "decline"}
     # No automatic acceptance of unknown request types.
     print("[지원하지 않는 서버 요청]", method)

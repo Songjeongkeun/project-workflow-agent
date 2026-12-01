@@ -1,0 +1,67 @@
+import json
+import sys
+from pathlib import Path
+
+import config
+
+AGENT_DIR = Path(__file__).resolve().parents[2] / "design_agent"
+STATE_DIR = config.DATA_DIR / "design_agent"
+
+sys.path.append(str(AGENT_DIR))
+import figma_runner
+import llm_client
+import validator
+from schemas import PlanningInput, ScreenPlan
+
+figma_runner.REGISTRY_DIR = STATE_DIR / "figma_projects"
+
+def _plan_path(pid: int) -> Path:
+    return STATE_DIR / f"p{pid}_UI.json"
+
+def _make_scrren_plan(ctx: dict) -> ScreenPlan:
+    """D01: 기획서 -> 화면 계획. 검증에 실패하면 예외를 생성"""
+    project_id = f"P{ctx['project_id']}"
+    planning  = PlanningInput.model_validate({**ctx["planning"], "project_id": project_id})
+    plan = llm_client.generate_screen_plan_with_ai(planning, project_id=project_id)
+    errors = validator.validate_screen_plan(planning, plan)
+
+    if errors:
+        raise Exception("화면 계획 검증 실패: " + "; ".join(errors))
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    _plan_path(ctx["project_id"]).write_text(plan.model_dump_json(indent=2), encoding="utf-8")
+    return plan
+
+def propose_scope(ctx: dict) -> dict:
+    plan = _make_scrren_plan(ctx)
+    record = figma_runner.REGISTRY_DIR / f"p{ctx['project_id']}_UI.json"
+    if record.exists():
+        url = json.loads(record.read_text(encoding="utf-8"))["figma_file_url"]
+        changes = "같은 화면 ID의 프레임은 고치고, 없는 화면은 새로 만든다."
+    else:
+        url = "(새 Figma Design 파일을 만든다.)"
+        changes = "새 파일에 화면을 새로 만든다."
+    return {
+        "figma_file": url,
+        "page": f"p{ctx['project_id']} 화면",
+        "frames": [f"{s.screen_id} {s.name}" for s in plan.screens],
+        "changes": changes
+    }
+
+def design(ctx: dict) -> dict:
+    path = _plan_path(ctx["project_id"])
+    if not path.exists(): 
+        _make_scrren_plan(ctx)
+
+    figma_runner.run_codex(str(path))
+
+    plan = ScreenPlan.model_validate_json(path.read_text(encoding="utf-8"))
+    screens = [
+        {"id": s.screen_id, "name": s.name, "figma_url": (s.design_ref or {}).get("figma_url")} for s in plan.screens
+    ]
+    missing = [s["id"] for s in screens if not s["figma_url"]]
+    return {
+        "screen_plan": plan.model_dump(mode="json"),
+        "screens": screens,
+        "check": {"passed": not missing, "missing": missing},
+        "summary": f"화면 {len(screens)}개 Figma 반영" + (f", 빠진 화면 {len(missing)}개" if missing else ""),
+    }
