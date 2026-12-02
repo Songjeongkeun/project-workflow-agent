@@ -27,12 +27,14 @@ NATIVE_UNION_LIMIT = 16
 class ClaudeSettings:
     model: str = DEFAULT_MODEL
     review_model: str = DEFAULT_REVIEW_MODEL
+    prompt_cache_enabled: bool = False
 
     # 환경변수에서 모델·검토 모델·API 설정을 읽는다.
     @classmethod
     def from_env(cls):
         return cls(os.getenv('ANTHROPIC_MODEL', '').strip() or DEFAULT_MODEL,
-                   os.getenv('ANTHROPIC_REVIEW_MODEL', '').strip() or DEFAULT_REVIEW_MODEL)
+                   os.getenv('ANTHROPIC_REVIEW_MODEL', '').strip() or DEFAULT_REVIEW_MODEL,
+                   os.getenv('ANTHROPIC_PROMPT_CACHE', '0').strip().lower() in {'1', 'true', 'yes'})
 
     # 작업의 종류에 맞는 생성 또는 검토 모델을 선택한다.
     def select(self, review: bool) -> str:
@@ -161,6 +163,9 @@ def output_budget(payload, *, review):
         catalog = len(payload.get('feature_catalog') or [])
         # 원문 구간과 기능 수를 대리 지표로 사용한다. 실제 사용량은 진단 로그로 확인한다.
         estimate += max(segments * 120, catalog * 350) + sum(widths) * max(segments, catalog) * 4
+    # 최초 전체 추출은 반복 필드 출력이 많아 한 번의 응답에 여유를 둔다.
+    if not review and payload.get('extraction_part') == 'all':
+        estimate = max(estimate, 16384)
     target = next((n for n in (8192, 16384, 32768, OUTPUT_LIMIT) if n >= estimate), OUTPUT_LIMIT)
     feedback = payload.get('recovery_feedback') or {}
     if feedback.get('kind') == 'response_length' or feedback.get('response_length_recovery') is True:
@@ -591,10 +596,43 @@ class ClaudeRuntime:
             else:
                 native = False
                 mode_reason = 'transformed_schema_limit' if isinstance(converted, dict) else 'schema_transform_failed'
+        # 실제 후보와 근거를 보존한 검토 입력만 전송 단계에서 축약한다.
+        # 원래 payload는 복구·출력 한도·로컬 검증에 계속 사용한다.
+        if review and response_format.__name__ == 'TurnReview':
+            from core.review_transport import compact_review_payload, INSTRUCTION
+            wire = compact_review_payload(payload)
+            if wire is not payload:
+                compact_data = serialize_payload(wire)
+                if trace:
+                    trace('turn_review_transport', {
+                        'format': wire['transport_format'],
+                        'original_chars': len(data), 'wire_chars': len(compact_data),
+                        'instruction_chars': len(INSTRUCTION),
+                    })
+                data = compact_data
+                task += '\n' + INSTRUCTION
+        else:
+            # 최초 의미 검토·교정은 각 입력 구조를 확인한 뒤 정확한 반복 값만 공유한다.
+            from core.semantic_transport import compact_semantic_payload, INSTRUCTION
+            wire = compact_semantic_payload(payload, response_format.__name__, review=review)
+            if wire is not payload:
+                compact_data = serialize_payload(wire)
+                if trace:
+                    trace('semantic_input_transport', {
+                        'format': wire['transport_format'], 'contract': response_format.__name__,
+                        'original_chars': len(data), 'wire_chars': len(compact_data),
+                        'instruction_chars': len(INSTRUCTION),
+                    })
+                data = compact_data
+                task += '\n' + INSTRUCTION
         system_text = compose_prompt(system, task, review=review, schema=None if native else schema)
         max_tokens = output_budget(payload, review=review)
         kwargs = dict(model=model, max_tokens=max_tokens, system=system_text,
                       messages=[{'role': 'user', 'content': '<input_data format="json">\n' + data + '\n</input_data>'}])
+        if self.settings.prompt_cache_enabled:
+            # 지침 내용은 그대로 두고 같은 지침 블록의 공급자 캐시만 요청한다.
+            kwargs['system'] = [{'type': 'text', 'text': system_text,
+                                 'cache_control': {'type': 'ephemeral'}}]
         if output_config is not None:
             kwargs['output_config'] = output_config
         if trace:

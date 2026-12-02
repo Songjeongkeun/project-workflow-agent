@@ -1,4 +1,5 @@
-"""Claude 전용 호출/출력 계약/혼합 모델 회귀 검사. 실제 API와 키는 사용하지 않는다."""
+# Claude 설정·응답 스키마·API 오류 분류와 진단 마스킹을 검증한다. 기록된 입력·응답은 실행 데이터로 그대로 유지한다.
+
 from __future__ import annotations
 
 from contextlib import contextmanager
@@ -25,7 +26,7 @@ from core.planning_schema import IDENTITIES, ProjectState, Template
 from extraction.initial_strategy import initial_partitions
 from extraction.structured_contracts import CoverageReadResponse, AccuracyVerdict
 from planning_agent import ClaudeExtractor, PlanningProcessor, system_prompt
-from tests.test_stage2_slot_extraction import decode_claude_payload, claude_message, attach_claude_client
+from tests.test_stage2_slot_extraction import decode_claude_payload, claude_message, attach_claude_client, claude_system_text
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -192,8 +193,8 @@ class PromptAndSchemaTests(unittest.TestCase):
         raw={f'f{i}':None for i in range(18)};raw['f0']='값';calls=[]
         r=runtime_for(lambda **kwargs:calls.append(kwargs) or claude_message(json.dumps(raw,ensure_ascii=False)))
         self.assertEqual(r.request({},'system','task',Complex).model_dump(),raw)
-        self.assertNotIn('output_config',calls[0]);self.assertIn('<response_schema>',calls[0]['system'])
-        self.assertIn('"f17"',calls[0]['system'])
+        self.assertNotIn('output_config',calls[0]);self.assertIn('<response_schema>',claude_system_text(calls[0]))
+        self.assertIn('"f17"',claude_system_text(calls[0]))
         raw['f1']=12
         with self.assertRaises(ModelError) as e:r.request({},'system','task',Complex)
         self.assertEqual(e.exception.kind,'response_schema')
@@ -283,7 +284,7 @@ class ResponseAndRecoveryTests(unittest.TestCase):
         r=runtime_for(handler)
         self.assertEqual(run_model_stage(lambda p:r.request(p,'system','task',Result),{},Result,'claude',budget=budget).count,1)
         self.assertEqual(len(calls),2);self.assertEqual(budget.remaining,0)
-        self.assertIn('output_config',calls[0]);self.assertNotIn('output_config',calls[1]);self.assertIn('<response_schema>',calls[1]['system'])
+        self.assertIn('output_config',calls[0]);self.assertNotIn('output_config',calls[1]);self.assertIn('<response_schema>',claude_system_text(calls[1]))
 
     def test_no_budget_means_no_extra_api_call(self):
         for error in (StatusError(400,'invalid_request_error','Schema is too complex for compilation.'),

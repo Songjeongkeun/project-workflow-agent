@@ -91,6 +91,29 @@ def inventory(processor,state,text):
             'technology_area_keys':list(ROLE_LABELS)}
 
 
+# 요청의 종류와 대상 식별에 필요한 목록만 만들고 원본 요구사항은 변경하지 않는다.
+def routing_requirements(document):
+    scope = document.get('release_scope') or {}
+    rules = document.get('data_rules') or {}
+    return {
+        'overview': {'project_name': (document.get('overview') or {}).get('project_name')},
+        'release_scope': {
+            'features': [{key: feature.get(key) for key in
+                          ('id', 'name', 'included_in_release', 'behavior_and_value')}
+                         for feature in scope.get('features', [])],
+            'out_of_scope': scope.get('out_of_scope', []),
+            'supported_platforms': scope.get('supported_platforms', []),
+            'project_type': scope.get('project_type'),
+            'tech_stack': [{key: row.get(key) for key in ('area', 'choice')}
+                           for row in scope.get('tech_stack', [])],
+        },
+        'data_rules': {'fields': [{key: row.get(key) for key in ('name', 'purpose', 'related_features')}
+                                 for row in rules.get('fields', [])]},
+        'available_sections': {key: list(value) for key, value in document.items()
+                               if isinstance(value, dict)},
+    }
+
+
 # 요청 계획의 작업 종류·대상·원문 범위·실행 의존성 형식을 검사한다.
 def structural_issues(plan,text):
     import re
@@ -165,6 +188,14 @@ def plan_request_actions(processor,state,text,*,trace=None,budget=None):
                                'review_request',check=receipt,trace=trace,budget=budget)
         if trace:trace('request_semantic_review',review.model_dump(mode='json'))
         return review.issues or ([] if review.valid else ['request_plan_semantically_rejected'])
-    plan=run_model_stage(processor.plan_request,payload,RequestPlan,'plan_request',check=check,trace=trace,budget=budget)
+    # 첫 해석은 목록을 사용하되, 검토 실패 후 재시도는 기존 전체 문맥으로 수행한다.
+    def generate_plan(arguments):
+        if arguments.get('recovery_feedback'):
+            return processor.plan_request(arguments)
+        return processor.plan_request({**arguments,
+            'requirements': routing_requirements(arguments['requirements']),
+            'routing_context_mode': 'catalog'})
+
+    plan=run_model_stage(generate_plan,payload,RequestPlan,'plan_request',check=check,trace=trace,budget=budget)
     if plan.clarification:return [{'text':text,'command':'@clarify','semantic':True,'clarification':plan.clarification}]
     return compile_actions(plan,state,processor)
