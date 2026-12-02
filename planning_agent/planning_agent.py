@@ -309,7 +309,10 @@ patches의 모든 항목도 기존 값과 제안 의도를 대조하고, 실제�
     # 사용자 자연어를 작업 종류·대상·순서·의존성으로 해석한다.
     def plan_request(self, payload):
         from core.request_planning import RequestPlan, PLAN_PROMPT
-        return self.request(payload, PLAN_PROMPT, RequestPlan)
+        prompt = PLAN_PROMPT
+        if payload.get('routing_context_mode') == 'catalog':
+            prompt += '\nrequirements는 작업 종류와 실제 대상 식별용 목록이며 전체 확정 요구사항 본문이 아니다. 표시되지 않은 조건이 없다고 판단하거나 삭제하지 않는다. 변경 내용의 타당성과 기존값 보존은 후속 전체 문맥 검토가 담당한다. 이 단계에서는 원문 구절과 대상·작업 순서만 해석한다.'
+        return self.request(payload, prompt, RequestPlan)
 
     # 요청 계획이 원문의 모든 작업과 보존 범위를 담았는지 독립 검토한다.
     def review_request(self, payload):

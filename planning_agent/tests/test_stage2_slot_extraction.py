@@ -1,6 +1,5 @@
-"""최초 추출 고정 슬롯 계약과 기존 검증 경로의 회귀 검사.
-실제 LLM 대신 정해진 응답을 사용하며, 추출의 의미 정확도 자체를 보장하지 않는다.
-"""
+# 단일 필드 기반 최초 추출의 구조 계약을 검증한다. 기록된 입력·응답은 실행 데이터로 그대로 유지한다.
+
 import json
 import unittest
 from copy import deepcopy
@@ -85,12 +84,21 @@ def decode_claude_payload(kwargs):
     return json.loads(content[len(prefix):-len(suffix)])
 
 
+def claude_system_text(kwargs):
+    value = kwargs['system']
+    if isinstance(value, str):
+        return value
+    assert isinstance(value, list) and value
+    assert all(block['type'] == 'text' and isinstance(block['text'], str) for block in value)
+    return ''.join(block['text'] for block in value)
+
+
 def assert_wire_contract(case, kwargs, schema):
     from core.claude_runtime import compact_schema
     if 'output_config' in kwargs:
         case.assertEqual(kwargs['output_config']['format']['schema'], schema.model_json_schema())
     else:
-        sent = kwargs['system'].split('<response_schema>\n', 1)[1].split('\n</response_schema>', 1)[0]
+        sent = claude_system_text(kwargs).split('<response_schema>\n', 1)[1].split('\n</response_schema>', 1)[0]
         case.assertEqual(json.loads(sent), compact_schema(schema.model_json_schema()))
 
 
@@ -315,9 +323,9 @@ class SlotExtractionTests(unittest.TestCase):
         def parse(**kwargs):
             request = decode_claude_payload(kwargs)
             if 'active_features' in request:
-                # This fixture tests real transport/schema wiring, not the
-                # business classifier. New condition coverage has separate
-                # semantic/repair tests in test_v1880_completion_coverage.
+                
+                
+                
                 from extraction.completion_coverage import CompletionInventory, CompletionCoverageReview
                 completion_calls = getattr(self, 'completion_calls', [])
                 completion_calls.append(request)

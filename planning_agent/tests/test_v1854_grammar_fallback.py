@@ -1,13 +1,14 @@
-"""Regression of the recorded HTTP 400 grammar-size failure; no live API."""
+# 명령 문법 판정과 호환 분류 경로을 검증한다. 기록된 입력·응답은 실행 데이터로 그대로 유지한다.
+
 import json
 import unittest
 from core.claude_runtime import classify_api_error, response_contract, compact_schema
 from core.model_runtime import ModelError, RecoveryBudget, run_model_stage
 from core.planning_schema import AdvisoryDraft
 from tests.test_claude_runtime import StatusError, runtime_for
-from tests.test_stage2_slot_extraction import claude_message
+from tests.test_stage2_slot_extraction import claude_message, claude_system_text
 
-# Unmasked portion of the actual provider message (18.53 diagnostics).
+
 MESSAGE = ('The compiled grammar is too large, [redacted] would cause [redacted]. '
            'Simplify your tool schemas or reduce the number of strict tools.')
 
@@ -38,7 +39,7 @@ class GrammarFallbackTests(unittest.TestCase):
         self.assertNotIn('output_config', calls[1])
         self.assertNotIn('tools', calls[1])
         self.assertNotIn('tool_choice', calls[1])
-        schema = calls[1]['system'].split('<response_schema>\n',1)[1].split('\n</response_schema>',1)[0]
+        schema = claude_system_text(calls[1]).split('<response_schema>\n',1)[1].split('\n</response_schema>',1)[0]
         self.assertEqual(json.loads(schema), compact_schema(response_contract(AdvisoryDraft)[0]))
         diagnostic = dict(events)['claude_api_error']
         self.assertEqual(diagnostic['schema_error_marker'], 'compiled grammar is too large')
@@ -80,8 +81,8 @@ class GrammarFallbackTests(unittest.TestCase):
                 with self.assertRaises(ModelError) as exc:
                     self.execute(handler, budget, [])
                 self.assertEqual(exc.exception.kind, 'response_schema')
-                # v18.59: one retry for the distinct schema failure after
-                # the grammar fallback; repeated malformed output still stops.
+                
+                
                 self.assertEqual(len(calls), 3)
                 self.assertEqual(budget.remaining, 3)
                 self.assertIn('output_config', calls[0])
