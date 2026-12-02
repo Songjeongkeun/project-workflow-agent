@@ -1,4 +1,6 @@
-"""요구사항 변경과 내부 값·근거 처리를 담당한다."""
+# 요구사항 값·행·근거를 조회하고, 검증된 변경과 기능 연결을 프로젝트 상태에 반영한다.
+
+# 요구사항 변경과 내부 값·근거 처리를 담당
 
 from collections import Counter
 from dataclasses import dataclass, field
@@ -6,13 +8,13 @@ from datetime import date
 from functools import cached_property
 from hashlib import sha256
 import re
-
 from core.planning_schema import (
     Cell, Change, DraftCorrection, Evidence, IDENTITIES, LABELS, ProjectState, Proposal, Question,
     ReviewedRecord, Row, SourceReview, Target, Template, Value, compact, identity,
     FEATURE_LINK_PATHS, SYSTEM_OWNED_PATHS, ensure_public_ids, validate_public_ids, row_matches,
 )
 
+# 요구사항 작업에 공통으로 쓰는 상수/정규식
 METRIC_VALUES = {'goals.metrics.current_value': 'current', 'goals.metrics.target_value': 'target'}
 NUMBER = r'[+-]?\d+(?:[.,]\d+)*(?:[ \t]*[%‰]|[건회명초분일주월년개])?'
 SENTENCE_END = re.compile(r'(?<=[.?!。！？])(?:\s+|$)|\n')
@@ -41,18 +43,21 @@ ROLE_REVIEW_FIELDS = (
 )
 PRIORITY_CODE = re.compile(r'(?<!\w)P\d+(?![\dA-Za-z])', re.IGNORECASE)
 
-
+# 최초 입력 원문과 문장 위치·해시를 관리한다.
 @dataclass(frozen=True)
+# 사용자가 보낸 한 번의 원문과 이름을 보관, 내용이 변했는지 해시로 확인하는 데이터 묶음
 class Source:
     text: str
     name: str | None = None
     allow_question_reply: bool = True
 
+    # 현재 원문 내용의 해시를 계산한다.
     @cached_property
     def digest(self) -> str:
-        """digest 관련 작업을 수행한다"""
         return sha256(self.text.encode('utf-8')).hexdigest()
 
+# 이번 실행에서 생긴 변경, 질문, 검토 경고, 복구 기록을 한데 모으는 결과 상자
+# 저장·검토·질문·제안 결과와 검증 상태를 한 작업 결과로 묶는다.
 @dataclass
 class TurnResult:
     state: ProjectState
@@ -74,20 +79,35 @@ class TurnResult:
     advisory_review_indices: set[int] = field(default_factory=set)
     validation_issues: list = field(default_factory=list)
     recovery_context: dict = field(default_factory=dict)
+    conversation_only: bool = False
+    request_plan_verified: bool = False
+    clarification_question_ids: list[str] = field(default_factory=list)
 
+    # 추가 사용자 확인이 필요한 처리 결과인지 반환한다.
+    @property
+    def awaiting_clarification(self):
+        texts={q.text for q in self.state.questions
+               if q.id in self.clarification_question_ids and q.text}
+        return bool(texts and not self.input_rejected and not self.review_blocked
+                    and self.blocking_reviews
+                    and all(message in texts for message in self.blocking_reviews))
+
+    # 작업을 막는 경고만 골라서 돌려줌
+    # 현재 작업을 차단하는 검토 오류만 반환한다.
     @property
     def blocking_reviews(self):
-        """reviews 관련 작업을 수행한다"""
         return [message for index,message in enumerate(self.reviews) if index not in self.advisory_review_indices]
 
+    # 작업은 막지 않는 안내성 경고를 결과에 기록
+    # 차단 오류와 구분해 제안 관련 검토 내용을 추가한다.
     def add_advisory_review(self,message):
-        """advisory review 관련 작업을 수행한다"""
         self.advisory_review_indices.add(len(self.reviews))
         self.reviews.append(message)
         self.advisory_reviews.append(message)
 
+    # 변경 성공·질문·검토 메시지를 사용자에게 보여줄 문장으로 조립
+    # 실제 저장·검토 결과를 기존 응답 형식으로 구성한다.
     def response(self) -> str:
-        """처리 결과와 질문을 사용자용 문장으로 만든다."""
         lines = list(dict.fromkeys(self.updates))
         if self.review_blocked:
             lines.append('원문 재검토를 완료하지 못했어. 아래 검토 항목을 확인해 줘.')
@@ -110,26 +130,30 @@ class TurnResult:
             lines.append(f'검토할 항목: 그 외 {len(reviews) - 3}개')
         return '\n'.join(lines)
 
-
+# 처리할 수 없는 변경 요청을 명확한 사유와 함께 중단시키는 예외
+# `Rejected`의 관련 구조화 응답과 상태의 자료형을 정의한다.
 class Rejected(ValueError):
     pass
 
-
+# 어느 요구사항을 수정해야 하는지 찾지 못했을 때 사용하는 예외
+# `UnresolvedTarget`의 관련 구조화 응답과 상태의 자료형을 정의한다.
 class UnresolvedTarget(Rejected):
     pass
 
+# 원문 근거와 재검토 도우미 함수(same, locate, source_evidence, named_evidence, review_segments, review_feature_labels, preview_batch, review_target, correction_scope_issue)
 
+# 두 값이 같은지 비교. 필요 시 목록과 문자열을 구분해 검사
+# 두 값이 정규화 후 같은 내용인지 비교한다.
 def same(left: Value, right: Value) -> bool:
-    """두 요구사항 값의 동일 여부를 확인한다."""
     if isinstance(left, str) and isinstance(right, str):
         return left == right
     if isinstance(left, list) and isinstance(right, list):
         return left == right
     return left == right
 
-
+# 원문 안에서 인용구가 정확하게 등장하는 위치를 찾음
+# 요구사항 대상 경로와 행을 실제 상태에서 찾는다.
 def locate(text: str, quote: str):
-    """원문에서 인용 구절의 위치를 찾는다."""
     parts = quote.split()
     if not parts:
         return None
@@ -139,9 +163,9 @@ def locate(text: str, quote: str):
     match = re.search(prefix + pattern + suffix, text)
     return match.span() if match else None
 
-
+# 인용문이 현재 원문의 지정 구간에 진짜 있는지 확인하고 근거 객체로 만듦(위치, 출처 기록)
+# 원문 구간에서 값의 직접 인용 근거를 구성한다.
 def source_evidence(source: Source, start: int, end: int, quotes: list[str]) -> list[Evidence]:
-    """원문 인용의 위치와 출처를 기록한다."""
     result = []
     window = source.text[start:end]
     digest = source.digest
@@ -155,32 +179,30 @@ def source_evidence(source: Source, start: int, end: int, quotes: list[str]) -> 
                                start=start + left, end=start + right, quote=window[left:right]))
     return result
 
-
+# 이미 저장된 근거와 이름을 비교해 원문에서 의미를 찾음
+# 출처 이름이 포함된 원문 근거를 구성한다.
 def named_evidence(refs: list[Evidence], name: str) -> Evidence | None:
-    """이름이 포함된 원문 근거를 찾는다."""
     for ref in refs:
         location = locate(ref.quote, name)
         if location:
             start, end = location
-            return ref.model_copy(update={'start': ref.start + start, 'end': ref.start + end,
-                                          'quote': ref.quote[start:end]})
+            return ref.model_copy(update={'start': ref.start + start, 'end': ref.start + end, 'quote': ref.quote[start:end]})
     return None
 
-
+# 원문을 재검토할 문장 단위로 나눔
+# 원문을 검토 가능한 번호별 문장 구간으로 나눈다.
 def review_segments(window: str) -> list[str]:
-    """원문을 재검토할 문장 단위로 나눈다."""
     return [part.strip() for part in SENTENCE_END.split(window) if part.strip()]
 
-
+# 재검토에 쓰일 기능의 ID와 이름 매치시키기
+# 검토 대상 기능의 실제 ID와 이름을 구성한다.
 def review_feature_labels(state: ProjectState, operations: list[Proposal], window: str,
                           candidate: ProjectState | None = None) -> dict[str, str]:
-    """검토 대상 기능의 ID와 이름을 대응시킨다."""
     labels = {item: row.label for item, row in state.rows.items() if row.path == FEATURES}
     for op in operations:
         if (op.action == 'record' and op.path == f'{FEATURES}.name' and op.item
                 and len(op.quotes) == 1 and locate(window, op.quotes[0].strip())):
             labels.setdefault(op.item, compact(op.quotes[0]))
-
 
     if candidate is not None:
         for item, row in candidate.rows.items():
@@ -188,22 +210,22 @@ def review_feature_labels(state: ProjectState, operations: list[Proposal], windo
                 labels[item] = row.label
     return labels
 
-
+# 실제 결과를 확정하지 않고 복사본에 작업을 적용해 예상 상태를 만듦(복제본에 변경안 미리 적용)
+# 작업 묶음을 복사 상태에 적용해 검토용 변경 후보를 만든다.
 def preview_batch(state: ProjectState, template: Template, operations: list[Proposal],
                   source: Source, start: int, end: int, *, capture_links: bool = False) -> TurnResult:
-    """기존 상태를 복제하여 변경안을 미리 적용한다."""
     trial = TurnResult(state=state.model_copy(deep=True))
     apply_batch(trial, template, operations, source, start, end, repair_links=capture_links)
     return trial
 
-
+# 작업의 필드와 대상 행을 한 묶음으로 묶음(재검토 항목의 필드, 대상)
+# 검토 항목이 가리키는 실제 필드와 행을 확인한다.
 def review_target(op: Proposal | ReviewedRecord) -> tuple[str, str]:
-    """재검토 항목의 필드와 대상을 반환한다."""
     return op.path or '', compact(op.item or '')
 
-
+# LLM 교정안이 허용된 수정 범위 검사
+# 교정 대상이 허용된 필드·행 범위를 벗어나는지 검사한다.
 def correction_scope_issue(correction, operations, baseline):
-    """A replacement must not implicitly erase another row or scalar field."""
     indices = correction.operation_indices
     if not correction.records or any(not 0 <= i < len(operations) for i in indices):
         return None
@@ -211,8 +233,8 @@ def correction_scope_issue(correction, operations, baseline):
     paths = {op.path for op in [*originals,*correction.records]}
     if paths in ROLE_REVIEW_FIELDS:
         return None
+    # 수정·검토 대상을 짧은 문자열로 표현
     def address(op):
-        """address 관련 작업을 수행한다"""
         parent = (op.path or '').rpartition('.')[0]
         if parent in IDENTITIES:
             matches = row_matches(baseline.state,parent,op.item or '',baseline.row_aliases)
@@ -225,9 +247,61 @@ def correction_scope_issue(correction, operations, baseline):
         return '재검토 반영 실패 · 교체 결과에서 다른 항목이 빠졌어. 각 대상을 보존하거나 삭제 작업을 별도로 명시해야 해: '+str(sorted(missing,key=str))
     return None
 
+# 누락/연결/역할 검토(coverage_issues, data_review_inventory, data_review_issues, correction_parts, group_key, link_correction_targets, check_role_review, review_record_refs)
 
+# 원문 재검토 과정에서 빠진 요구사항·근거·대상 문제가 없는지 점검
+# 행 목록 보존을 확인할 읽기 참조를 만들며 변경 권한으로 사용하지 않는다.
+def _preserved_collection_target(template, previous, candidate, path, item, aliases, removed_targets):
+    old_ids = {rid for rid, row in previous.rows.items() if row.path == path}
+    new_ids = {rid for rid, row in candidate.rows.items() if row.path == path}
+    def row_cells(state, rid):
+        return {key: cell.value for key, cell in state.cells.items()
+                if key.partition('@')[2] == rid and key.partition('@')[0].rpartition('.')[0] == path}
+    def unchanged(rid):
+        current = row_cells(candidate, rid)
+        return (rid in new_ids and previous.rows[rid] == candidate.rows[rid]
+                and previous.public_ids.get(rid) == candidate.public_ids.get(rid)
+                and row_cells(previous, rid) == current
+                and any(c.evidence and c.value not in (None, '', [])
+                        for k, c in candidate.cells.items() if k in current))
+    if item is not None:
+        matches = row_matches(previous, path, item) | row_matches(candidate, path, item, aliases)
+        return len(matches) == 1 and matches <= old_ids and unchanged(next(iter(matches)))
+    if not old_ids or not new_ids or not new_ids <= old_ids:
+        return False
+    for rid in old_ids - new_ids:
+        keys = set(row_cells(previous, rid))
+        if not keys or not keys <= removed_targets:
+            return False
+    return all(unchanged(rid) for rid in new_ids)
+
+
+# 일부 속성이 수정된 행에서 변경·보존 여부를 확인할 정확한 읽기 주소를 만든다.
+def partial_preservation_inventory(template, previous, candidate):
+    inventory = []
+    for rid, row in candidate.rows.items():
+        old = previous.rows.get(rid)
+        if old is None or old.path != row.path or row.path not in template.rows:
+            continue
+        paths = [path for path in template.fields
+                 if path.rpartition('.')[0] == row.path and path not in SYSTEM_OWNED_PATHS]
+        def value(state, path):
+            cell = state.cells.get(Target(path=path, item=rid).key())
+            return None if cell is None else cell.value
+        changed = [path for path in paths if value(previous, path) != value(candidate, path)]
+        if not changed:
+            continue
+        readable = [path for path in paths if value(candidate, path) not in (None, '', [])]
+        inventory.append({'path': row.path, 'item': rid, 'label': row.label,
+            'whole_row_preserved': False,
+            'unchanged_targets': [{'path': path, 'item': rid} for path in readable if path not in changed],
+            'changed_targets': [{'path': path, 'item': rid} for path in readable if path in changed],
+            'removed_targets': [{'path': path, 'item': rid} for path in changed if path not in readable]})
+    return inventory
+
+
+# 원문 조건의 반영 여부와 제출된 검토 참조의 누락을 검사한다.
 def coverage_issues(review, text, template, state, aliases=None, *, required=False, previous_state=None, removed_targets=()):
-    """Validate the model's coverage ledger, never infer claims from keywords."""
     if not review.coverage:
         return ['coverage_missing'] if required and review_segments(text) else []
     expected = set(range(len(review_segments(text))))
@@ -265,6 +339,11 @@ def coverage_issues(review, text, template, state, aliases=None, *, required=Fal
             for target in fact.targets:
                 parent = target.path.rpartition('.')[0]
                 item = target.item
+                if target.path in template.rows and previous_state is not None:
+                    if not _preserved_collection_target(template, previous_state, state, target.path,
+                                                        item, aliases, removed_targets):
+                        issues.append('coverage_preservation_mismatch:'+Target(path=target.path,item=item).key())
+                    continue
                 if parent in template.rows:
                     matches = row_matches(state,parent,item or '',aliases)
                     if not matches and previous_state is not None:
@@ -288,9 +367,9 @@ def coverage_issues(review, text, template, state, aliases=None, *, required=Fal
         issues.append('coverage_source_segments_missing:'+str(sorted(expected-seen)))
     return list(dict.fromkeys(issues))
 
-
+# 기능과 데이터 사이 연결을 검토할 자료 모으기
+# 현재 데이터 항목과 필드별 검토 대상을 구성한다.
 def data_review_inventory(template, before, candidate, aliases=None, *, full=False):
-    """Enumerate concrete data rows to audit; no text/keyword classification."""
     aliases=aliases or {}
     fields=list(template.rows[DATA_FIELDS])
     touched={rid for (parent,_),rid in aliases.items() if parent==DATA_FIELDS}
@@ -311,9 +390,9 @@ def data_review_inventory(template, before, candidate, aliases=None, *, full=Fal
             for field in fields}})
     return inventory
 
-
+# 데이터 입력값, 저장 목적, 기능 연결이 충분한지 검토
+# 데이터 항목 검토 결과의 범위·참조·판정 누락을 검사한다.
 def data_review_issues(review, text, template, before, candidate, aliases=None, *, full=False, required=False, sparse=False, allow_deleted_rows=False):
-    """Check every requested field verdict against the actual candidate and evidence."""
     audits=review.data_reviews
     if not required and not audits:
         return []
@@ -393,16 +472,15 @@ def data_review_issues(review, text, template, before, candidate, aliases=None, 
         issues.append('data_review_items_missing:'+','.join(missing))
     return list(dict.fromkeys(issues))
 
-
+# 재검토 교정안을 수정·삭제 등 작업 종류별로 분리
+# 교정 항목에서 대상·변경값·근거를 분리한다.
 def correction_parts(correction: DraftCorrection, operations: list[Proposal]):
-    """재검토 변경안을 대상별로 나눈다."""
     indices = sorted(set(correction.operation_indices))
     records = correction.records
     if len(records) < 2 or any(not 0 <= index < len(operations) for index in indices):
         return [(indices, records)]
     if {op.path for op in [*records, *(operations[index] for index in indices)]} in ROLE_REVIEW_FIELDS:
         return [(indices, records)]
-
 
     declared_rows = set()
     for op in [*records, *(operations[index] for index in indices)]:
@@ -411,8 +489,8 @@ def correction_parts(correction: DraftCorrection, operations: list[Proposal]):
         if item and IDENTITIES.get(row_path) == field:
             declared_rows.add((row_path, item))
 
+    # 대상 경로와 임시 행 이름을 묶어 같은 항목인지 비교
     def group_key(op):
-        """재검토 항목을 묶을 기준 키를 반환한다."""
         path, item = review_target(op)
         row_key = path.rpartition('.')[0], item
         return row_key if row_key in declared_rows else (path, item)
@@ -428,17 +506,16 @@ def correction_parts(correction: DraftCorrection, operations: list[Proposal]):
         groups[key][0].append(index)
     return list(groups.values())
 
-
+# 교정 대상의 기능 참조가 실제 대상과 연결되는지 점검
+# 관계 교정 요청을 실제 기능·데이터 행과 연결한다.
 def link_correction_targets(correction: DraftCorrection, operations: list[Proposal]
                             ) -> list[tuple[list[int], list[ReviewedRecord]]]:
-    """초안 번호를 기준으로 관련 기능의 대상을 식별한다."""
     records = correction.records
     if not records or not all(rec.path in FEATURE_LINK_PATHS for rec in records):
         return correction_parts(correction, operations)
     indices = sorted(set(correction.operation_indices))
     if any(index < 0 or index >= len(operations) for index in indices):
         return correction_parts(correction, operations)
-
 
     targets = {(rec.path.rpartition('.')[0], compact(rec.item or '')) for rec in records}
     if len(targets) != len(records) or any(not item for _, item in targets):
@@ -460,9 +537,9 @@ def link_correction_targets(correction: DraftCorrection, operations: list[Propos
               and compact(operations[index].item or '') == compact(rec.item or '')], [rec])
             for rec in records]
 
-
+# 행위 주체별 권한이나 응답 역할이 원문과 틀린지 확인(분류 위치가 바뀌어도 원래 근거, 예외 대상을 가리키는지)
+# 기능·예외·데이터의 역할 검토 결과가 실제 추출 대상과 일치하는지 확인한다.
 def check_role_review(originals: list[Proposal], proposals: list[Proposal], window: str):
-    """분류 위치가 바뀌더라도 원래 근거와 예외 대상을 보존하는지 확인한다."""
     paths = {op.path for op in [*originals, *proposals]}
     if not originals or paths not in ROLE_REVIEW_FIELDS:
         return
@@ -476,25 +553,26 @@ def check_role_review(originals: list[Proposal], proposals: list[Proposal], wind
             if locate(window, quote) and not any(locate(ref, quote.rstrip('.。')) for ref in candidate):
                 raise Rejected('재검토 반영 실패 · 재분류할 때 원래 원문 근거를 보존해야 해')
 
-
+# 검토 기록의 관련 항목 참조가 유효한지 확인(검증된 인용/문장 번호 반환)
+# 검토 대상 레코드의 기존 참조가 유효한지 확인한다.
 def review_record_refs(record: ReviewedRecord, segments: list[str]) -> list[int]:
-    """목표의 검증된 인용 또는 문장 번호를 반환한다."""
     refs = record.source_refs
     if all(0 <= index < len(segments) for index in refs):
         return refs
     raise Rejected('재검토할 원문 문장 번호 확인 필요')
 
+# 재검토 결과 -> 실제 작업으로 변환(review_proposal, resolve_review_item)
 
+# LLM 재검토 결과 한 건을 실제 적용 가능한 작업으로 변환하면서 근거를 검증함
+# 추출 후보를 독립 검토에 사용할 정보로 구성한다.
 def review_proposal(record: ReviewedRecord, template: Template, source: Source, start: int, end: int,
                     segments: list[str]) -> Proposal:
-    """재검토 결과를 검증 가능한 변경안으로 변환한다."""
     refs = review_record_refs(record, segments)
     quotes = record.quotes or [segments[index] for index in refs]
     if record.path not in template.fields:
         raise Rejected(f'재검토 필드 경로 확인 필요 · {short(record.path or "(없음)", 70)}')
     expected = template.fields[record.path]
     value = record.value
-
 
     if expected == 'list' and isinstance(value, str):
         if not compact(value):
@@ -505,10 +583,7 @@ def review_proposal(record: ReviewedRecord, template: Template, source: Source, 
     elif (isinstance(value, list) and expected != 'list') or (type(value) is bool and expected != 'bool'):
         raise Rejected(f'재검토 결과 형식 확인 필요 · {short(record.path, 70)} (필요: {expected})')
 
-
     if not quotes:
-
-
         if isinstance(value, str) and locate(source.text[start:end], value):
             quotes = [value]
         elif (isinstance(value, list) and value
@@ -536,10 +611,10 @@ def review_proposal(record: ReviewedRecord, template: Template, source: Source, 
         op._semantic_binding = True
     return op
 
-
+# 검토에 쓰인 임시 행 이름을 기존 State의 실제 행 식별자로 연결(LLM이 말한 항목이 기존 State의 어떤 항목인지 찾아줌)
+# 검토자가 지정한 항목을 실제 후보 값과 연결한다.
 def resolve_review_item(record: ReviewedRecord, state: ProjectState,
                         baseline: TurnResult, operations: list[Proposal]) -> ReviewedRecord:
-    """같은 행의 임시 키, 내부 행 ID, 이름 및 공개 ID를 초안 키에 대응시킨다."""
     row_path = record.path.rpartition('.')[0]
     if row_path not in IDENTITIES:
         return record
@@ -565,11 +640,13 @@ def resolve_review_item(record: ReviewedRecord, state: ProjectState,
         raise Rejected('검토 대상에 대응하는 초안 항목이 모호해')
     return record.model_copy(update={'item': next(iter(matching))})
 
+# 원문 재검토 결과 적용(apply_source_review)
 
+# LLM이 원문을 다시 읽고 발견한 문제를 확인해서, 기존 요구사항 중 잘못된 부분만 안전하게 고침
+# 원문 검토 결과와 승인된 교정을 상태 후보에 반영한다.
 def apply_source_review(result: TurnResult, template: Template, operations: list[Proposal], review: SourceReview,
                         labels: dict[str, str], source: Source, start: int, end: int,
                         baseline: TurnResult, *,strict_review=False) -> list[Proposal]:
-    """원문 재검토 결과를 검증해 초안에 반영한다."""
     state = result.state
     operations = [op.model_copy(deep=True) for op in operations]
     if not review.issues or strict_review:
@@ -595,8 +672,9 @@ def apply_source_review(result: TurnResult, template: Template, operations: list
                 except Rejected:
                     continue
         baseline = preview_batch(state,template,operations,source,start,end)
+
+    # 재검토 중 발견한 실패를 즉시 버리지 않고 복구·검증 기록
     def report_review(message,code='review_application',target=None):
-        """Isolate bad receipts; valid decisions remain provisional until the full audit passes."""
         from core.planning_schema import RecoveryIssue
         result.reviews.append(str(message))
         result.validation_issues.append(RecoveryIssue(stage='source_review',code=code,target=target,detail=str(message)))
@@ -625,7 +703,6 @@ def apply_source_review(result: TurnResult, template: Template, operations: list
     additions: list[Proposal] = []
     protected = {change.target.key() for change in state.changes}
 
-
     stable_refs: dict[str, set[str]] = {}
     original_names: dict[str, str] = {}
     for op in operations:
@@ -644,7 +721,6 @@ def apply_source_review(result: TurnResult, template: Template, operations: list
             if row_id in state.public_ids:
                 stable_refs.setdefault(identity(state.public_ids[row_id]), set()).add(row_id)
 
-
     for row_id, row in baseline.state.rows.items():
         if row.path != FEATURES or row_id not in baseline.state.public_ids:
             continue
@@ -656,8 +732,8 @@ def apply_source_review(result: TurnResult, template: Template, operations: list
         if len(candidates) == 1:
             stable_refs.setdefault(identity(public_id), set()).update(candidates)
 
+    # 기존 초안에 승인된 교체/삭제/추가 작업을 합쳐 새 초안 구성
     def raw_draft(edits, appended):
-        """기존 초안에 교체 및 추가 작업을 조합한다."""
         revised = [edits.get(index, op) for index, op in enumerate(operations)]
         combined = [op for op in revised if op is not None] + appended
         renamed: set[str] = set()
@@ -693,12 +769,12 @@ def apply_source_review(result: TurnResult, template: Template, operations: list
             normalized.append(op)
         return normalized
 
+    # 바꾸려는 작업이 기존 작업과 충돌하는지 검사
     def conflicts(turn):
-        """미리 적용한 결과의 충돌을 확인한다."""
         return {(q.target.path, label(turn.state, q.target)) for q in turn.state.questions if q.kind == 'conflict'}
 
+    # 검증에 통과한 교정안을 임시 변경 목록에 반영
     def accept(edits, appended):
-        """검토 변경안을 미리 실행해 적용 가능 여부를 판단한다."""
         nonlocal edited, additions, baseline
         trial = preview_batch(state, template, raw_draft(edits, appended), source, start, end)
         if new_reviews := Counter(trial.reviews) - Counter(baseline.reviews):
@@ -710,7 +786,6 @@ def apply_source_review(result: TurnResult, template: Template, operations: list
                 or any(trial.state.cells.get(key) != baseline.state.cells.get(key) for key in protected)):
             raise Rejected('사용자가 확정한 값의 변경 확인 필요')
         edited, additions, baseline = edits, appended, trial
-
 
     original_feature_names: dict[str, set[str]] = {}
     declared_feature_items = {compact(op.item) for op in operations
@@ -725,7 +800,6 @@ def apply_source_review(result: TurnResult, template: Template, operations: list
                 if op.path == FEATURE_BEHAVIOR and op.item in labels and op.action != 'question'}
     occupied.update(identity(name) for item, name in labels.items()
                     if f'{FEATURE_BEHAVIOR}@{item}' in state.cells)
-
 
     normalized_corrections = []
     for correction in review.corrections:
@@ -762,8 +836,6 @@ def apply_source_review(result: TurnResult, template: Template, operations: list
     review = review.model_copy(update={'corrections': normalized_corrections})
 
     for change in review.feature_changes:
-
-
         raw_key = identity(labels.get(change.item, change.item))
         aliases_for_name = {item for item, label_name in labels.items()
                             if identity(label_name) == raw_key}
@@ -772,7 +844,6 @@ def apply_source_review(result: TurnResult, template: Template, operations: list
         if not aliases_for_name or len(distinct_labels) != 1:
             report_review(f'{short(change.item, 40)} · 기능 동작 재검토 대상 확인 필요')
             continue
-
 
         existing_matches = [item for item in aliases_for_name
                             if item in state.rows and state.rows[item].path == FEATURES]
@@ -797,7 +868,6 @@ def apply_source_review(result: TurnResult, template: Template, operations: list
             if len(matching) > 1:
                 report_review(f'{short(name)} · 기능 동작 재검토 대상 확인 필요')
                 continue
-
 
             real_item = next((item for item in aliases_for_name if item in state.rows), None)
             original = Proposal(action='record', path=FEATURE_BEHAVIOR, item=real_item or name)
@@ -897,8 +967,6 @@ def apply_source_review(result: TurnResult, template: Template, operations: list
     groups = (group for correction in review.corrections for group in link_correction_targets(correction, operations))
     for indices, records in groups:
         try:
-
-
             if not indices and len(records) == 1 and records[0].path == POST_LAUNCH_CHECKS:
                 current = baseline.state.cells.get(POST_LAUNCH_CHECKS)
                 candidate = records[0].value
@@ -919,11 +987,8 @@ def apply_source_review(result: TurnResult, template: Template, operations: list
                     op._semantic_binding=True
                 if op.path in FEATURE_LINK_PATHS and isinstance(op.value, list):
 
-
                     rewritten = []
                     for reference in op.value:
-
-
                         matches = stable_refs.get(identity(reference), set())
                         rewritten.append(next(iter(matches)) if len(matches) == 1 else reference)
                     if rewritten != op.value:
@@ -967,7 +1032,6 @@ def apply_source_review(result: TurnResult, template: Template, operations: list
         except Rejected as exc:
             report_review(str(exc))
 
-
             if any(record.path in FEATURE_LINK_PATHS for record in records):
                 result.retry_links.append({
                     'records': [record.model_dump(mode='json') for record in records
@@ -975,51 +1039,51 @@ def apply_source_review(result: TurnResult, template: Template, operations: list
                     'error': str(exc), 'window_start': start, 'window_end': end,
                 })
 
-
     return raw_draft(edited, additions)
-
 
 PERMISSION_PATH = 'policies.eligibility_and_permissions'
 
+# 화면 표시/명령/질문 관련 도우미(priority_code, quoted, describe, short, label, question_text, context, canonical_operation)
 
+# 원문에서 우선순위 표현(ex. P0, P1)을 찾음
+# 우선순위 표기를 내부 비교에 사용할 값으로 정리한다.
 def priority_code(value: Value) -> Value:
-    """우선순위 값을 표준 코드로 정리한다."""
     codes = {token.upper() for token in PRIORITY_CODE.findall(value)} if isinstance(value, str) else set()
     return codes.pop() if len(codes) == 1 else value
 
-
+# 작성하려는 값이 인용 근거로 충분한지 판단
+# 원문에 인용한 문자열이 실제로 존재하는지 확인한다.
 def quoted(value: str, evidence: list[Evidence]) -> bool:
-    """값을 뒷받침하는 원문 인용이 있는지 확인한다."""
     value = compact(value)
     return bool(value) and any(locate(compact(ref.quote), value) is not None for ref in evidence)
 
-
+# 검토 결과나 변경 작업을 읽기 쉬운 텍스트로 설명(표시용 문자열로 변환)
+# 저장 대상과 현재값을 사람이 읽을 수 있는 설명으로 구성한다.
 def describe(value: Value) -> str:
-    """요구사항 값을 표시용 문자열로 변환한다."""
     if isinstance(value, bool):
         return '예' if value else '아니요'
     if isinstance(value, list):
         return ', '.join(value) or '없음'
     return value or '없음'
 
-
+# 긴 문자열을 화면에 보여 주기 좋은 길이로 제한
+# 긴 표시 문자열을 지정한 길이 안으로 줄인다.
 def short(text: str, limit: int = 86) -> str:
-    """긴 문장을 표시용 길이로 제한한다."""
     text = compact(text)
     return text if len(text) <= limit else text[:limit - 1] + '…'
 
-
+# 내부 필드 경로 대신 사용자에게 친숙한 항목 이름을 만듦(저장 대상의 표시 이름 생성)
+# 템플릿 필드의 사용자 표시 이름을 반환한다.
 def label(state: ProjectState, target: Target) -> str:
-    """저장 대상의 표시 이름을 생성한다."""
     field_name = LABELS[target.path]
     if target.item:
         row = state.rows[target.item]
         return short(f'{row.label} · {field_name}')
     return field_name
 
-
+# 질문 객체를 사용자에게 표시할 문장으로 만듦
+# 질문 대상의 현재 상태를 반영해 사용자에게 표시할 질문 문장을 만든다.
 def question_text(state: ProjectState, question: Question) -> str:
-    """질문의 사용자 표시 문장을 구성한다."""
     if question.kind == 'conflict':
         title = label(state, question.target)
         choices = ' / '.join(f'{i}. {short(describe(option.value), 58)}'
@@ -1030,9 +1094,9 @@ def question_text(state: ProjectState, question: Question) -> str:
         return visible
     return f'{label(state, question.target)}을 어떻게 정할까요?'
 
-
+# 현재 프로젝트 상태에서 LLM이 참고할 수 있는 맥락을 모음(모델에 전달할 기존 요구사항, 질문을 구성)
+# 현재 요구사항·행·근거를 모델 검토용 문맥으로 구성한다.
 def context(state: ProjectState) -> dict:
-    """모델에 전달할 기존 요구사항과 질문을 구성한다."""
     fields = {}
     rows = {item: {**row.model_dump(), 'values': {}} for item, row in state.rows.items()}
     for key, cell in state.cells.items():
@@ -1042,12 +1106,12 @@ def context(state: ProjectState) -> dict:
         else:
             fields[path] = cell.value
     from storage.evidence_store import evidence_catalog
-    from proposals.proposal_flow import suggestion_items
+    from proposals.proposal_flow import effective_items
     return {
         'evidence_catalog': evidence_catalog(state),
         'approved_proposals': [dict(id=batch.id,decision_text=batch.decision_text,
             items={key:(value.model_dump(mode='json') if hasattr(value,'model_dump') else value)
-                   for key,kind,value in suggestion_items(batch.draft) if key in batch.selected})
+                   for key,kind,value in effective_items(batch) if key in batch.selected})
             for batch in state.advisory_batches if batch.status == 'approved'],
         'existing': {'rows': rows, 'fields': fields},
         'questions': [
@@ -1063,17 +1127,19 @@ def context(state: ProjectState) -> dict:
         'focus': state.focus.model_dump() if state.focus else None,
     }
 
-
+# 행 삭제 요청의 경로를 이름 필드로 정규화(일관된 공식 경로)
+# 수정 작업의 종류와 대상 표현을 내부 표준 형식으로 정리한다.
 def canonical_operation(op: Proposal, template: Template) -> Proposal:
-    """행 삭제 요청의 경로를 이름 필드로 정규화한다."""
     if op.action == 'remove_item' and op.path in template.rows:
         return op.model_copy(update={'path': f'{op.path}.{IDENTITIES[op.path]}'})
     return op
 
+# 변경할 대상/자료형/질문 결정(resolve_target, checked_value, question_hint, queue, drop_question)
 
+# 변경안이 가리키는 필드, 행 식별
+# 변경 대상의 실제 필드·행을 찾아 모호하거나 존재하지 않는 대상을 거부한다.
 def resolve_target(state: ProjectState, template: Template, op: Proposal,
                    evidence: list[Evidence], aliases: dict[tuple[str, str], str]) -> tuple[Target, Row | None]:
-    """변경안이 가리키는 필드와 행을 식별한다."""
     if op.path is None and op.action in ('replace', 'clear') and op.item is None and state.focus:
         op = op.model_copy(update={'path': state.focus.path, 'item': state.focus.item})
     if op.path not in template.fields:
@@ -1119,9 +1185,9 @@ def resolve_target(state: ProjectState, template: Template, op: Proposal,
     row = Row(path=row_path, label=row_name)
     return Target(path=op.path, item=f'R{state.next_row:04d}'), row
 
-
+# 제안된 값이 필드에서 요구하는 자료형과 규칙에 맞는지 확인
+# 대상 필드에 저장할 값의 형식과 자료형을 확인한다.
 def checked_value(op: Proposal, expected: str, old: Cell | None, evidence: list[Evidence]) -> Value:
-    """자료형과 원문 근거를 검사해 저장값을 만든다."""
     if op._reviewed_text is not None and expected == 'text':
         return op._reviewed_text
     value = op.value
@@ -1141,10 +1207,10 @@ def checked_value(op: Proposal, expected: str, old: Cell | None, evidence: list[
             return list(dict.fromkeys(compact(v) for v in value))
     raise Rejected('원문에 있는 값 확인 필요')
 
-
+# 대상이 모호할 때 사용자에게 다시 물어볼 질문의 힌트를 만듦
+# 현재 대상과 부족한 정보를 추가 질문의 단서로 구성한다.
 def question_hint(state: ProjectState, template: Template, op: Proposal, evidence: list[Evidence],
                   aliases: dict[tuple[str, str], str]) -> Target | None:
-    """질문의 잠재적 저장 대상을 확인한다."""
     if op.path not in template.fields:
         return None
     candidate = op.model_copy(update={'action': 'question'})
@@ -1157,9 +1223,9 @@ def question_hint(state: ProjectState, template: Template, op: Proposal, evidenc
             return Target(path=op.path, item=name)
         return Target(path=op.path)
 
-
+# 사용자에게 확인받아야 할 질문을 State에 추가(새 질문을 대기에 등록)
+# 중복과 유효성을 확인한 질문을 대기열에 추가한다.
 def queue(state: ProjectState, kind, target=None, text=None, evidence=None, hint=None) -> Question:
-    """새 질문을 대기 목록에 등록한다."""
     for q in state.questions:
         if q.target == target and (kind == 'conflict' or (q.text == text and q.answer_hint == hint)):
             if kind == 'conflict':
@@ -1171,18 +1237,18 @@ def queue(state: ProjectState, kind, target=None, text=None, evidence=None, hint
     state.questions.append(q)
     return q
 
-
+# 해결된 질문(답변/처리)을 대기 목록에서 제거
+# 해소되거나 유효하지 않은 질문을 대기열에서 정리한다.
 def drop_question(state: ProjectState, target: Target, reply: Question | None):
-    """해결된 질문을 대기 목록에서 제거한다."""
     if reply is not None:
         state.questions = [q for q in state.questions if q.id != reply.id]
 
+# State 저장, 기존 값 편집(save_value, choose, update_exclusion, remove_item, check_explicit_row, check_edit_scope, explicit_list_replacement, replace_list_fragment, replace_text_fragment)
 
-
-
+# 검증된 새 값(변경 이력)을 기존 요구사항 값과 함께 State에 저장
+# 검증된 값을 대상 셀에 저장하고 기존 근거와 변경 이력을 관리한다.
 def save_value(state: ProjectState, target: Target, previous: Cell | None, value: Value,
                evidence: list[Evidence], keep_history: bool) -> bool:
-    """검증된 요구사항 값과 변경 이력을 저장한다."""
     if previous is not None and same(previous.value, value):
         return False
     if previous is None and value is None:
@@ -1200,19 +1266,19 @@ def save_value(state: ProjectState, target: Target, previous: Cell | None, value
                                     after=value, evidence=evidence))
     return True
 
-
+# 중복 후보 중 어떤 값을 쓸지 판단
+# 선택 가능한 실제 대상 가운데 명시된 선택값을 찾는다.
 def choose(op: Proposal, reply: Question) -> Cell | None:
-    """질문 답변에 대응하는 기존 선택지를 가져온다."""
     if op.choice is None:
         return None
     if op.value is not None or not 1 <= op.choice <= len(reply.options):
         raise Rejected('선택한 값을 확인해 줘')
     return reply.options[op.choice - 1]
 
-
+# 기능의 포함 여부와 제외 목록을 일관되게 맞춤(기능명 변경에 맞게 제외 범위 정리)
+# 출시 제외 목록의 변경을 반영하고 기존 포함 기능과의 관계를 확인한다.
 def update_exclusion(state: ProjectState, old_name: str, new_name: str | None,
                      evidence: list[Evidence]):
-    """기능명 변경에 맞춰 제외 범위를 정리한다."""
     target = Target(path='release_scope.out_of_scope')
     previous = state.cells.get(target.key())
     values = previous.value if previous and isinstance(previous.value, list) else []
@@ -1223,9 +1289,9 @@ def update_exclusion(state: ProjectState, old_name: str, new_name: str | None,
         sources = (previous.evidence if previous else []) + evidence
         save_value(state, target, previous, remaining, sources, keep_history=True)
 
-
+# 요구사항 행이나 필드 제거
+# 지정한 요구사항을 삭제하고 전용 참조와 공통 데이터의 보존 범위를 정리한다.
 def remove_item(state: ProjectState, target: Target, evidence: list[Evidence]):
-    """대상 행과 관련 데이터를 제거한다."""
     if target.item is None:
         raise Rejected('삭제할 항목 확인 필요')
     row = state.rows[target.item]
@@ -1260,9 +1326,9 @@ def remove_item(state: ProjectState, target: Target, evidence: list[Evidence]):
         state.focus = None
     return f'{short(row.label)} 항목을 삭제했어.'
 
-
+# 사용자가 특정 행을 명시했는지 확인(명시된 ID가 실제 수정 대상과 다른지 확인)
+# 수정 요청이 명시한 행과 실제 작업 대상이 일치하는지 검사한다.
 def check_explicit_row(state: ProjectState, target: Target, evidence: list[Evidence]):
-    """명시된 ID가 실제 수정 대상과 다른지 확인한다."""
     row = state.rows.get(target.item or '')
     if row is None:
         return
@@ -1275,10 +1341,10 @@ def check_explicit_row(state: ProjectState, target: Target, evidence: list[Evide
     if references and known not in references:
         raise Rejected('원문에 지정된 ID와 수정 대상이 일치하지 않아')
 
-
+# 현재 요청이 허용된 항목만 수정하는지 검사
+# 실제 변경이 사용자가 요청한 범위 안에 있는지 검사한다.
 def check_edit_scope(state: ProjectState, target: Target, op: Proposal, old: Cell | None,
                      evidence: list[Evidence], text: str, reply: Question | None):
-    """삭제나 기존 값의 교체에 필요한 명시적인 변경 근거를 검사한다."""
     if op.action not in ('replace', 'clear', 'remove_item'):
         return
     check_explicit_row(state, target, evidence)
@@ -1291,16 +1357,16 @@ def check_edit_scope(state: ProjectState, target: Target, op: Proposal, old: Cel
             if references and state.public_ids.get(target.item) not in references:
                 raise Rejected('사용자가 지정한 ID의 범위를 벗어났어')
 
-
+# 목록 전체를 바꾸라는 명확한 요청인지 판단(기존 목록 원소의 변경 구절과 새 값이 현재 수정 지시에 있는지)
+# 목록 전체 교체를 명시한 요청인지 확인한다.
 def explicit_list_replacement(old, new, evidence, text):
-    """기존 목록 원소의 변경 구절과 새 값이 현재 수정 지시에 있는지 확인한다."""
     numbers = {compact(number) for part in [old,*[ref.quote for ref in evidence]] for number in re.findall(NUMBER,part)}
     return (old != new and any(ref.quote in text for ref in evidence)
             and all(compact(number) in numbers for number in re.findall(NUMBER,new)))
 
-
+# 기존 목록의 지정된 부분만 교체하고 다른 내용은 유지
+# 목록의 지정 부분만 교체하고 다른 항목은 유지한다.
 def replace_list_fragment(op, previous, evidence, text):
-    """목록의 지정된 기존 구절만 교체하고 다른 원소를 유지한다."""
     old_part = (op.previous_text or '').strip()
     old_list = previous.value
     if not old_part or sum(item.count(old_part) for item in old_list)!=1:
@@ -1331,16 +1397,9 @@ def replace_list_fragment(op, previous, evidence, text):
             return old_list[:index]+[new]+old_list[index+1:]
     raise Rejected('목록 부분 변경의 이전 값과 새 값 또는 변경 방향을 확인할 수 없어')
 
-
+# 기존 문장 속 특정 내용만 바꿈(문자열 수정 시 기존 내용 중복 x, 엉뚱한 내용 변경 x)
+# 텍스트의 지정 부분만 변경하고 나머지 내용은 유지한다.
 def replace_text_fragment(previous: str, fragment: str, proposed: str) -> str:
-    """Unambiguous text edit: accept either a new fragment or a full candidate.
-
-    Never paste a full-field replacement into a substring location: it would
-    duplicate the untouched prefix/suffix. An explicit full candidate must
-    contain the exact unaffected prefix and suffix exactly once in position.
-    The caller independently verifies source evidence, numeric changes and
-    semantic consistency. No best-effort matching or fuzzy rewriting.
-    """
     if not fragment or previous.count(fragment) != 1 or not isinstance(proposed, str):
         raise Rejected('수정할 원래 구절 확인 필요')
     position = previous.index(fragment)
@@ -1362,11 +1421,13 @@ def replace_text_fragment(previous: str, fragment: str, proposed: str) -> str:
         raise Rejected('부분 교체에 전체 필드 값이 혼합됐어')
     return prefix + proposed + suffix
 
+# 변경 작업 한 건 적용(apply_operation, answer_hint)
 
+# 개별 추가/수정/삭제/질문 작업을 검증한 뒤 State에 적용
+# 검증된 단일 추가·수정·삭제 작업을 복사 상태에 적용한다.
 def apply_operation(result: TurnResult, template: Template, op: Proposal,
                     evidence: list[Evidence], aliases: dict[tuple[str, str], str],
                     answer_text: str = '') -> bool:
-    """변경안 하나를 검증하고 상태에 반영한다."""
     state = result.state
     reply = next((q for q in state.questions if q.id == op.reply_to), None)
     if op.reply_to is not None and reply is None:
@@ -1513,7 +1574,6 @@ def apply_operation(result: TurnResult, template: Template, op: Proposal,
             and previous.evidence == evidence):
         return False
 
-
     if new_row:
         state.rows[target.item] = new_row
         state.next_row += 1
@@ -1588,18 +1648,18 @@ def apply_operation(result: TurnResult, template: Template, op: Proposal,
         result.saved += 1
     return confirmed
 
-
-
-
+# 질문의 원문에서 답변 대상 힌트를 구함
+# 답변과 연결할 질문의 대상·현재값을 확인한다.
 def answer_hint(state: ProjectState, question: Question) -> Target | None:
-    """질문의 원문에서 답변 대상 힌트를 구한다."""
     return question.answer_hint
 
+# 사용자 질문 답변 처리(resolve_answer, contains_evidence)
 
+# 사용자의 답변을 원래 질문의 대상 필드에 연결
+# 사용자 답변을 실제 질문과 연결하고 변경 대상을 확인한다.
 def resolve_answer(state: ProjectState, template: Template, reply: Question, op: Proposal,
                    evidence: list[Evidence], aliases: dict[tuple[str, str], str],
                    answer_text: str) -> tuple[Target, Row | None, Evidence | None]:
-    """질문에 고정된 답변 저장 대상을 검증한다."""
     hint = reply.target or answer_hint(state, reply)
     if hint and op.path not in (None, hint.path):
         raise Rejected('질문과 답변의 저장 위치 확인 필요')
@@ -1609,7 +1669,6 @@ def resolve_answer(state: ProjectState, template: Template, reply: Question, op:
 
     row_path, field = path.rsplit('.', 1)
     if hint and row_path not in template.rows:
-
         return Target(path=path), None, None
 
     if reply.target is not None or (hint and hint.item in state.rows):
@@ -1662,19 +1721,18 @@ def resolve_answer(state: ProjectState, template: Template, reply: Question, op:
         return target, Row(path=row_path, label=compact(proof.quote)), proof
     raise UnresolvedTarget(f'어느 {row_name}에 해당하는 답변인지 알려줘')
 
-
-
-
+# 필요한 원문 근거가 이미 포함됐는지 확인
+# 현재값의 근거에 지정한 원문 인용이 포함돼 있는지 확인한다.
 def contains_evidence(outer: Evidence, inner: Evidence) -> bool:
-    """두 인용이 같은 원문에서 포함 관계인지 확인한다."""
     return (outer.digest == inner.digest and outer.source == inner.source
             and outer.start <= inner.start < inner.end <= outer.end)
 
-
+# 기능 간 관계 설정(apply_feature_links)
+# 관련 기능 연결(related_features)을 검증한 뒤 실제 행에 연결
+# 검증된 기능·데이터·화면·예외 관계를 상태에 반영한다.
 def apply_feature_links(result: TurnResult, operations: list[Proposal],
                         aliases: dict[tuple[str, str], str], source: Source, start: int, end: int,
                         *, queue_repair: bool = False):
-    """관련 기능 참조를 검증하고 공개 ID로 저장한다."""
     state = result.state
     ensure_public_ids(state)
     for op in operations:
@@ -1779,10 +1837,11 @@ def apply_feature_links(result: TurnResult, operations: list[Proposal],
         except (Rejected, ValueError) as exc:
             result.reviews.append(f'{LABELS[op.path]} · {exc}')
 
-
+# 여러 작업을 안전한 순서로 적용(apply_batch)
+# 여러 변경을 새 행 생성→일반 필드→기능 관계 순서로 적용
+# 검증된 작업을 선언, 일반 필드, 관계 순서로 반영한다.
 def apply_batch(result: TurnResult, template: Template, operations: list[Proposal],
                 source: Source, start: int, end: int, *, repair_links: bool = False):
-    """검증된 작업을 선언, 일반 필드, 관계 순서로 반영한다."""
     operations = [canonical_operation(op, template) for op in operations]
     state = result.state
     previous_focus, previous_saved = state.focus, result.saved
@@ -1791,8 +1850,9 @@ def apply_batch(result: TurnResult, template: Template, operations: list[Proposa
     window = source.text[start:end]
     replies = {q.id:q for q in state.questions}
     positions = {q.id:index for index,q in enumerate(state.questions)}
+    
+    # 새 행의 이름 처리 -> 질문/일반 작업 순서로 정렬
     def order(op: Proposal):
-        """새 행을 먼저 선언하고 답변 전 기존 질문의 순서를 보존한다."""
         row_path, _, field = (op.path or '').rpartition('.')
         if op.action == 'record' and IDENTITIES.get(row_path) == field:
             return 0

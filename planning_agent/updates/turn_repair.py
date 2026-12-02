@@ -1,18 +1,11 @@
-"""변경 계획의 대상 참조와 오류를 보정한다.
+# 검토에서 지적된 변경안만 교정하고 기존 작업의 순서·대상과 정상 내용을 보존한다.
 
-Fail-closed repair of an LLM turn plan. Independently review the patched result."""
 from core.planning_schema import TurnPlan, TurnRepair
 
 
 
+# 기존 작업 하나로 유일하게 확인되는 잘못된 숫자 인덱스만 교정한다.
 def align_repair_indices(plan: TurnPlan, patch: TurnRepair, allowed_targets=None):
-    """Correct only a wrong numeric index pointing to a *unique existing operation*.
-
-    An LLM may copy the correct path/item/action/reply_to from an existing
-    operation but accidentally assign the index of an adjacent operation.
-    Matching is exact, never inferred from semantics or a partial path.  The
-    original patch guard still checks scope, quotes and prior evidence.
-    """
     out = patch.model_copy(deep=True)
     corrections = []
     for replacement in out.replacements:
@@ -36,12 +29,8 @@ def align_repair_indices(plan: TurnPlan, patch: TurnRepair, allowed_targets=None
     return out, corrections
 
 
+# 지적된 작업만 교정하고 추가 보완은 기존 내용을 파괴하지 않는 범위에서 허용한다.
 def patch_turn_plan(plan: TurnPlan, patch: TurnRepair, source_text: str, allowed_targets=None, existing_cells=None):
-    """Only targeted corrections and additional non-destructive operations.
-
-    The planner cannot silently change question decisions, intent, existing
-    unrelated operations or source quotes. Semantic validation still follows.
-    """
     if not patch.replacements and not patch.additions:
         return None, ['empty_turn_repair']
     if len(patch.replacements) > 8 or len(patch.additions) > 8:

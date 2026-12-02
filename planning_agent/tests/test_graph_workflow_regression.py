@@ -1,6 +1,6 @@
 """Routing, sequential execution, validation and persistence regression checks.
 
-These are offline tests (no live OpenAI calls). Run together with all legacy tests.
+These are offline tests (no live model API calls). Run together with all legacy tests.
 """
 import tempfile
 import unittest
@@ -170,7 +170,17 @@ class ManagedGraphRegression(unittest.TestCase):
         result = invoke_planning_graph(self.processor, ProjectState(),
                                        '새 프로젝트를 기획해.', 'test.txt')
         self.assertEqual({question_key(q) for q in result.state.questions},
-                         {'purpose', 'users', 'features'})
+                         {'purpose', 'users', 'features', 'platform'})
+
+    def test_cli_check_graph_smoke(self):
+        # 실제 CLI 진입점의 기대값도 그래프 회귀 테스트와 일치해야 한다.
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from main import main
+        output = StringIO()
+        with redirect_stdout(output):
+            self.assertEqual(main(["--check-graph"]), 0)
+        self.assertIn("LangGraph runtime smoke: PASS", output.getvalue())
 
     def test_lookup_has_no_json_write(self):
         self.assertEqual(self.project.turn('/questions'), '대기 중인 질문이 없어.')
@@ -191,10 +201,24 @@ class ManagedGraphRegression(unittest.TestCase):
         response = self.project.turn('새 공연 신청 웹서비스를 만들고 싶어.')
         self.assertIn('핵심 문제', response)
         self.assertTrue(self.project.state_path.is_file())
-        self.assertEqual(len(self.project.read().questions), 3)
+        self.assertEqual(len(self.project.read().questions), 4)
 
-    def _existing_requirement(self):
-        state = ProjectState(cells={'overview.project_name': Cell(value='OLD', evidence=[])})
+    def _existing_requirement(self, *, complete=False):
+        if complete:
+            from tests.test_required8_regression import ready_state
+            from core.planning_schema import Row
+            state = ready_state(self.template)
+            state.rows['R0003'] = Row(path='release_scope.tech_stack', label='SQLite')
+            state.cells['release_scope.tech_stack.choice@R0003'] = Cell(value='SQLite', evidence=[])
+            state.rows['R0004'] = Row(path='release_scope.tech_stack', label='React')
+            state.cells['release_scope.tech_stack.choice@R0004'] = Cell(value='React', evidence=[])
+            state.cells['release_scope.features.done_criteria@R0001'] = Cell(value=['기록 생성 결과 확인'], evidence=[])
+        else:
+            state = ProjectState()
+        state.cells['overview.project_name'] = Cell(value='OLD', evidence=[])
+        if complete:
+            from proposals.proposal_flow import digest
+            state.source_review_digest = digest(self.template.export(state))
         self.project._commit(state)
         return state
 
@@ -205,10 +229,12 @@ class ManagedGraphRegression(unittest.TestCase):
         changed.cells['overview.project_name'] = Cell(value='NEW', evidence=[Evidence(
             source='chat', digest=sha256(text.encode('utf-8')).hexdigest(),
             start=index, end=index+3, quote='NEW')])
-        return TurnResult(state=changed, updates=['이름을 변경했어.'], saved=1)
+        # This success-path mock represents a completed full semantic review.
+        return TurnResult(state=changed, updates=['이름을 변경했어.'], saved=1,
+                          source_review_verified=True, reviewed_project=True)
 
     def test_change_commits_then_generates_once(self):
-        self._existing_requirement()
+        self._existing_requirement(complete=True)
         with patch('planning_graph.process_turn', self._edit_to_new), \
              patch('document.document_flow.generate_document', return_value={
                  'pdf': 'generated.pdf', 'docx': 'generated.docx'}) as generated:
@@ -217,6 +243,53 @@ class ManagedGraphRegression(unittest.TestCase):
         self.assertIn('generated.pdf', response)
         self.assertEqual(self.project.read().cells['overview.project_name'].value, 'NEW')
         self.assertIn('NEW', self.project.output_path.read_text(encoding='utf-8'))
+
+    def test_missing_mandatory_blocks_automatic_and_manual_documents(self):
+        self._existing_requirement()
+        with patch('planning_graph.process_turn', self._edit_to_new), \
+             patch('document.document_flow.generate_document') as generate, \
+             patch('document.document_flow.approve_document') as approve:
+            self.assertIn('기획서 생성을 보류', self.project.turn('프로젝트명을 NEW로 수정해줘'))
+            self.assertIn('기획서 생성을 보류', self.project.turn('/generate-document'))
+            self.assertIn('기획서를 승인할 수 없어', self.project.turn('/approve-document'))
+        generate.assert_not_called(); approve.assert_not_called()
+        self.assertEqual(self.project.read().cells['overview.project_name'].value, 'NEW')
+
+    def test_required_proposals_generated_automatically_and_approval_unlocks_document(self):
+        from tests.test_required8_regression import ready_state, draft_for
+        from core.planning_schema import CompletionReview
+        from proposals.proposal_flow import pending_batch
+        state = ready_state(self.template)
+        state.cells['overview.project_name'] = Cell(value='OLD', evidence=[])
+        self.project._commit(state)
+        self.processor.suggest = lambda payload: draft_for(state, payload['requirements'])
+        self.processor.review_completion = lambda payload: CompletionReview(conflicts=[])
+        with patch('planning_graph.process_turn', self._edit_to_new), \
+             patch('document.document_flow.generate_document', return_value={'pdf':'generated.pdf','docx':'generated.docx'}) as generate:
+            response = self.project.turn('프로젝트명을 NEW로 수정해줘')
+            self.assertIn('AI 제안 P0001', response)
+            self.assertIn('기획서 생성을 보류', response)
+            generate.assert_not_called()
+            self.assertIsNotNone(pending_batch(self.project.read()))
+            self.assertIn('generated.pdf', self.project.turn('/approve P0001'))
+            generate.assert_called_once()
+
+    def test_required_partial_approval_remains_blocked_until_last_approval(self):
+        from tests.test_required8_regression import ready_state, draft_for
+        from core.planning_schema import CompletionReview
+        from proposals.proposal_flow import pending_batch
+        state = ready_state(self.template)
+        self.project._commit(state)
+        self.processor.suggest = lambda payload: draft_for(state, payload['requirements'])
+        self.processor.review_completion = lambda payload: CompletionReview(conflicts=[])
+        with patch('document.document_flow.generate_document', return_value={'pdf':'generated.pdf','docx':'generated.docx'}) as generate:
+            self.assertIn('AI 제안 P0001', self.project.turn('/propose'))
+            response = self.project.turn('/approve P0001 C1')
+            self.assertIn('기획서 생성을 보류', response)
+            generate.assert_not_called()
+            self.assertEqual(pending_batch(self.project.read()).id, 'P0001')
+            self.assertIn('generated.pdf', self.project.turn('/approve P0001 T1,T2'))
+            generate.assert_called_once()
 
     def test_identical_edit_neither_rewrites_json_nor_generates(self):
         self._existing_requirement()
@@ -241,8 +314,52 @@ class ManagedGraphRegression(unittest.TestCase):
         generated.assert_not_called()
         self.assertEqual(before, self.project.output_path.read_bytes())
 
-    def test_document_generation_failure_keeps_json(self):
+    def test_unverified_draft_keeps_json_but_blocks_handoff_and_documents(self):
         self._existing_requirement()
+        def unresolved(processor, before, text, source_name=None, *, trace=None, budget=None):
+            result = self._edit_to_new(processor, before, text, source_name, trace=trace, budget=budget)
+            result.review_blocked = True
+            result.reviews = ['원문 권한 검토 미완료']
+            return result
+        with patch('planning_graph.process_turn', unresolved), \
+             patch('document.document_flow.generate_document') as generated:
+            response = self.project.turn('프로젝트명을 NEW로 수정해줘')
+        generated.assert_not_called()
+        self.assertIn('기획서 생성을 보류', response)
+        state = self.project.read()
+        self.assertEqual(state.cells['overview.project_name'].value, 'NEW')
+        self.assertEqual(state.source_review_status, 'failed')
+        self.assertIn('원문 권한 검토 미완료', state.source_review_issues)
+        self.assertIn('verification_failed', self.project.turn('/handoff'))
+
+    def test_unresolved_draft_blocks_explicit_document_generation_and_approval(self):
+        state = self._existing_requirement()
+        state.source_review_status = 'failed'
+        state.source_review_issues = ['원문 검토 미완료']
+        self.project._commit(state)
+        with patch('document.document_flow.generate_document') as generate, \
+             patch('document.document_flow.approve_document') as approve:
+            self.assertIn('기획서 생성을 보류', self.project.turn('/generate-document'))
+            self.assertIn('기획서를 승인할 수 없어', self.project.turn('/approve-document'))
+        generate.assert_not_called()
+        approve.assert_not_called()
+
+    def test_complete_but_stale_or_unreviewed_blocks_documents(self):
+        for mode in ('stale','unreviewed'):
+            with self.subTest(mode=mode):
+                state=self._existing_requirement(complete=True)
+                if mode=='stale': state.cells['overview.project_name'].value='CHANGED'
+                else: state.source_review_status='unreviewed';state.source_review_digest=None
+                self.project._commit(state)
+                with patch('document.document_flow.generate_document') as generate, \
+                     patch('document.document_flow.approve_document') as approve:
+                    self.assertIn('기획서 생성을 보류',self.project.turn('/generate-document'))
+                    self.assertIn('기획서를 승인할 수 없어',self.project.turn('/approve-document'))
+                    generate.assert_not_called();approve.assert_not_called()
+                self.assertIn('semantic_review_required',self.project.command('/handoff'))
+
+    def test_document_generation_failure_keeps_json(self):
+        self._existing_requirement(complete=True)
         with patch('planning_graph.process_turn', self._edit_to_new), \
              patch('document.document_flow.generate_document', side_effect=RuntimeError('PDF 실패')):
             response = self.project.turn('프로젝트명을 NEW로 수정해줘')
@@ -257,7 +374,7 @@ class ManagedGraphRegression(unittest.TestCase):
         self.assertIn('별도 메시지로 승인', response)
 
     def test_edit_then_proposal_uses_new_saved_state(self):
-        self._existing_requirement()
+        self._existing_requirement(complete=True)
         seen = []
         def fake_propose(proc, result, budget, trace, force):
             seen.append(result.state.cells['overview.project_name'].value)
@@ -322,6 +439,22 @@ class ManagedGraphRegression(unittest.TestCase):
             response = self.project.turn('질문 보여주고 부족한 부분 찾아줘')
         self.assertLess(response.index('대기 중인 질문이 없어.'), response.index('AI 보완 제안 생성'))
 
+
+class ManagedDiagnosticsRegression(unittest.TestCase):
+    def test_managed_graph_connects_and_restores_claude_trace(self):
+        from planning_agent import PlanningProcessor
+        from planning_graph import invoke_managed_graph
+        processor=PlanningProcessor(Template(TEMPLATE_PATH))
+        old=lambda *args:None
+        trace=lambda *args:None
+        processor.model._usage_trace=old
+        def invoke(data,config):
+            self.assertIs(processor.model._usage_trace,trace)
+            self.assertIs(data['trace'],trace)
+            return {'action_results':['정상']}
+        with patch('planning_graph.build_planning_graph',return_value=SimpleNamespace(invoke=invoke)):
+            self.assertEqual(invoke_managed_graph(processor,ProjectState(),'요구사항',trace=trace,requirements_path='output.json',persist_action=lambda *args:None,execute_command=lambda *args:None),'정상')
+        self.assertIs(processor.model._usage_trace,old)
 
 if __name__ == '__main__':
     unittest.main()

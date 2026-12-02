@@ -1,4 +1,5 @@
-"""사용자의 결정과 답변 의미를 검증한다."""
+# 질문 답변의 대상과 원문 근거를 연결하고 기존 질문 콜백의 검증을 지원한다.
+
 
 import re
 from typing import Literal
@@ -17,6 +18,7 @@ EXCEPTION_RECOVERY = EXCEPTION + '.recovery'
 FEAT_ID = re.compile(r'(?<![A-Za-z0-9])FEAT-\d+(?!\d)', re.I)
 
 
+# `BoundDecisionAnswer`의 question_id · target · decision · spans · boolean 필드와 검증 계약을 정의한다.
 class BoundDecisionAnswer(BaseModel):
     model_config = ConfigDict(extra='forbid')
     question_id: str
@@ -26,6 +28,7 @@ class BoundDecisionAnswer(BaseModel):
     boolean: bool | None = None
 
 
+# `BoundDecisionReview`의 question_id · target · valid · reason 필드와 검증 계약을 정의한다.
 class BoundDecisionReview(BaseModel):
     model_config = ConfigDict(extra='forbid')
     question_id: str
@@ -34,13 +37,13 @@ class BoundDecisionReview(BaseModel):
     reason: Literal['unresolved', 'out_of_scope', 'conflict', 'candidate_mismatch'] | None = None
 
 
+# 질문 문자열의 길이와 문자 형식만 검사한다.
 def one_decision(text):
-    """질문 문자열의 길이와 문자 형식만 검사한다."""
     return isinstance(text, str) and 5 <= len(text.strip()) <= 350 and '\x00' not in text
 
 
+# 질문을 연결할 수 있는 필드와 행인지 확인한다.
 def usable_target(template, state, target):
-    """질문을 연결할 수 있는 필드와 행인지 확인한다."""
     if not target or target.path not in template.fields or target.path in FEATURE_LINK_PATHS | SYSTEM_OWNED_PATHS:
         return False
     parent = target.path.rpartition('.')[0]
@@ -53,8 +56,8 @@ def usable_target(template, state, target):
     return parent != FEATURES or scope is None or scope.value is not False
 
 
+# 저장된 근거에서 인용 구절과 실제 위치를 찾는다.
 def matching_basis(state, basis, target=None):
-    """저장된 근거에서 인용 구절과 실제 위치를 찾는다."""
     from core.planning_logic import locate
     sources = [(key.partition('@')[2] or None,cell.evidence) for key,cell in state.cells.items()]
     sources.extend(((q.target or q.answer_hint).item if q.target or q.answer_hint else None,q.evidence)
@@ -70,8 +73,8 @@ def matching_basis(state, basis, target=None):
                                                   'quote':ref.quote[start:end]})
 
 
+# 구조적으로 인용된 근거 구절을 나눈다.
 def basis_parts(basis):
-    """구조적으로 인용된 근거 구절을 나눈다."""
     if isinstance(basis, list):
         return basis
     matches = list(re.finditer(r'["“]([^"“”]+)["”]', basis))
@@ -80,8 +83,8 @@ def basis_parts(basis):
     return [match[1] for match in matches] if matches and not remainder.strip(separators) else [basis]
 
 
+# 질문의 모든 근거 인용이 저장된 원문에 있는지 확인한다.
 def question_basis(state, basis, target):
-    """질문의 모든 근거 인용이 저장된 원문에 있는지 확인한다."""
     parts = basis_parts(basis) if basis else []
     if (not parts or any(not isinstance(part, str) or not part.strip() for part in parts)
             or not 4 <= len(identity(' '.join(parts))) or sum(map(len, parts)) > 500):
@@ -95,8 +98,8 @@ def question_basis(state, basis, target):
     return refs
 
 
+# 질문의 대상과 위험 분류 및 근거 형식을 검사한다.
 def assessment_issue(template, state, item, allowed):
-    """질문의 대상과 위험 분류 및 근거 형식을 검사한다."""
     if (('decision_topics' in item.model_fields_set and len(item.decision_topics) != 1)
             or any(not topic.strip() for topic in item.decision_topics)):
         return 'multiple_or_empty_decision_topics'
@@ -115,13 +118,13 @@ def assessment_issue(template, state, item, allowed):
     return None
 
 
+# 저장된 질문의 대상만 반환한다.
 def legacy_feature_target(state, question):
-    """저장된 질문의 대상만 반환한다."""
     return question.target or question.answer_hint
 
 
+# 이전 답변 콜백의 구조와 원문 인용을 검사한다.
 def decision_issues(answer, question, target, raw, kind):
-    """이전 답변 콜백의 구조와 원문 인용을 검사한다."""
     if answer.question_id != question.id or answer.target != target:
         return ['answer_target_mismatch']
     if answer.decision != 'answered':
@@ -138,6 +141,6 @@ def decision_issues(answer, question, target, raw, kind):
     return ['answer_omits_user_text'] if rest.strip(' .。!') else []
 
 
+# 이전 호출 형식을 유지하며 의미 기반 수정은 공통 모델 계획에 맡긴다.
 def update_dependent_behavior(state, before, targets=None):
-    """이전 호출 형식을 유지하며 의미 기반 수정은 공통 모델 계획에 맡긴다."""
     return None

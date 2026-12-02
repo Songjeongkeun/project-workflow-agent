@@ -1,0 +1,1838 @@
+{
+  "source_text": "사내 인쇄 요청 관리 서비스인 ‘인쇄온’을 만들고 싶어. 현재 직원들이 메신저로 인쇄를 요청하고 인쇄 담당자가 엑셀로 관리해서 같은 요청이 중복 등록되거나 인쇄 완료 여부를 확인하기 어려워. 요청 등록과 인쇄 완료 처리를 웹에서 관리해 중복 요청과 중복 처리를 방지하고 진행 상태를 정확하게 확인하는 것이 목적이야. 대상 사용자는 직원과 인쇄 담당자이고 PC 웹으로 제공하는 사내 업무용 서비스야. 회사 계정으로 로그인한 사람만 사용할 수 있어. 이번 출시에는 인쇄 요청 등록, 인쇄 완료 처리, 요청 내역 조회의 세 기능을 포함하고 파일 업로드, 자동 알림, 인쇄 장비 연동, 비용 결제는 제외해. 인쇄 요청 등록에서는 직원이 문서명, 인쇄 부수, 신청 사유를 입력하면 요청을 저장하고 상태를 인쇄 대기로 설정해. 세 항목은 필수이고 문서명과 신청 사유는 공백만 입력할 수 없으며 인쇄 부수는 1 이상의 정수여야 해. 같은 직원이 같은 문서명과 인쇄 부수와 신청 사유로 인쇄 대기 요청을 다시 등록하면 새 요청을 만들지 않고 기존 요청을 유지하며 중복 요청이라고 안내해. 인쇄 완료 처리에서는 인쇄 담당자만 인쇄 대기 요청을 인쇄 완료로 변경할 수 있어. 완료하면 처리자 사번과 실제 인쇄 완료 일시를 기록해. 처리자 사번은 처리한 담당자의 로그인 계정에서 가져오고 실제 인쇄 완료 일시는 시스템이 기록해. 이미 인쇄 완료된 요청을 다시 처리하면 기존 상태와 처리자 사번과 완료 일시를 유지하고 이미 처리됐다고 안내해. 여러 담당자가 동시에 같은 요청을 완료 처리해도 상태 변경과 처리 기록은 한 번만 반영돼야 해. 요청 내역 조회에서는 직원은 자기 요청만 보고 인쇄 담당자는 전체 요청을 볼 수 있어. 문서명으로 검색할 수 있고 목록에는 문서명, 인쇄 부수, 신청 사유, 신청자 사번, 신청 일시, 상태를 표시해. 인쇄 완료된 요청에는 처리자 사번과 실제 인쇄 완료 일시도 표시해. 문서명과 인쇄 부수와 신청 사유는 직원이 입력하고 신청자 사번은 로그인 계정에서 가져오며 직원이 다른 사람의 사번으로 변경할 수 없어. 신청 일시와 최초 상태는 시스템이 생성하고 처리자 사번과 실제 인쇄 완료 일시는 인쇄 완료 처리할 때만 기록해. 인쇄 완료된 요청과 연결된 처리 기록은 실제 인쇄 완료 일시로부터 90일 뒤 삭제하고 인쇄 대기 요청은 자동 삭제 대상에서 제외해. 모든 일시의 표시와 보관 기간 판단 기준은 한국 표준시야. 사용 흐름은 회사 계정 로그인, 직원의 인쇄 요청 등록, 인쇄 담당자의 인쇄 완료 처리, 요청 내역 확인 순서야. 프론트엔드는 React, 백엔드는 FastAPI, 데이터베이스는 PostgreSQL로 확정할게. 인증은 회사 계정 로그인 후 서버 관리 세션 기반 인증을 사용하고 직원과 인쇄 담당자의 역할별 API 접근 권한은 FastAPI에서 검사하는 방식으로 확정할게.",
+  "draft": {
+    "fields": [
+      {
+        "path": "data_rules.error_and_integrity_handling",
+        "mode": "set",
+        "local_key": null,
+        "value": "같은 직원이 같은 문서명, 인쇄 부수, 신청 사유로 인쇄 대기 요청을 다시 등록하면 새 요청을 만들지 않고 기존 요청을 유지한다.\n이미 인쇄 완료된 요청을 다시 처리하면 기존 상태, 처리자 사번, 완료 일시를 유지한다.\n여러 담당자가 동시에 같은 요청을 완료 처리해도 상태 변경과 처리 기록은 한 번만 반영된다.",
+        "quotes": [
+          "같은 직원이 같은 문서명과 인쇄 부수와 신청 사유로 인쇄 대기 요청을 다시 등록하면 새 요청을 만들지 않고 기존 요청을 유지하며 중복 요청이라고 안내해.",
+          "이미 인쇄 완료된 요청을 다시 처리하면 기존 상태와 처리자 사번과 완료 일시를 유지하고 이미 처리됐다고 안내해.",
+          "여러 담당자가 동시에 같은 요청을 완료 처리해도 상태 변경과 처리 기록은 한 번만 반영돼야 해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.input_validation",
+        "mode": "set",
+        "local_key": null,
+        "value": "문서명, 인쇄 부수, 신청 사유는 필수이다.\n문서명과 신청 사유는 공백만 입력할 수 없다.\n인쇄 부수는 1 이상의 정수여야 한다.",
+        "quotes": [
+          "세 항목은 필수이고 문서명과 신청 사유는 공백만 입력할 수 없으며 인쇄 부수는 1 이상의 정수여야 해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.storage_and_management",
+        "mode": "set",
+        "local_key": null,
+        "value": "인쇄 완료된 요청과 연결된 처리 기록은 실제 인쇄 완료 일시로부터 90일 뒤 삭제한다.\n인쇄 대기 요청은 자동 삭제 대상에서 제외한다.\n모든 일시의 표시와 보관 기간 판단 기준은 한국 표준시이다.",
+        "quotes": [
+          "인쇄 완료된 요청과 연결된 처리 기록은 실제 인쇄 완료 일시로부터 90일 뒤 삭제하고 인쇄 대기 요청은 자동 삭제 대상에서 제외해.",
+          "모든 일시의 표시와 보관 기간 판단 기준은 한국 표준시야."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "goals.expected_change",
+        "mode": "set",
+        "local_key": null,
+        "value": "요청 등록과 인쇄 완료 처리를 웹에서 관리해 중복 요청과 중복 처리를 방지하고 진행 상태를 정확하게 확인한다.",
+        "quotes": [
+          "요청 등록과 인쇄 완료 처리를 웹에서 관리해 중복 요청과 중복 처리를 방지하고 진행 상태를 정확하게 확인하는 것이 목적이야."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "overview.project_name",
+        "mode": "set",
+        "local_key": null,
+        "value": "인쇄온",
+        "quotes": [
+          "사내 인쇄 요청 관리 서비스인 ‘인쇄온’을 만들고 싶어."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "overview.summary",
+        "mode": "set",
+        "local_key": null,
+        "value": "사내 인쇄 요청 관리 서비스. 직원과 인쇄 담당자가 PC 웹에서 인쇄 요청 등록과 인쇄 완료 처리를 관리해 중복 요청과 중복 처리를 방지하고 진행 상태를 정확하게 확인하는 것이 목적이다.",
+        "quotes": [
+          "사내 인쇄 요청 관리 서비스인 ‘인쇄온’을 만들고 싶어.",
+          "요청 등록과 인쇄 완료 처리를 웹에서 관리해 중복 요청과 중복 처리를 방지하고 진행 상태를 정확하게 확인하는 것이 목적이야.",
+          "대상 사용자는 직원과 인쇄 담당자이고 PC 웹으로 제공하는 사내 업무용 서비스야."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "policies.behavior_and_state_changes",
+        "mode": "set",
+        "local_key": null,
+        "value": "인쇄 요청을 등록하면 요청을 저장하고 상태를 인쇄 대기로 설정한다.\n인쇄 담당자가 인쇄 대기 요청을 인쇄 완료로 변경하면 처리자 사번과 실제 인쇄 완료 일시를 기록한다.\n처리자 사번과 실제 인쇄 완료 일시는 인쇄 완료 처리할 때만 기록한다.",
+        "quotes": [
+          "인쇄 요청 등록에서는 직원이 문서명, 인쇄 부수, 신청 사유를 입력하면 요청을 저장하고 상태를 인쇄 대기로 설정해.",
+          "인쇄 완료 처리에서는 인쇄 담당자만 인쇄 대기 요청을 인쇄 완료로 변경할 수 있어.",
+          "완료하면 처리자 사번과 실제 인쇄 완료 일시를 기록해.",
+          "신청 일시와 최초 상태는 시스템이 생성하고 처리자 사번과 실제 인쇄 완료 일시는 인쇄 완료 처리할 때만 기록해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "policies.eligibility_and_permissions",
+        "mode": "set",
+        "local_key": null,
+        "value": "회사 계정으로 로그인한 사람만 사용할 수 있다.\n인쇄 담당자만 인쇄 대기 요청을 인쇄 완료로 변경할 수 있다.\n요청 내역 조회에서 직원은 자기 요청만 볼 수 있고 인쇄 담당자는 전체 요청을 볼 수 있다.\n직원은 신청자 사번을 다른 사람의 사번으로 변경할 수 없다.\n직원과 인쇄 담당자의 역할별 API 접근 권한은 FastAPI에서 검사한다.",
+        "quotes": [
+          "회사 계정으로 로그인한 사람만 사용할 수 있어.",
+          "인쇄 완료 처리에서는 인쇄 담당자만 인쇄 대기 요청을 인쇄 완료로 변경할 수 있어.",
+          "요청 내역 조회에서는 직원은 자기 요청만 보고 인쇄 담당자는 전체 요청을 볼 수 있어.",
+          "문서명과 인쇄 부수와 신청 사유는 직원이 입력하고 신청자 사번은 로그인 계정에서 가져오며 직원이 다른 사람의 사번으로 변경할 수 없어.",
+          "인증은 회사 계정 로그인 후 서버 관리 세션 기반 인증을 사용하고 직원과 인쇄 담당자의 역할별 API 접근 권한은 FastAPI에서 검사하는 방식으로 확정할게."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "release_scope.access_install_and_run",
+        "mode": "set",
+        "local_key": null,
+        "value": "회사 계정으로 로그인한 사람만 사용할 수 있다.",
+        "quotes": [
+          "회사 계정으로 로그인한 사람만 사용할 수 있어."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "release_scope.out_of_scope",
+        "mode": "set",
+        "local_key": null,
+        "value": [
+          "파일 업로드",
+          "자동 알림",
+          "인쇄 장비 연동",
+          "비용 결제"
+        ],
+        "quotes": [
+          "이번 출시에는 인쇄 요청 등록, 인쇄 완료 처리, 요청 내역 조회의 세 기능을 포함하고 파일 업로드, 자동 알림, 인쇄 장비 연동, 비용 결제는 제외해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "release_scope.project_type",
+        "mode": "set",
+        "local_key": null,
+        "value": "사내 업무용 웹 서비스",
+        "quotes": [
+          "대상 사용자는 직원과 인쇄 담당자이고 PC 웹으로 제공하는 사내 업무용 서비스야."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "release_scope.supported_platforms",
+        "mode": "set",
+        "local_key": null,
+        "value": [
+          "PC 웹"
+        ],
+        "quotes": [
+          "대상 사용자는 직원과 인쇄 담당자이고 PC 웹으로 제공하는 사내 업무용 서비스야."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "user_experience.flow",
+        "mode": "set",
+        "local_key": null,
+        "value": "회사 계정 로그인, 직원의 인쇄 요청 등록, 인쇄 담당자의 인쇄 완료 처리, 요청 내역 확인 순서",
+        "quotes": [
+          "사용 흐름은 회사 계정 로그인, 직원의 인쇄 요청 등록, 인쇄 담당자의 인쇄 완료 처리, 요청 내역 확인 순서야."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "user_problem.current_method",
+        "mode": "set",
+        "local_key": null,
+        "value": "직원이 메신저로 인쇄를 요청하고 인쇄 담당자가 엑셀로 관리한다.",
+        "quotes": [
+          "현재 직원들이 메신저로 인쇄를 요청하고 인쇄 담당자가 엑셀로 관리해서 같은 요청이 중복 등록되거나 인쇄 완료 여부를 확인하기 어려워."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "user_problem.pain_points",
+        "mode": "set",
+        "local_key": null,
+        "value": "같은 요청이 중복 등록되고 인쇄 완료 여부를 확인하기 어렵다.",
+        "quotes": [
+          "현재 직원들이 메신저로 인쇄를 요청하고 인쇄 담당자가 엑셀로 관리해서 같은 요청이 중복 등록되거나 인쇄 완료 여부를 확인하기 어려워."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "user_problem.target_users",
+        "mode": "set",
+        "local_key": null,
+        "value": "직원과 인쇄 담당자",
+        "quotes": [
+          "대상 사용자는 직원과 인쇄 담당자이고 PC 웹으로 제공하는 사내 업무용 서비스야."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "user_problem.usage_context",
+        "mode": "set",
+        "local_key": null,
+        "value": "PC 웹으로 제공하는 사내 업무용 서비스",
+        "quotes": [
+          "대상 사용자는 직원과 인쇄 담당자이고 PC 웹으로 제공하는 사내 업무용 서비스야."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "release_scope.features.behavior_and_value",
+        "mode": "set",
+        "local_key": "인쇄 요청 등록",
+        "value": "직원이 문서명, 인쇄 부수, 신청 사유를 입력하면 요청을 저장하고 상태를 인쇄 대기로 설정한다. 신청자 사번은 로그인 계정에서 가져오고 신청 일시와 최초 상태는 시스템이 생성한다.",
+        "quotes": [
+          "인쇄 요청 등록에서는 직원이 문서명, 인쇄 부수, 신청 사유를 입력하면 요청을 저장하고 상태를 인쇄 대기로 설정해.",
+          "문서명과 인쇄 부수와 신청 사유는 직원이 입력하고 신청자 사번은 로그인 계정에서 가져오며 직원이 다른 사람의 사번으로 변경할 수 없어.",
+          "신청 일시와 최초 상태는 시스템이 생성하고 처리자 사번과 실제 인쇄 완료 일시는 인쇄 완료 처리할 때만 기록해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "release_scope.features.done_criteria",
+        "mode": "set",
+        "local_key": "인쇄 요청 등록",
+        "value": [
+          "문서명, 인쇄 부수, 신청 사유는 필수이다.",
+          "문서명과 신청 사유는 공백만 입력할 수 없다.",
+          "인쇄 부수는 1 이상의 정수여야 한다.",
+          "같은 직원이 같은 문서명, 인쇄 부수, 신청 사유로 인쇄 대기 요청을 다시 등록하면 새 요청을 만들지 않고 기존 요청을 유지하며 중복 요청이라고 안내한다.",
+          "직원은 신청자 사번을 다른 사람의 사번으로 변경할 수 없다."
+        ],
+        "quotes": [
+          "세 항목은 필수이고 문서명과 신청 사유는 공백만 입력할 수 없으며 인쇄 부수는 1 이상의 정수여야 해.",
+          "같은 직원이 같은 문서명과 인쇄 부수와 신청 사유로 인쇄 대기 요청을 다시 등록하면 새 요청을 만들지 않고 기존 요청을 유지하며 중복 요청이라고 안내해.",
+          "문서명과 인쇄 부수와 신청 사유는 직원이 입력하고 신청자 사번은 로그인 계정에서 가져오며 직원이 다른 사람의 사번으로 변경할 수 없어."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "release_scope.features.included_in_release",
+        "mode": "set",
+        "local_key": "인쇄 요청 등록",
+        "value": true,
+        "quotes": [
+          "이번 출시에는 인쇄 요청 등록, 인쇄 완료 처리, 요청 내역 조회의 세 기능을 포함하고 파일 업로드, 자동 알림, 인쇄 장비 연동, 비용 결제는 제외해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "release_scope.features.name",
+        "mode": "set",
+        "local_key": "인쇄 요청 등록",
+        "value": "인쇄 요청 등록",
+        "quotes": [
+          "이번 출시에는 인쇄 요청 등록, 인쇄 완료 처리, 요청 내역 조회의 세 기능을 포함하고 파일 업로드, 자동 알림, 인쇄 장비 연동, 비용 결제는 제외해.",
+          "인쇄 요청 등록에서는 직원이 문서명, 인쇄 부수, 신청 사유를 입력하면 요청을 저장하고 상태를 인쇄 대기로 설정해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "release_scope.features.behavior_and_value",
+        "mode": "set",
+        "local_key": "인쇄 완료 처리",
+        "value": "인쇄 담당자만 인쇄 대기 요청을 인쇄 완료로 변경할 수 있다. 완료하면 처리자 사번과 실제 인쇄 완료 일시를 기록하며, 처리자 사번은 처리한 담당자의 로그인 계정에서 가져오고 실제 인쇄 완료 일시는 시스템이 기록한다.",
+        "quotes": [
+          "인쇄 완료 처리에서는 인쇄 담당자만 인쇄 대기 요청을 인쇄 완료로 변경할 수 있어.",
+          "완료하면 처리자 사번과 실제 인쇄 완료 일시를 기록해.",
+          "처리자 사번은 처리한 담당자의 로그인 계정에서 가져오고 실제 인쇄 완료 일시는 시스템이 기록해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "release_scope.features.done_criteria",
+        "mode": "set",
+        "local_key": "인쇄 완료 처리",
+        "value": [
+          "인쇄 담당자만 인쇄 대기 요청을 인쇄 완료로 변경할 수 있다.",
+          "완료하면 처리자 사번과 실제 인쇄 완료 일시를 기록한다.",
+          "이미 인쇄 완료된 요청을 다시 처리하면 기존 상태, 처리자 사번, 완료 일시를 유지하고 이미 처리됐다고 안내한다.",
+          "여러 담당자가 동시에 같은 요청을 완료 처리해도 상태 변경과 처리 기록은 한 번만 반영된다."
+        ],
+        "quotes": [
+          "인쇄 완료 처리에서는 인쇄 담당자만 인쇄 대기 요청을 인쇄 완료로 변경할 수 있어.",
+          "완료하면 처리자 사번과 실제 인쇄 완료 일시를 기록해.",
+          "이미 인쇄 완료된 요청을 다시 처리하면 기존 상태와 처리자 사번과 완료 일시를 유지하고 이미 처리됐다고 안내해.",
+          "여러 담당자가 동시에 같은 요청을 완료 처리해도 상태 변경과 처리 기록은 한 번만 반영돼야 해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "release_scope.features.included_in_release",
+        "mode": "set",
+        "local_key": "인쇄 완료 처리",
+        "value": true,
+        "quotes": [
+          "이번 출시에는 인쇄 요청 등록, 인쇄 완료 처리, 요청 내역 조회의 세 기능을 포함하고 파일 업로드, 자동 알림, 인쇄 장비 연동, 비용 결제는 제외해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "release_scope.features.name",
+        "mode": "set",
+        "local_key": "인쇄 완료 처리",
+        "value": "인쇄 완료 처리",
+        "quotes": [
+          "이번 출시에는 인쇄 요청 등록, 인쇄 완료 처리, 요청 내역 조회의 세 기능을 포함하고 파일 업로드, 자동 알림, 인쇄 장비 연동, 비용 결제는 제외해.",
+          "인쇄 완료 처리에서는 인쇄 담당자만 인쇄 대기 요청을 인쇄 완료로 변경할 수 있어."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "release_scope.features.behavior_and_value",
+        "mode": "set",
+        "local_key": "요청 내역 조회",
+        "value": "직원은 자기 요청만 보고 인쇄 담당자는 전체 요청을 볼 수 있다. 문서명으로 검색할 수 있고 목록에는 문서명, 인쇄 부수, 신청 사유, 신청자 사번, 신청 일시, 상태를 표시한다. 인쇄 완료된 요청에는 처리자 사번과 실제 인쇄 완료 일시도 표시한다.",
+        "quotes": [
+          "요청 내역 조회에서는 직원은 자기 요청만 보고 인쇄 담당자는 전체 요청을 볼 수 있어.",
+          "문서명으로 검색할 수 있고 목록에는 문서명, 인쇄 부수, 신청 사유, 신청자 사번, 신청 일시, 상태를 표시해.",
+          "인쇄 완료된 요청에는 처리자 사번과 실제 인쇄 완료 일시도 표시해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "release_scope.features.done_criteria",
+        "mode": "set",
+        "local_key": "요청 내역 조회",
+        "value": [
+          "직원은 자기 요청만 볼 수 있고 인쇄 담당자는 전체 요청을 볼 수 있다.",
+          "문서명으로 검색할 수 있다.",
+          "목록에 문서명, 인쇄 부수, 신청 사유, 신청자 사번, 신청 일시, 상태를 표시한다.",
+          "인쇄 완료된 요청에는 처리자 사번과 실제 인쇄 완료 일시도 표시한다."
+        ],
+        "quotes": [
+          "요청 내역 조회에서는 직원은 자기 요청만 보고 인쇄 담당자는 전체 요청을 볼 수 있어.",
+          "문서명으로 검색할 수 있고 목록에는 문서명, 인쇄 부수, 신청 사유, 신청자 사번, 신청 일시, 상태를 표시해.",
+          "인쇄 완료된 요청에는 처리자 사번과 실제 인쇄 완료 일시도 표시해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "release_scope.features.included_in_release",
+        "mode": "set",
+        "local_key": "요청 내역 조회",
+        "value": true,
+        "quotes": [
+          "이번 출시에는 인쇄 요청 등록, 인쇄 완료 처리, 요청 내역 조회의 세 기능을 포함하고 파일 업로드, 자동 알림, 인쇄 장비 연동, 비용 결제는 제외해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "release_scope.features.name",
+        "mode": "set",
+        "local_key": "요청 내역 조회",
+        "value": "요청 내역 조회",
+        "quotes": [
+          "이번 출시에는 인쇄 요청 등록, 인쇄 완료 처리, 요청 내역 조회의 세 기능을 포함하고 파일 업로드, 자동 알림, 인쇄 장비 연동, 비용 결제는 제외해.",
+          "요청 내역 조회에서는 직원은 자기 요청만 보고 인쇄 담당자는 전체 요청을 볼 수 있어."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "release_scope.tech_stack.area",
+        "mode": "set",
+        "local_key": "React",
+        "value": "프론트엔드",
+        "quotes": [
+          "프론트엔드는 React, 백엔드는 FastAPI, 데이터베이스는 PostgreSQL로 확정할게."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "release_scope.tech_stack.choice",
+        "mode": "set",
+        "local_key": "React",
+        "value": "React",
+        "quotes": [
+          "프론트엔드는 React, 백엔드는 FastAPI, 데이터베이스는 PostgreSQL로 확정할게."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "release_scope.tech_stack.area",
+        "mode": "set",
+        "local_key": "FastAPI",
+        "value": "백엔드",
+        "quotes": [
+          "프론트엔드는 React, 백엔드는 FastAPI, 데이터베이스는 PostgreSQL로 확정할게."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "release_scope.tech_stack.choice",
+        "mode": "set",
+        "local_key": "FastAPI",
+        "value": "FastAPI",
+        "quotes": [
+          "프론트엔드는 React, 백엔드는 FastAPI, 데이터베이스는 PostgreSQL로 확정할게."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "release_scope.tech_stack.area",
+        "mode": "set",
+        "local_key": "PostgreSQL",
+        "value": "데이터베이스",
+        "quotes": [
+          "프론트엔드는 React, 백엔드는 FastAPI, 데이터베이스는 PostgreSQL로 확정할게."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "release_scope.tech_stack.choice",
+        "mode": "set",
+        "local_key": "PostgreSQL",
+        "value": "PostgreSQL",
+        "quotes": [
+          "프론트엔드는 React, 백엔드는 FastAPI, 데이터베이스는 PostgreSQL로 확정할게."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "release_scope.tech_stack.area",
+        "mode": "set",
+        "local_key": "서버 관리 세션 기반 인증",
+        "value": "인증",
+        "quotes": [
+          "인증은 회사 계정 로그인 후 서버 관리 세션 기반 인증을 사용하고 직원과 인쇄 담당자의 역할별 API 접근 권한은 FastAPI에서 검사하는 방식으로 확정할게."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "release_scope.tech_stack.choice",
+        "mode": "set",
+        "local_key": "서버 관리 세션 기반 인증",
+        "value": "회사 계정 로그인 후 서버 관리 세션 기반 인증 (역할별 API 접근 권한은 FastAPI에서 검사)",
+        "quotes": [
+          "인증은 회사 계정 로그인 후 서버 관리 세션 기반 인증을 사용하고 직원과 인쇄 담당자의 역할별 API 접근 권한은 FastAPI에서 검사하는 방식으로 확정할게."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "policies.exceptions.condition",
+        "mode": "set",
+        "local_key": "중복 인쇄 요청 등록",
+        "value": "같은 직원이 같은 문서명, 인쇄 부수, 신청 사유로 인쇄 대기 요청을 다시 등록하는 경우",
+        "quotes": [
+          "같은 직원이 같은 문서명과 인쇄 부수와 신청 사유로 인쇄 대기 요청을 다시 등록하면 새 요청을 만들지 않고 기존 요청을 유지하며 중복 요청이라고 안내해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "policies.exceptions.related_features",
+        "mode": "set",
+        "local_key": "중복 인쇄 요청 등록",
+        "value": [
+          "인쇄 요청 등록"
+        ],
+        "quotes": [
+          "인쇄 요청 등록에서는 직원이 문서명, 인쇄 부수, 신청 사유를 입력하면 요청을 저장하고 상태를 인쇄 대기로 설정해.",
+          "같은 직원이 같은 문서명과 인쇄 부수와 신청 사유로 인쇄 대기 요청을 다시 등록하면 새 요청을 만들지 않고 기존 요청을 유지하며 중복 요청이라고 안내해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "policies.exceptions.system_response",
+        "mode": "set",
+        "local_key": "중복 인쇄 요청 등록",
+        "value": "새 요청을 만들지 않고 기존 요청을 유지한다.",
+        "quotes": [
+          "같은 직원이 같은 문서명과 인쇄 부수와 신청 사유로 인쇄 대기 요청을 다시 등록하면 새 요청을 만들지 않고 기존 요청을 유지하며 중복 요청이라고 안내해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "policies.exceptions.user_guidance",
+        "mode": "set",
+        "local_key": "중복 인쇄 요청 등록",
+        "value": "중복 요청이라고 안내한다.",
+        "quotes": [
+          "같은 직원이 같은 문서명과 인쇄 부수와 신청 사유로 인쇄 대기 요청을 다시 등록하면 새 요청을 만들지 않고 기존 요청을 유지하며 중복 요청이라고 안내해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "policies.exceptions.condition",
+        "mode": "set",
+        "local_key": "이미 인쇄 완료된 요청 재처리",
+        "value": "이미 인쇄 완료된 요청을 다시 완료 처리하는 경우",
+        "quotes": [
+          "이미 인쇄 완료된 요청을 다시 처리하면 기존 상태와 처리자 사번과 완료 일시를 유지하고 이미 처리됐다고 안내해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "policies.exceptions.related_features",
+        "mode": "set",
+        "local_key": "이미 인쇄 완료된 요청 재처리",
+        "value": [
+          "인쇄 완료 처리"
+        ],
+        "quotes": [
+          "인쇄 완료 처리에서는 인쇄 담당자만 인쇄 대기 요청을 인쇄 완료로 변경할 수 있어.",
+          "이미 인쇄 완료된 요청을 다시 처리하면 기존 상태와 처리자 사번과 완료 일시를 유지하고 이미 처리됐다고 안내해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "policies.exceptions.system_response",
+        "mode": "set",
+        "local_key": "이미 인쇄 완료된 요청 재처리",
+        "value": "기존 상태와 처리자 사번과 완료 일시를 유지한다.",
+        "quotes": [
+          "이미 인쇄 완료된 요청을 다시 처리하면 기존 상태와 처리자 사번과 완료 일시를 유지하고 이미 처리됐다고 안내해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "policies.exceptions.user_guidance",
+        "mode": "set",
+        "local_key": "이미 인쇄 완료된 요청 재처리",
+        "value": "이미 처리됐다고 안내한다.",
+        "quotes": [
+          "이미 인쇄 완료된 요청을 다시 처리하면 기존 상태와 처리자 사번과 완료 일시를 유지하고 이미 처리됐다고 안내해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "policies.exceptions.condition",
+        "mode": "set",
+        "local_key": "동시 완료 처리",
+        "value": "여러 담당자가 동시에 같은 요청을 완료 처리하는 경우",
+        "quotes": [
+          "여러 담당자가 동시에 같은 요청을 완료 처리해도 상태 변경과 처리 기록은 한 번만 반영돼야 해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "policies.exceptions.related_features",
+        "mode": "set",
+        "local_key": "동시 완료 처리",
+        "value": [
+          "인쇄 완료 처리"
+        ],
+        "quotes": [
+          "인쇄 완료 처리에서는 인쇄 담당자만 인쇄 대기 요청을 인쇄 완료로 변경할 수 있어.",
+          "여러 담당자가 동시에 같은 요청을 완료 처리해도 상태 변경과 처리 기록은 한 번만 반영돼야 해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "policies.exceptions.system_response",
+        "mode": "set",
+        "local_key": "동시 완료 처리",
+        "value": "상태 변경과 처리 기록을 한 번만 반영한다.",
+        "quotes": [
+          "여러 담당자가 동시에 같은 요청을 완료 처리해도 상태 변경과 처리 기록은 한 번만 반영돼야 해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.format_and_structure",
+        "mode": "set",
+        "local_key": "문서명",
+        "value": "공백만 입력할 수 없다.",
+        "quotes": [
+          "세 항목은 필수이고 문서명과 신청 사유는 공백만 입력할 수 없으며 인쇄 부수는 1 이상의 정수여야 해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.name",
+        "mode": "set",
+        "local_key": "문서명",
+        "value": "문서명",
+        "quotes": [
+          "인쇄 요청 등록에서는 직원이 문서명, 인쇄 부수, 신청 사유를 입력하면 요청을 저장하고 상태를 인쇄 대기로 설정해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.purpose",
+        "mode": "set",
+        "local_key": "문서명",
+        "value": "인쇄 요청 입력 항목이며 요청 내역 검색에 사용한다.",
+        "quotes": [
+          "인쇄 요청 등록에서는 직원이 문서명, 인쇄 부수, 신청 사유를 입력하면 요청을 저장하고 상태를 인쇄 대기로 설정해.",
+          "문서명으로 검색할 수 있고 목록에는 문서명, 인쇄 부수, 신청 사유, 신청자 사번, 신청 일시, 상태를 표시해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.related_features",
+        "mode": "set",
+        "local_key": "문서명",
+        "value": [
+          "인쇄 요청 등록",
+          "요청 내역 조회"
+        ],
+        "quotes": [
+          "인쇄 요청 등록에서는 직원이 문서명, 인쇄 부수, 신청 사유를 입력하면 요청을 저장하고 상태를 인쇄 대기로 설정해.",
+          "문서명으로 검색할 수 있고 목록에는 문서명, 인쇄 부수, 신청 사유, 신청자 사번, 신청 일시, 상태를 표시해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.required",
+        "mode": "set",
+        "local_key": "문서명",
+        "value": true,
+        "quotes": [
+          "세 항목은 필수이고 문서명과 신청 사유는 공백만 입력할 수 없으며 인쇄 부수는 1 이상의 정수여야 해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.source",
+        "mode": "set",
+        "local_key": "문서명",
+        "value": "직원이 입력",
+        "quotes": [
+          "문서명과 인쇄 부수와 신청 사유는 직원이 입력하고 신청자 사번은 로그인 계정에서 가져오며 직원이 다른 사람의 사번으로 변경할 수 없어."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.format_and_structure",
+        "mode": "set",
+        "local_key": "인쇄 부수",
+        "value": "1 이상의 정수",
+        "quotes": [
+          "세 항목은 필수이고 문서명과 신청 사유는 공백만 입력할 수 없으며 인쇄 부수는 1 이상의 정수여야 해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.name",
+        "mode": "set",
+        "local_key": "인쇄 부수",
+        "value": "인쇄 부수",
+        "quotes": [
+          "인쇄 요청 등록에서는 직원이 문서명, 인쇄 부수, 신청 사유를 입력하면 요청을 저장하고 상태를 인쇄 대기로 설정해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.related_features",
+        "mode": "set",
+        "local_key": "인쇄 부수",
+        "value": [
+          "인쇄 요청 등록",
+          "요청 내역 조회"
+        ],
+        "quotes": [
+          "인쇄 요청 등록에서는 직원이 문서명, 인쇄 부수, 신청 사유를 입력하면 요청을 저장하고 상태를 인쇄 대기로 설정해.",
+          "문서명으로 검색할 수 있고 목록에는 문서명, 인쇄 부수, 신청 사유, 신청자 사번, 신청 일시, 상태를 표시해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.required",
+        "mode": "set",
+        "local_key": "인쇄 부수",
+        "value": true,
+        "quotes": [
+          "세 항목은 필수이고 문서명과 신청 사유는 공백만 입력할 수 없으며 인쇄 부수는 1 이상의 정수여야 해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.source",
+        "mode": "set",
+        "local_key": "인쇄 부수",
+        "value": "직원이 입력",
+        "quotes": [
+          "문서명과 인쇄 부수와 신청 사유는 직원이 입력하고 신청자 사번은 로그인 계정에서 가져오며 직원이 다른 사람의 사번으로 변경할 수 없어."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.format_and_structure",
+        "mode": "set",
+        "local_key": "신청 사유",
+        "value": "공백만 입력할 수 없다.",
+        "quotes": [
+          "세 항목은 필수이고 문서명과 신청 사유는 공백만 입력할 수 없으며 인쇄 부수는 1 이상의 정수여야 해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.name",
+        "mode": "set",
+        "local_key": "신청 사유",
+        "value": "신청 사유",
+        "quotes": [
+          "인쇄 요청 등록에서는 직원이 문서명, 인쇄 부수, 신청 사유를 입력하면 요청을 저장하고 상태를 인쇄 대기로 설정해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.related_features",
+        "mode": "set",
+        "local_key": "신청 사유",
+        "value": [
+          "인쇄 요청 등록",
+          "요청 내역 조회"
+        ],
+        "quotes": [
+          "인쇄 요청 등록에서는 직원이 문서명, 인쇄 부수, 신청 사유를 입력하면 요청을 저장하고 상태를 인쇄 대기로 설정해.",
+          "문서명으로 검색할 수 있고 목록에는 문서명, 인쇄 부수, 신청 사유, 신청자 사번, 신청 일시, 상태를 표시해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.required",
+        "mode": "set",
+        "local_key": "신청 사유",
+        "value": true,
+        "quotes": [
+          "세 항목은 필수이고 문서명과 신청 사유는 공백만 입력할 수 없으며 인쇄 부수는 1 이상의 정수여야 해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.source",
+        "mode": "set",
+        "local_key": "신청 사유",
+        "value": "직원이 입력",
+        "quotes": [
+          "문서명과 인쇄 부수와 신청 사유는 직원이 입력하고 신청자 사번은 로그인 계정에서 가져오며 직원이 다른 사람의 사번으로 변경할 수 없어."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.name",
+        "mode": "set",
+        "local_key": "신청자 사번",
+        "value": "신청자 사번",
+        "quotes": [
+          "문서명으로 검색할 수 있고 목록에는 문서명, 인쇄 부수, 신청 사유, 신청자 사번, 신청 일시, 상태를 표시해.",
+          "문서명과 인쇄 부수와 신청 사유는 직원이 입력하고 신청자 사번은 로그인 계정에서 가져오며 직원이 다른 사람의 사번으로 변경할 수 없어."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.related_features",
+        "mode": "set",
+        "local_key": "신청자 사번",
+        "value": [
+          "인쇄 요청 등록",
+          "요청 내역 조회"
+        ],
+        "quotes": [
+          "문서명으로 검색할 수 있고 목록에는 문서명, 인쇄 부수, 신청 사유, 신청자 사번, 신청 일시, 상태를 표시해.",
+          "문서명과 인쇄 부수와 신청 사유는 직원이 입력하고 신청자 사번은 로그인 계정에서 가져오며 직원이 다른 사람의 사번으로 변경할 수 없어."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.source",
+        "mode": "set",
+        "local_key": "신청자 사번",
+        "value": "로그인 계정에서 가져오며 직원이 다른 사람의 사번으로 변경할 수 없다.",
+        "quotes": [
+          "문서명과 인쇄 부수와 신청 사유는 직원이 입력하고 신청자 사번은 로그인 계정에서 가져오며 직원이 다른 사람의 사번으로 변경할 수 없어."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.format_and_structure",
+        "mode": "set",
+        "local_key": "신청 일시",
+        "value": "표시 기준은 한국 표준시",
+        "quotes": [
+          "모든 일시의 표시와 보관 기간 판단 기준은 한국 표준시야."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.name",
+        "mode": "set",
+        "local_key": "신청 일시",
+        "value": "신청 일시",
+        "quotes": [
+          "문서명으로 검색할 수 있고 목록에는 문서명, 인쇄 부수, 신청 사유, 신청자 사번, 신청 일시, 상태를 표시해.",
+          "신청 일시와 최초 상태는 시스템이 생성하고 처리자 사번과 실제 인쇄 완료 일시는 인쇄 완료 처리할 때만 기록해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.related_features",
+        "mode": "set",
+        "local_key": "신청 일시",
+        "value": [
+          "인쇄 요청 등록",
+          "요청 내역 조회"
+        ],
+        "quotes": [
+          "문서명으로 검색할 수 있고 목록에는 문서명, 인쇄 부수, 신청 사유, 신청자 사번, 신청 일시, 상태를 표시해.",
+          "신청 일시와 최초 상태는 시스템이 생성하고 처리자 사번과 실제 인쇄 완료 일시는 인쇄 완료 처리할 때만 기록해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.source",
+        "mode": "set",
+        "local_key": "신청 일시",
+        "value": "시스템이 생성",
+        "quotes": [
+          "신청 일시와 최초 상태는 시스템이 생성하고 처리자 사번과 실제 인쇄 완료 일시는 인쇄 완료 처리할 때만 기록해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.format_and_structure",
+        "mode": "set",
+        "local_key": "상태",
+        "value": "인쇄 대기, 인쇄 완료",
+        "quotes": [
+          "인쇄 요청 등록에서는 직원이 문서명, 인쇄 부수, 신청 사유를 입력하면 요청을 저장하고 상태를 인쇄 대기로 설정해.",
+          "인쇄 완료 처리에서는 인쇄 담당자만 인쇄 대기 요청을 인쇄 완료로 변경할 수 있어."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.name",
+        "mode": "set",
+        "local_key": "상태",
+        "value": "상태",
+        "quotes": [
+          "인쇄 요청 등록에서는 직원이 문서명, 인쇄 부수, 신청 사유를 입력하면 요청을 저장하고 상태를 인쇄 대기로 설정해.",
+          "문서명으로 검색할 수 있고 목록에는 문서명, 인쇄 부수, 신청 사유, 신청자 사번, 신청 일시, 상태를 표시해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.related_features",
+        "mode": "set",
+        "local_key": "상태",
+        "value": [
+          "인쇄 요청 등록",
+          "인쇄 완료 처리",
+          "요청 내역 조회"
+        ],
+        "quotes": [
+          "인쇄 요청 등록에서는 직원이 문서명, 인쇄 부수, 신청 사유를 입력하면 요청을 저장하고 상태를 인쇄 대기로 설정해.",
+          "인쇄 완료 처리에서는 인쇄 담당자만 인쇄 대기 요청을 인쇄 완료로 변경할 수 있어.",
+          "문서명으로 검색할 수 있고 목록에는 문서명, 인쇄 부수, 신청 사유, 신청자 사번, 신청 일시, 상태를 표시해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.source",
+        "mode": "set",
+        "local_key": "상태",
+        "value": "최초 상태는 시스템이 생성",
+        "quotes": [
+          "신청 일시와 최초 상태는 시스템이 생성하고 처리자 사번과 실제 인쇄 완료 일시는 인쇄 완료 처리할 때만 기록해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.name",
+        "mode": "set",
+        "local_key": "처리자 사번",
+        "value": "처리자 사번",
+        "quotes": [
+          "완료하면 처리자 사번과 실제 인쇄 완료 일시를 기록해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.purpose",
+        "mode": "set",
+        "local_key": "처리자 사번",
+        "value": "인쇄 완료 처리할 때만 기록한다.",
+        "quotes": [
+          "신청 일시와 최초 상태는 시스템이 생성하고 처리자 사번과 실제 인쇄 완료 일시는 인쇄 완료 처리할 때만 기록해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.related_features",
+        "mode": "set",
+        "local_key": "처리자 사번",
+        "value": [
+          "인쇄 완료 처리",
+          "요청 내역 조회"
+        ],
+        "quotes": [
+          "완료하면 처리자 사번과 실제 인쇄 완료 일시를 기록해.",
+          "인쇄 완료된 요청에는 처리자 사번과 실제 인쇄 완료 일시도 표시해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.source",
+        "mode": "set",
+        "local_key": "처리자 사번",
+        "value": "처리한 담당자의 로그인 계정에서 가져온다.",
+        "quotes": [
+          "처리자 사번은 처리한 담당자의 로그인 계정에서 가져오고 실제 인쇄 완료 일시는 시스템이 기록해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.format_and_structure",
+        "mode": "set",
+        "local_key": "실제 인쇄 완료 일시",
+        "value": "표시와 보관 기간 판단 기준은 한국 표준시",
+        "quotes": [
+          "모든 일시의 표시와 보관 기간 판단 기준은 한국 표준시야."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.name",
+        "mode": "set",
+        "local_key": "실제 인쇄 완료 일시",
+        "value": "실제 인쇄 완료 일시",
+        "quotes": [
+          "완료하면 처리자 사번과 실제 인쇄 완료 일시를 기록해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.purpose",
+        "mode": "set",
+        "local_key": "실제 인쇄 완료 일시",
+        "value": "인쇄 완료 처리할 때만 기록하며 처리 기록 90일 보관 기간의 기산점이다.",
+        "quotes": [
+          "신청 일시와 최초 상태는 시스템이 생성하고 처리자 사번과 실제 인쇄 완료 일시는 인쇄 완료 처리할 때만 기록해.",
+          "인쇄 완료된 요청과 연결된 처리 기록은 실제 인쇄 완료 일시로부터 90일 뒤 삭제하고 인쇄 대기 요청은 자동 삭제 대상에서 제외해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.related_features",
+        "mode": "set",
+        "local_key": "실제 인쇄 완료 일시",
+        "value": [
+          "인쇄 완료 처리",
+          "요청 내역 조회"
+        ],
+        "quotes": [
+          "완료하면 처리자 사번과 실제 인쇄 완료 일시를 기록해.",
+          "인쇄 완료된 요청에는 처리자 사번과 실제 인쇄 완료 일시도 표시해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.source",
+        "mode": "set",
+        "local_key": "실제 인쇄 완료 일시",
+        "value": "시스템이 기록",
+        "quotes": [
+          "처리자 사번은 처리한 담당자의 로그인 계정에서 가져오고 실제 인쇄 완료 일시는 시스템이 기록해."
+        ],
+        "feature_keys": []
+      }
+    ]
+  },
+  "ordinary_verdict": {
+    "valid": false,
+    "issues": [
+      {
+        "kind": "classification",
+        "description": "인쇄 요청 등록은 직원이 문서명, 인쇄 부수, 신청 사유를 입력하면 요청을 저장하고 상태를 인쇄 대기로 설정한다고 명시한다. 이는 기능에 직접 귀속된 검증 가능한 정상 완료 결과다. 이 내용은 behavior_and_value에만 있고 done_criteria에는 없다. done_criteria에 해당 성공 결과(요청 저장 및 상태 인쇄 대기 설정)를 추가해야 한다. 기존 done_criteria 항목은 유지한다.",
+        "source_indices": [
+          6
+        ],
+        "targets": [
+          {
+            "path": "release_scope.features.done_criteria",
+            "local_key": "인쇄 요청 등록",
+            "action": "upsert"
+          }
+        ]
+      }
+    ]
+  },
+  "first_patch": {
+    "remove": [],
+    "upsert": [
+      {
+        "path": "release_scope.features.done_criteria",
+        "mode": "append",
+        "local_key": "인쇄 요청 등록",
+        "value": [
+          "직원이 문서명, 인쇄 부수, 신청 사유를 입력하면 요청을 저장하고 상태를 인쇄 대기로 설정한다."
+        ],
+        "quotes": [
+          "인쇄 요청 등록에서는 직원이 문서명, 인쇄 부수, 신청 사유를 입력하면 요청을 저장하고 상태를 인쇄 대기로 설정해."
+        ],
+        "feature_keys": []
+      }
+    ]
+  },
+  "audit": {
+    "facts": [
+      {
+        "fact_id": "S0-F0",
+        "source_ref": 0,
+        "claim": "사내 인쇄 요청 관리 서비스 '인쇄온'을 만들려는 프로젝트 배경 설명이다.",
+        "disposition": "other",
+        "feature_ids": [],
+        "quotes": [
+          "사내 인쇄 요청 관리 서비스인 ‘인쇄온’을 만들고 싶어."
+        ],
+        "reason": "서비스 소개일 뿐 특정 기능의 검증 가능한 완료 조건이 아니다."
+      },
+      {
+        "fact_id": "S1-F0",
+        "source_ref": 1,
+        "claim": "메신저와 엑셀 기반 관리로 중복 등록과 완료 여부 확인이 어렵다는 현황 설명이다.",
+        "disposition": "other",
+        "feature_ids": [],
+        "quotes": [
+          "현재 직원들이 메신저로 인쇄를 요청하고 인쇄 담당자가 엑셀로 관리해서 같은 요청이 중복 등록되거나 인쇄 완료 여부를 확인하기 어려워."
+        ],
+        "reason": "문제 배경이며 기능별 성공·거절·표시 결과가 아니다."
+      },
+      {
+        "fact_id": "S2-F0",
+        "source_ref": 2,
+        "claim": "웹 관리로 중복 요청과 중복 처리를 방지하고 진행 상태를 정확히 확인하려는 목적이다.",
+        "disposition": "other",
+        "feature_ids": [],
+        "quotes": [
+          "요청 등록과 인쇄 완료 처리를 웹에서 관리해 중복 요청과 중복 처리를 방지하고 진행 상태를 정확하게 확인하는 것이 목적이야."
+        ],
+        "reason": "프로젝트 목표이며 구체적 기능 결과는 이후 문장에서 별도로 정의된다."
+      },
+      {
+        "fact_id": "S3-F0",
+        "source_ref": 3,
+        "claim": "대상 사용자는 직원과 인쇄 담당자이며 PC 웹 사내 업무용 서비스다.",
+        "disposition": "other",
+        "feature_ids": [],
+        "quotes": [
+          "대상 사용자는 직원과 인쇄 담당자이고 PC 웹으로 제공하는 사내 업무용 서비스야."
+        ],
+        "reason": "대상 사용자와 제공 형태에 관한 배경 정보이며 특정 기능의 검증 결과가 아니다."
+      },
+      {
+        "fact_id": "S4-F0",
+        "source_ref": 4,
+        "claim": "회사 계정으로 로그인한 사람만 서비스를 사용할 수 있다.",
+        "disposition": "other",
+        "feature_ids": [],
+        "quotes": [
+          "회사 계정으로 로그인한 사람만 사용할 수 있어."
+        ],
+        "reason": "특정 기능에 귀속되지 않는 서비스 전체 접근 정책이다."
+      },
+      {
+        "fact_id": "S5-F0",
+        "source_ref": 5,
+        "claim": "이번 출시에 포함할 세 기능과 제외 범위(파일 업로드, 자동 알림, 인쇄 장비 연동, 비용 결제)를 정의한다.",
+        "disposition": "other",
+        "feature_ids": [],
+        "quotes": [
+          "이번 출시에는 인쇄 요청 등록, 인쇄 완료 처리, 요청 내역 조회의 세 기능을 포함하고 파일 업로드, 자동 알림, 인쇄 장비 연동, 비용 결제는 제외해."
+        ],
+        "reason": "출시 범위 정의이며 기능별 완료 조건이 아니다."
+      },
+      {
+        "fact_id": "S6-F0",
+        "source_ref": 6,
+        "claim": "직원이 문서명, 인쇄 부수, 신청 사유를 입력하면 요청이 저장되고 상태가 인쇄 대기로 설정된다.",
+        "disposition": "required",
+        "feature_ids": [
+          "FEAT-001"
+        ],
+        "quotes": [
+          "인쇄 요청 등록에서는 직원이 문서명, 인쇄 부수, 신청 사유를 입력하면 요청을 저장하고 상태를 인쇄 대기로 설정해."
+        ],
+        "reason": "인쇄 요청 등록의 성공 결과(저장, 초기 상태)를 직접 정의한다."
+      },
+      {
+        "fact_id": "S7-F0",
+        "source_ref": 7,
+        "claim": "문서명, 인쇄 부수, 신청 사유 세 항목은 모두 필수이다.",
+        "disposition": "required",
+        "feature_ids": [
+          "FEAT-001"
+        ],
+        "quotes": [
+          "세 항목은 필수이고"
+        ],
+        "reason": "등록 시 필수 입력 누락에 대한 검증 가능한 거절 조건이다."
+      },
+      {
+        "fact_id": "S7-F1",
+        "source_ref": 7,
+        "claim": "문서명과 신청 사유는 공백만 입력할 수 없다.",
+        "disposition": "required",
+        "feature_ids": [
+          "FEAT-001"
+        ],
+        "quotes": [
+          "문서명과 신청 사유는 공백만 입력할 수 없으며"
+        ],
+        "reason": "공백 입력 거절이라는 경계 조건을 직접 정의한다."
+      },
+      {
+        "fact_id": "S7-F2",
+        "source_ref": 7,
+        "claim": "인쇄 부수는 1 이상의 정수여야 한다.",
+        "disposition": "required",
+        "feature_ids": [
+          "FEAT-001"
+        ],
+        "quotes": [
+          "인쇄 부수는 1 이상의 정수여야 해."
+        ],
+        "reason": "수치 경계와 정수 조건을 직접 정의한다."
+      },
+      {
+        "fact_id": "S8-F0",
+        "source_ref": 8,
+        "claim": "같은 직원이 같은 문서명, 인쇄 부수, 신청 사유로 인쇄 대기 요청을 다시 등록하면 새 요청을 만들지 않고 기존 요청을 유지하며 중복 요청이라고 안내한다.",
+        "disposition": "required",
+        "feature_ids": [
+          "FEAT-001"
+        ],
+        "quotes": [
+          "같은 직원이 같은 문서명과 인쇄 부수와 신청 사유로 인쇄 대기 요청을 다시 등록하면 새 요청을 만들지 않고 기존 요청을 유지하며 중복 요청이라고 안내해."
+        ],
+        "reason": "중복 등록의 재처리 결과(미생성, 기존 유지, 안내)를 직접 정의한다."
+      },
+      {
+        "fact_id": "S9-F0",
+        "source_ref": 9,
+        "claim": "인쇄 담당자만 인쇄 대기 요청을 인쇄 완료로 변경할 수 있다.",
+        "disposition": "required",
+        "feature_ids": [
+          "FEAT-002"
+        ],
+        "quotes": [
+          "인쇄 완료 처리에서는 인쇄 담당자만 인쇄 대기 요청을 인쇄 완료로 변경할 수 있어."
+        ],
+        "reason": "권한 제한과 상태 변경 전제·결과를 직접 정의한다."
+      },
+      {
+        "fact_id": "S10-F0",
+        "source_ref": 10,
+        "claim": "완료 처리하면 처리자 사번과 실제 인쇄 완료 일시를 기록한다.",
+        "disposition": "required",
+        "feature_ids": [
+          "FEAT-002"
+        ],
+        "quotes": [
+          "완료하면 처리자 사번과 실제 인쇄 완료 일시를 기록해."
+        ],
+        "reason": "완료 처리 성공 시 기록 결과를 직접 정의한다."
+      },
+      {
+        "fact_id": "S11-F0",
+        "source_ref": 11,
+        "claim": "처리자 사번은 처리한 담당자의 로그인 계정에서 가져온다.",
+        "disposition": "required",
+        "feature_ids": [
+          "FEAT-002"
+        ],
+        "quotes": [
+          "처리자 사번은 처리한 담당자의 로그인 계정에서 가져오고"
+        ],
+        "reason": "처리자 사번의 출처를 검증 가능하게 정의한다."
+      },
+      {
+        "fact_id": "S11-F1",
+        "source_ref": 11,
+        "claim": "실제 인쇄 완료 일시는 시스템이 기록한다.",
+        "disposition": "required",
+        "feature_ids": [
+          "FEAT-002"
+        ],
+        "quotes": [
+          "실제 인쇄 완료 일시는 시스템이 기록해."
+        ],
+        "reason": "완료 일시의 기록 주체를 검증 가능하게 정의한다."
+      },
+      {
+        "fact_id": "S12-F0",
+        "source_ref": 12,
+        "claim": "이미 인쇄 완료된 요청을 다시 처리하면 기존 상태, 처리자 사번, 완료 일시를 유지하고 이미 처리됐다고 안내한다.",
+        "disposition": "required",
+        "feature_ids": [
+          "FEAT-002"
+        ],
+        "quotes": [
+          "이미 인쇄 완료된 요청을 다시 처리하면 기존 상태와 처리자 사번과 완료 일시를 유지하고 이미 처리됐다고 안내해."
+        ],
+        "reason": "재처리 시 기존 값 유지와 안내 결과를 직접 정의한다."
+      },
+      {
+        "fact_id": "S13-F0",
+        "source_ref": 13,
+        "claim": "여러 담당자가 동시에 같은 요청을 완료 처리해도 상태 변경과 처리 기록은 한 번만 반영된다.",
+        "disposition": "required",
+        "feature_ids": [
+          "FEAT-002"
+        ],
+        "quotes": [
+          "여러 담당자가 동시에 같은 요청을 완료 처리해도 상태 변경과 처리 기록은 한 번만 반영돼야 해."
+        ],
+        "reason": "동시 처리 결과를 직접 정의한다."
+      },
+      {
+        "fact_id": "S14-F0",
+        "source_ref": 14,
+        "claim": "직원은 자기 요청만 조회할 수 있다.",
+        "disposition": "required",
+        "feature_ids": [
+          "FEAT-003"
+        ],
+        "quotes": [
+          "직원은 자기 요청만 보고"
+        ],
+        "reason": "직원의 조회 범위 제한을 직접 정의한다."
+      },
+      {
+        "fact_id": "S14-F1",
+        "source_ref": 14,
+        "claim": "인쇄 담당자는 전체 요청을 조회할 수 있다.",
+        "disposition": "required",
+        "feature_ids": [
+          "FEAT-003"
+        ],
+        "quotes": [
+          "인쇄 담당자는 전체 요청을 볼 수 있어."
+        ],
+        "reason": "담당자의 조회 범위를 직접 정의한다."
+      },
+      {
+        "fact_id": "S15-F0",
+        "source_ref": 15,
+        "claim": "문서명으로 요청을 검색할 수 있다.",
+        "disposition": "required",
+        "feature_ids": [
+          "FEAT-003"
+        ],
+        "quotes": [
+          "문서명으로 검색할 수 있고"
+        ],
+        "reason": "조회 기능의 검색 결과를 검증할 수 있다."
+      },
+      {
+        "fact_id": "S15-F1",
+        "source_ref": 15,
+        "claim": "목록에는 문서명, 인쇄 부수, 신청 사유, 신청자 사번, 신청 일시, 상태를 표시한다.",
+        "disposition": "required",
+        "feature_ids": [
+          "FEAT-003"
+        ],
+        "quotes": [
+          "목록에는 문서명, 인쇄 부수, 신청 사유, 신청자 사번, 신청 일시, 상태를 표시해."
+        ],
+        "reason": "목록 표시 항목을 직접 정의한다."
+      },
+      {
+        "fact_id": "S16-F0",
+        "source_ref": 16,
+        "claim": "인쇄 완료된 요청에는 처리자 사번과 실제 인쇄 완료 일시도 표시한다.",
+        "disposition": "required",
+        "feature_ids": [
+          "FEAT-003"
+        ],
+        "quotes": [
+          "인쇄 완료된 요청에는 처리자 사번과 실제 인쇄 완료 일시도 표시해."
+        ],
+        "reason": "완료 상태 요청의 조건부 표시 항목을 직접 정의한다."
+      },
+      {
+        "fact_id": "S17-F0",
+        "source_ref": 17,
+        "claim": "문서명, 인쇄 부수, 신청 사유는 직원이 입력한다.",
+        "disposition": "required",
+        "feature_ids": [
+          "FEAT-001"
+        ],
+        "quotes": [
+          "문서명과 인쇄 부수와 신청 사유는 직원이 입력하고"
+        ],
+        "reason": "등록 시 직원 입력 항목을 정의한다."
+      },
+      {
+        "fact_id": "S17-F1",
+        "source_ref": 17,
+        "claim": "신청자 사번은 로그인 계정에서 가져오며 직원이 다른 사람의 사번으로 변경할 수 없다.",
+        "disposition": "required",
+        "feature_ids": [
+          "FEAT-001"
+        ],
+        "quotes": [
+          "신청자 사번은 로그인 계정에서 가져오며 직원이 다른 사람의 사번으로 변경할 수 없어."
+        ],
+        "reason": "신청자 사번의 출처와 변경 금지를 직접 정의한다."
+      },
+      {
+        "fact_id": "S18-F0",
+        "source_ref": 18,
+        "claim": "신청 일시와 최초 상태는 시스템이 생성한다.",
+        "disposition": "required",
+        "feature_ids": [
+          "FEAT-001"
+        ],
+        "quotes": [
+          "신청 일시와 최초 상태는 시스템이 생성하고"
+        ],
+        "reason": "요청 등록 시 시스템 생성 값을 정의한다."
+      },
+      {
+        "fact_id": "S18-F1",
+        "source_ref": 18,
+        "claim": "처리자 사번과 실제 인쇄 완료 일시는 인쇄 완료 처리할 때만 기록한다.",
+        "disposition": "required",
+        "feature_ids": [
+          "FEAT-002"
+        ],
+        "quotes": [
+          "처리자 사번과 실제 인쇄 완료 일시는 인쇄 완료 처리할 때만 기록해."
+        ],
+        "reason": "완료 처리 외 시점에는 기록되지 않는다는 경계를 정의한다."
+      },
+      {
+        "fact_id": "S19-F0",
+        "source_ref": 19,
+        "claim": "인쇄 완료된 요청과 연결된 처리 기록은 실제 인쇄 완료 일시로부터 90일 뒤 삭제한다.",
+        "disposition": "other",
+        "feature_ids": [],
+        "quotes": [
+          "인쇄 완료된 요청과 연결된 처리 기록은 실제 인쇄 완료 일시로부터 90일 뒤 삭제하고"
+        ],
+        "reason": "데이터 수명 주기 정책이며 삭제 기능이 별도 기능으로 정의되지 않아 등록·완료 처리 기능의 완료 기준으로 복사하지 않는다."
+      },
+      {
+        "fact_id": "S19-F1",
+        "source_ref": 19,
+        "claim": "인쇄 대기 요청은 자동 삭제 대상에서 제외한다.",
+        "disposition": "other",
+        "feature_ids": [],
+        "quotes": [
+          "인쇄 대기 요청은 자동 삭제 대상에서 제외해."
+        ],
+        "reason": "보관 정책의 삭제 제외 규칙이며 특정 기능의 완료 기준이 아니다."
+      },
+      {
+        "fact_id": "S20-F0",
+        "source_ref": 20,
+        "claim": "모든 일시의 표시와 보관 기간 판단 기준은 한국 표준시이다.",
+        "disposition": "other",
+        "feature_ids": [],
+        "quotes": [
+          "모든 일시의 표시와 보관 기간 판단 기준은 한국 표준시야."
+        ],
+        "reason": "여러 기능과 보관 정책에 걸친 공통 시간대 정책이다."
+      },
+      {
+        "fact_id": "S21-F0",
+        "source_ref": 21,
+        "claim": "사용 흐름은 로그인, 직원의 요청 등록, 담당자의 완료 처리, 요청 내역 확인 순서이다.",
+        "disposition": "other",
+        "feature_ids": [],
+        "quotes": [
+          "사용 흐름은 회사 계정 로그인, 직원의 인쇄 요청 등록, 인쇄 담당자의 인쇄 완료 처리, 요청 내역 확인 순서야."
+        ],
+        "reason": "여러 기능에 걸친 전체 사용 흐름 설명이다."
+      },
+      {
+        "fact_id": "S22-F0",
+        "source_ref": 22,
+        "claim": "프론트엔드 React, 백엔드 FastAPI, 데이터베이스 PostgreSQL로 확정한다.",
+        "disposition": "other",
+        "feature_ids": [],
+        "quotes": [
+          "프론트엔드는 React, 백엔드는 FastAPI, 데이터베이스는 PostgreSQL로 확정할게."
+        ],
+        "reason": "전체 기술 스택 결정이며 기능별 완료 기준이 아니다."
+      },
+      {
+        "fact_id": "S23-F0",
+        "source_ref": 23,
+        "claim": "회사 계정 로그인 후 서버 관리 세션 기반 인증을 사용하고 역할별 API 접근 권한은 FastAPI에서 검사한다.",
+        "disposition": "other",
+        "feature_ids": [],
+        "quotes": [
+          "인증은 회사 계정 로그인 후 서버 관리 세션 기반 인증을 사용하고 직원과 인쇄 담당자의 역할별 API 접근 권한은 FastAPI에서 검사하는 방식으로 확정할게."
+        ],
+        "reason": "전체 인증·권한 구현 방식에 관한 기술 정책이며 특정 기능의 결과 조건이 아니다."
+      }
+    ],
+    "review": {
+      "checks": [
+        {
+          "fact_id": "S0-F0",
+          "decision": "not_required",
+          "bindings": [],
+          "missing_feature_ids": [],
+          "source_quotes": [
+            "사내 인쇄 요청 관리 서비스인 ‘인쇄온’을 만들고 싶어."
+          ],
+          "reason": "서비스 소개와 프로젝트 배경일 뿐, 기능별로 검증할 완료 조건이 아니다."
+        },
+        {
+          "fact_id": "S1-F0",
+          "decision": "not_required",
+          "bindings": [],
+          "missing_feature_ids": [],
+          "source_quotes": [
+            "현재 직원들이 메신저로 인쇄를 요청하고 인쇄 담당자가 엑셀로 관리해서 같은 요청이 중복 등록되거나 인쇄 완료 여부를 확인하기 어려워."
+          ],
+          "reason": "현재 방식과 문제 배경을 설명하는 문장이며 기능의 성공·거절·표시 결과가 아니다."
+        },
+        {
+          "fact_id": "S2-F0",
+          "decision": "not_required",
+          "bindings": [],
+          "missing_feature_ids": [],
+          "source_quotes": [
+            "요청 등록과 인쇄 완료 처리를 웹에서 관리해 중복 요청과 중복 처리를 방지하고 진행 상태를 정확하게 확인하는 것이 목적이야."
+          ],
+          "reason": "프로젝트 전체 목적이다. 구체적인 중복 방지 결과는 S8-F0, S12-F0, S13-F0에서 별도로 검토한다."
+        },
+        {
+          "fact_id": "S3-F0",
+          "decision": "not_required",
+          "bindings": [],
+          "missing_feature_ids": [],
+          "source_quotes": [
+            "대상 사용자는 직원과 인쇄 담당자이고 PC 웹으로 제공하는 사내 업무용 서비스야."
+          ],
+          "reason": "대상 사용자와 제공 플랫폼에 관한 배경 정보이며 특정 기능의 완료 기준이 아니다."
+        },
+        {
+          "fact_id": "S4-F0",
+          "decision": "not_required",
+          "bindings": [],
+          "missing_feature_ids": [],
+          "source_quotes": [
+            "회사 계정으로 로그인한 사람만 사용할 수 있어."
+          ],
+          "reason": "특정 기능에 귀속되지 않는 서비스 전체 접근 정책이다. 접근 정책으로는 이미 별도 영역에 반영되어 있다."
+        },
+        {
+          "fact_id": "S5-F0",
+          "decision": "not_required",
+          "bindings": [],
+          "missing_feature_ids": [],
+          "source_quotes": [
+            "이번 출시에는 인쇄 요청 등록, 인쇄 완료 처리, 요청 내역 조회의 세 기능을 포함하고 파일 업로드, 자동 알림, 인쇄 장비 연동, 비용 결제는 제외해."
+          ],
+          "reason": "출시 범위 정의이며 활성 기능 세 개와 제외 범위로 반영되어 있고 기능별 완료 기준이 아니다."
+        },
+        {
+          "fact_id": "S6-F0",
+          "decision": "covered",
+          "bindings": [
+            {
+              "feature_id": "FEAT-001",
+              "criterion_index": 5,
+              "criterion_quote": "직원이 문서명, 인쇄 부수, 신청 사유를 입력하면 요청을 저장하고 상태를 인쇄 대기로 설정한다."
+            }
+          ],
+          "missing_feature_ids": [],
+          "source_quotes": [
+            "인쇄 요청 등록에서는 직원이 문서명, 인쇄 부수, 신청 사유를 입력하면 요청을 저장하고 상태를 인쇄 대기로 설정해."
+          ],
+          "reason": "주체(직원), 입력 항목, 결과(저장과 인쇄 대기 상태 설정)가 완료 기준에 모두 있다."
+        },
+        {
+          "fact_id": "S7-F0",
+          "decision": "covered",
+          "bindings": [
+            {
+              "feature_id": "FEAT-001",
+              "criterion_index": 0,
+              "criterion_quote": "문서명, 인쇄 부수, 신청 사유는 필수이다."
+            }
+          ],
+          "missing_feature_ids": [],
+          "source_quotes": [
+            "세 항목은 필수이고"
+          ],
+          "reason": "세 항목이 필수라는 조건이 완료 기준에 그대로 있다."
+        },
+        {
+          "fact_id": "S7-F1",
+          "decision": "covered",
+          "bindings": [
+            {
+              "feature_id": "FEAT-001",
+              "criterion_index": 1,
+              "criterion_quote": "문서명과 신청 사유는 공백만 입력할 수 없다."
+            }
+          ],
+          "missing_feature_ids": [],
+          "source_quotes": [
+            "문서명과 신청 사유는 공백만 입력할 수 없으며"
+          ],
+          "reason": "문서명과 신청 사유의 공백 입력 금지가 완료 기준에 있다."
+        },
+        {
+          "fact_id": "S7-F2",
+          "decision": "covered",
+          "bindings": [
+            {
+              "feature_id": "FEAT-001",
+              "criterion_index": 2,
+              "criterion_quote": "인쇄 부수는 1 이상의 정수여야 한다."
+            }
+          ],
+          "missing_feature_ids": [],
+          "source_quotes": [
+            "인쇄 부수는 1 이상의 정수여야 해."
+          ],
+          "reason": "1 이상이라는 수치 경계와 정수 조건이 완료 기준에 있다."
+        },
+        {
+          "fact_id": "S8-F0",
+          "decision": "covered",
+          "bindings": [
+            {
+              "feature_id": "FEAT-001",
+              "criterion_index": 3,
+              "criterion_quote": "같은 직원이 같은 문서명, 인쇄 부수, 신청 사유로 인쇄 대기 요청을 다시 등록하면 새 요청을 만들지 않고 기존 요청을 유지하며 중복 요청이라고 안내한다."
+            }
+          ],
+          "missing_feature_ids": [],
+          "source_quotes": [
+            "같은 직원이 같은 문서명과 인쇄 부수와 신청 사유로 인쇄 대기 요청을 다시 등록하면 새 요청을 만들지 않고 기존 요청을 유지하며 중복 요청이라고 안내해."
+          ],
+          "reason": "중복 판단 조건과 결과(미생성, 기존 요청 유지, 안내)가 모두 완료 기준에 있다."
+        },
+        {
+          "fact_id": "S9-F0",
+          "decision": "covered",
+          "bindings": [
+            {
+              "feature_id": "FEAT-002",
+              "criterion_index": 0,
+              "criterion_quote": "인쇄 담당자만 인쇄 대기 요청을 인쇄 완료로 변경할 수 있다."
+            }
+          ],
+          "missing_feature_ids": [],
+          "source_quotes": [
+            "인쇄 완료 처리에서는 인쇄 담당자만 인쇄 대기 요청을 인쇄 완료로 변경할 수 있어."
+          ],
+          "reason": "권한 주체와 상태 변경 전제·결과가 완료 기준에 있다."
+        },
+        {
+          "fact_id": "S10-F0",
+          "decision": "covered",
+          "bindings": [
+            {
+              "feature_id": "FEAT-002",
+              "criterion_index": 1,
+              "criterion_quote": "완료하면 처리자 사번과 실제 인쇄 완료 일시를 기록한다."
+            }
+          ],
+          "missing_feature_ids": [],
+          "source_quotes": [
+            "완료하면 처리자 사번과 실제 인쇄 완료 일시를 기록해."
+          ],
+          "reason": "완료 시 처리자 사번과 실제 인쇄 완료 일시를 기록한다는 결과가 완료 기준에 있다."
+        },
+        {
+          "fact_id": "S11-F0",
+          "decision": "missing",
+          "bindings": [],
+          "missing_feature_ids": [
+            "FEAT-002"
+          ],
+          "source_quotes": [
+            "처리자 사번은 처리한 담당자의 로그인 계정에서 가져오고"
+          ],
+          "reason": "처리자 사번을 처리한 담당자의 로그인 계정에서 가져온다는 출처 조건이 FEAT-002 behavior_and_value에만 있고 done_criteria에는 없다. 기록한다는 기준만으로는 출처가 검증되지 않는다."
+        },
+        {
+          "fact_id": "S11-F1",
+          "decision": "missing",
+          "bindings": [],
+          "missing_feature_ids": [
+            "FEAT-002"
+          ],
+          "source_quotes": [
+            "실제 인쇄 완료 일시는 시스템이 기록해."
+          ],
+          "reason": "실제 인쇄 완료 일시를 시스템이 기록한다는 주체 조건이 FEAT-002 behavior_and_value에만 있고 done_criteria에는 없다."
+        },
+        {
+          "fact_id": "S12-F0",
+          "decision": "covered",
+          "bindings": [
+            {
+              "feature_id": "FEAT-002",
+              "criterion_index": 2,
+              "criterion_quote": "이미 인쇄 완료된 요청을 다시 처리하면 기존 상태, 처리자 사번, 완료 일시를 유지하고 이미 처리됐다고 안내한다."
+            }
+          ],
+          "missing_feature_ids": [],
+          "source_quotes": [
+            "이미 인쇄 완료된 요청을 다시 처리하면 기존 상태와 처리자 사번과 완료 일시를 유지하고 이미 처리됐다고 안내해."
+          ],
+          "reason": "재처리 조건, 기존 상태·처리자 사번·완료 일시 유지, 안내가 모두 완료 기준에 있다."
+        },
+        {
+          "fact_id": "S13-F0",
+          "decision": "covered",
+          "bindings": [
+            {
+              "feature_id": "FEAT-002",
+              "criterion_index": 3,
+              "criterion_quote": "여러 담당자가 동시에 같은 요청을 완료 처리해도 상태 변경과 처리 기록은 한 번만 반영된다."
+            }
+          ],
+          "missing_feature_ids": [],
+          "source_quotes": [
+            "여러 담당자가 동시에 같은 요청을 완료 처리해도 상태 변경과 처리 기록은 한 번만 반영돼야 해."
+          ],
+          "reason": "동시 완료 처리 시 상태 변경과 처리 기록이 한 번만 반영된다는 조건이 완료 기준에 있다."
+        },
+        {
+          "fact_id": "S14-F0",
+          "decision": "covered",
+          "bindings": [
+            {
+              "feature_id": "FEAT-003",
+              "criterion_index": 0,
+              "criterion_quote": "직원은 자기 요청만 볼 수 있고 인쇄 담당자는 전체 요청을 볼 수 있다."
+            }
+          ],
+          "missing_feature_ids": [],
+          "source_quotes": [
+            "직원은 자기 요청만 보고"
+          ],
+          "reason": "직원의 조회 범위가 자기 요청으로 제한된다는 조건이 완료 기준에 있다."
+        },
+        {
+          "fact_id": "S14-F1",
+          "decision": "covered",
+          "bindings": [
+            {
+              "feature_id": "FEAT-003",
+              "criterion_index": 0,
+              "criterion_quote": "직원은 자기 요청만 볼 수 있고 인쇄 담당자는 전체 요청을 볼 수 있다."
+            }
+          ],
+          "missing_feature_ids": [],
+          "source_quotes": [
+            "인쇄 담당자는 전체 요청을 볼 수 있어."
+          ],
+          "reason": "인쇄 담당자의 전체 요청 조회 조건이 같은 완료 기준에 있다."
+        },
+        {
+          "fact_id": "S15-F0",
+          "decision": "covered",
+          "bindings": [
+            {
+              "feature_id": "FEAT-003",
+              "criterion_index": 1,
+              "criterion_quote": "문서명으로 검색할 수 있다."
+            }
+          ],
+          "missing_feature_ids": [],
+          "source_quotes": [
+            "문서명으로 검색할 수 있고"
+          ],
+          "reason": "문서명 검색 조건이 완료 기준에 있다."
+        },
+        {
+          "fact_id": "S15-F1",
+          "decision": "covered",
+          "bindings": [
+            {
+              "feature_id": "FEAT-003",
+              "criterion_index": 2,
+              "criterion_quote": "목록에 문서명, 인쇄 부수, 신청 사유, 신청자 사번, 신청 일시, 상태를 표시한다."
+            }
+          ],
+          "missing_feature_ids": [],
+          "source_quotes": [
+            "목록에는 문서명, 인쇄 부수, 신청 사유, 신청자 사번, 신청 일시, 상태를 표시해."
+          ],
+          "reason": "목록 표시 항목 여섯 개가 모두 완료 기준에 있다."
+        },
+        {
+          "fact_id": "S16-F0",
+          "decision": "covered",
+          "bindings": [
+            {
+              "feature_id": "FEAT-003",
+              "criterion_index": 3,
+              "criterion_quote": "인쇄 완료된 요청에는 처리자 사번과 실제 인쇄 완료 일시도 표시한다."
+            }
+          ],
+          "missing_feature_ids": [],
+          "source_quotes": [
+            "인쇄 완료된 요청에는 처리자 사번과 실제 인쇄 완료 일시도 표시해."
+          ],
+          "reason": "인쇄 완료 요청에 대한 조건부 표시 항목이 완료 기준에 있다."
+        },
+        {
+          "fact_id": "S17-F0",
+          "decision": "covered",
+          "bindings": [
+            {
+              "feature_id": "FEAT-001",
+              "criterion_index": 5,
+              "criterion_quote": "직원이 문서명, 인쇄 부수, 신청 사유를 입력하면 요청을 저장하고 상태를 인쇄 대기로 설정한다."
+            }
+          ],
+          "missing_feature_ids": [],
+          "source_quotes": [
+            "문서명과 인쇄 부수와 신청 사유는 직원이 입력하고"
+          ],
+          "reason": "세 항목을 직원이 입력한다는 주체와 항목이 완료 기준에 있다."
+        },
+        {
+          "fact_id": "S17-F1",
+          "decision": "missing",
+          "bindings": [
+            {
+              "feature_id": "FEAT-001",
+              "criterion_index": 4,
+              "criterion_quote": "직원은 신청자 사번을 다른 사람의 사번으로 변경할 수 없다."
+            }
+          ],
+          "missing_feature_ids": [
+            "FEAT-001"
+          ],
+          "source_quotes": [
+            "신청자 사번은 로그인 계정에서 가져오며 직원이 다른 사람의 사번으로 변경할 수 없어."
+          ],
+          "reason": "변경 금지는 완료 기준에 있으나, 신청자 사번을 로그인 계정에서 가져온다는 출처 조건이 behavior_and_value에만 있고 done_criteria에는 없다."
+        },
+        {
+          "fact_id": "S18-F0",
+          "decision": "missing",
+          "bindings": [
+            {
+              "feature_id": "FEAT-001",
+              "criterion_index": 5,
+              "criterion_quote": "직원이 문서명, 인쇄 부수, 신청 사유를 입력하면 요청을 저장하고 상태를 인쇄 대기로 설정한다."
+            }
+          ],
+          "missing_feature_ids": [
+            "FEAT-001"
+          ],
+          "source_quotes": [
+            "신청 일시와 최초 상태는 시스템이 생성하고"
+          ],
+          "reason": "인쇄 대기 상태 설정은 완료 기준에 있으나, 신청 일시와 최초 상태를 시스템이 생성한다는 조건은 behavior_and_value에만 있고 done_criteria에는 신청 일시 생성이 없다."
+        },
+        {
+          "fact_id": "S18-F1",
+          "decision": "missing",
+          "bindings": [
+            {
+              "feature_id": "FEAT-002",
+              "criterion_index": 1,
+              "criterion_quote": "완료하면 처리자 사번과 실제 인쇄 완료 일시를 기록한다."
+            }
+          ],
+          "missing_feature_ids": [
+            "FEAT-002"
+          ],
+          "source_quotes": [
+            "처리자 사번과 실제 인쇄 완료 일시는 인쇄 완료 처리할 때만 기록해."
+          ],
+          "reason": "완료 시 기록한다는 기준은 있으나 완료 처리 외에는 기록하지 않는다는 한정 조건이 done_criteria에 없다. 해당 문장은 policies에만 있다."
+        },
+        {
+          "fact_id": "S19-F0",
+          "decision": "not_required",
+          "bindings": [],
+          "missing_feature_ids": [],
+          "source_quotes": [
+            "인쇄 완료된 요청과 연결된 처리 기록은 실제 인쇄 완료 일시로부터 90일 뒤 삭제하고"
+          ],
+          "reason": "90일 보관·삭제는 데이터 수명 주기 정책이다. 활성 기능에는 삭제 기능이 없어 등록·완료 처리 기능의 완료 기준으로 복사하지 않으며 storage_and_management에 반영되어 있다."
+        },
+        {
+          "fact_id": "S19-F1",
+          "decision": "not_required",
+          "bindings": [],
+          "missing_feature_ids": [],
+          "source_quotes": [
+            "인쇄 대기 요청은 자동 삭제 대상에서 제외해."
+          ],
+          "reason": "보관 정책의 삭제 제외 규칙이며 활성 기능의 동작을 정의하지 않아 완료 기준으로 복사하지 않는다."
+        },
+        {
+          "fact_id": "S20-F0",
+          "decision": "not_required",
+          "bindings": [],
+          "missing_feature_ids": [],
+          "source_quotes": [
+            "모든 일시의 표시와 보관 기간 판단 기준은 한국 표준시야."
+          ],
+          "reason": "여러 기능과 보관 정책에 걸친 공통 시간대 정책이며 특정 기능의 완료 기준이 아니다. 데이터 규칙에 반영되어 있다."
+        },
+        {
+          "fact_id": "S21-F0",
+          "decision": "not_required",
+          "bindings": [],
+          "missing_feature_ids": [],
+          "source_quotes": [
+            "사용 흐름은 회사 계정 로그인, 직원의 인쇄 요청 등록, 인쇄 담당자의 인쇄 완료 처리, 요청 내역 확인 순서야."
+          ],
+          "reason": "여러 기능에 걸친 전체 사용 흐름 설명이며 user_experience.flow에 반영되어 있다."
+        },
+        {
+          "fact_id": "S22-F0",
+          "decision": "not_required",
+          "bindings": [],
+          "missing_feature_ids": [],
+          "source_quotes": [
+            "프론트엔드는 React, 백엔드는 FastAPI, 데이터베이스는 PostgreSQL로 확정할게."
+          ],
+          "reason": "프로젝트 전체 기술 스택 결정이며 tech_stack에 반영되어 있고 기능별 완료 기준이 아니다."
+        },
+        {
+          "fact_id": "S23-F0",
+          "decision": "not_required",
+          "bindings": [],
+          "missing_feature_ids": [],
+          "source_quotes": [
+            "인증은 회사 계정 로그인 후 서버 관리 세션 기반 인증을 사용하고 직원과 인쇄 담당자의 역할별 API 접근 권한은 FastAPI에서 검사하는 방식으로 확정할게."
+          ],
+          "reason": "전체 인증·권한 구현 방식에 관한 기술 결정이며 tech_stack과 policies에 반영되어 있고 특정 기능의 결과 조건이 아니다."
+        }
+      ],
+      "additional_conditions": []
+    }
+  },
+  "rejections": [
+    {
+      "reason": "new_changed_field_error",
+      "issues": [
+        "완료 기준 분류 미충족: 신청자 사번은 로그인 계정에서 가져오며 직원이 다른 사람의 사번으로 변경할 수 없다. / 변경 금지는 완료 기준에 있으나, 신청자 사번을 로그인 계정에서 가져온다는 출처 조건이 behavior_and_value에만 있고 done_criteria에는 없다.",
+        "완료 기준 분류 미충족: 신청 일시와 최초 상태는 시스템이 생성한다. / 인쇄 대기 상태 설정은 완료 기준에 있으나, 신청 일시와 최초 상태를 시스템이 생성한다는 조건은 behavior_and_value에만 있고 done_criteria에는 신청 일시 생성이 없다."
+      ]
+    },
+    {
+      "reason": "new_changed_field_error",
+      "issues": [
+        "완료 기준 분류 미충족: 신청자 사번은 로그인 계정에서 가져오며 직원이 다른 사람의 사번으로 변경할 수 없다. / 변경 금지는 완료 기준에 있으나, 신청자 사번을 로그인 계정에서 가져온다는 출처 조건이 behavior_and_value에만 있고 done_criteria에는 없다.",
+        "완료 기준 분류 미충족: 신청 일시와 최초 상태는 시스템이 생성한다. / 인쇄 대기 상태 설정은 완료 기준에 있으나, 신청 일시와 최초 상태를 시스템이 생성한다는 조건은 behavior_and_value에만 있고 done_criteria에는 신청 일시 생성이 없다."
+      ]
+    }
+  ]
+}

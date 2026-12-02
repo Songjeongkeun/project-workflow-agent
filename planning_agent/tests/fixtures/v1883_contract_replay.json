@@ -1,0 +1,537 @@
+{
+  "retention": {
+    "request_plan_candidate": {
+      "actions": [
+        {
+          "action": "requirements",
+          "source_text": "지급 완료된 요청과 연결된 지급 기록의 보관 기간을 지급 완료 일시로부터 90일에서 60일로 변경해 줘.",
+          "query_kind": "unknown",
+          "subject": null,
+          "target_id": null,
+          "item_ids": [],
+          "ordinal": null,
+          "all_items": false,
+          "optional_recommendation": false,
+          "recommendation_kinds": [],
+          "technology_areas": [],
+          "patch_areas": [],
+          "feature_ids": [],
+          "depends_on": []
+        }
+      ],
+      "clarification": null
+    },
+    "request_semantic_review": {
+      "valid": false,
+      "issues": [
+        "사용자가 요구사항 값의 변경(지급 기록 보관 기간 90일 → 60일)을 명확히 요청했는데, 계획이 query_kind가 unknown인 조회형 requirements 액션 하나뿐이라 변경 요청이 반영되지 않았다.",
+        "patch_areas가 비어 있어 변경 대상이 지정되지 않았다. 변경 대상은 data_rules.storage_and_management의 지급 완료 요청과 연결된 지급 기록 보관 기간이며, 이를 patch 대상으로 명시해야 한다.",
+        "기존 보관 기준(지급 완료 일시로부터 90일 뒤 삭제)과 변경 값(60일)이 계획에 보존되지 않았고, 지급 대기 요청 자동 삭제 제외 및 한국 표준시 기준 같은 기존 정책을 유지한다는 범위도 드러나지 않는다.",
+        "subject, target_id, feature_ids 등 변경 대상 정보가 모두 비어 있어 이 계획대로 실행하면 원문의 변경 의도를 수행할 수 없다."
+      ],
+      "reviewed_action_indices": [
+        0
+      ],
+      "clarification_reviewed": false
+    }
+  },
+  "addition": {
+    "request_plan_candidate": {
+      "actions": [
+        {
+          "action": "requirements",
+          "source_text": "요청 내역 조회 기능에 지급 대기와 지급 완료 상태로 목록을 필터링하는 조건을 추가해 줘.",
+          "query_kind": "unknown",
+          "subject": null,
+          "target_id": null,
+          "item_ids": [],
+          "ordinal": null,
+          "all_items": false,
+          "optional_recommendation": false,
+          "recommendation_kinds": [],
+          "technology_areas": [],
+          "patch_areas": [],
+          "feature_ids": [],
+          "depends_on": []
+        }
+      ],
+      "clarification": null
+    },
+    "request_semantic_review": {
+      "valid": false,
+      "issues": [
+        "원문은 요청 내역 조회 기능(FEAT-003)에 지급 대기/지급 완료 상태 필터 조건을 추가하라는 변경 요청인데, 계획은 query_kind가 unknown인 requirements 조회형 action 하나뿐이라 변경 의도가 반영되지 않았다.",
+        "대상 기능 FEAT-003이 feature_ids에 지정되지 않았고 patch_areas도 비어 있어 어떤 요구사항 영역(기능 동작, 완료 기준 등)을 수정할지 알 수 없다.",
+        "추가할 조건(상태 값 지급 대기, 지급 완료로 목록 필터링)을 수행할 작업 내용이 계획에 담기지 않아 원문의 핵심 요청이 누락되었다."
+      ],
+      "reviewed_action_indices": [
+        0
+      ],
+      "clarification_reviewed": false
+    }
+  },
+  "deletion": {
+    "request_plan_candidate": {
+      "actions": [
+        {
+          "action": "requirements",
+          "source_text": "요청 내역 조회 기능에서 방금 추가한 요청 제목 검색 조건만 삭제해 줘. 기존 작업 장소 검색과 조회 권한, 모든 목록 표시 항목은 그대로 유지해. 요청 제목은 등록 시 필수 입력하고 저장하며 목록에도 표시하는 기존 조건을 유지해.",
+          "query_kind": "unknown",
+          "subject": null,
+          "target_id": null,
+          "item_ids": [],
+          "ordinal": null,
+          "all_items": false,
+          "optional_recommendation": false,
+          "recommendation_kinds": [],
+          "technology_areas": [],
+          "patch_areas": [],
+          "feature_ids": [],
+          "depends_on": []
+        },
+        {
+          "action": "read",
+          "source_text": "변경된 요청 내역 조회 기능의 동작",
+          "query_kind": "behavior",
+          "subject": "FEAT-005",
+          "target_id": null,
+          "item_ids": [],
+          "ordinal": null,
+          "all_items": false,
+          "optional_recommendation": false,
+          "recommendation_kinds": [],
+          "technology_areas": [],
+          "patch_areas": [],
+          "feature_ids": [],
+          "depends_on": [
+            0
+          ]
+        },
+        {
+          "action": "read",
+          "source_text": "변경된 요청 내역 조회 기능의 동작과 완료 기준을 보여줘.",
+          "query_kind": "criteria",
+          "subject": "FEAT-005",
+          "target_id": null,
+          "item_ids": [],
+          "ordinal": null,
+          "all_items": false,
+          "optional_recommendation": false,
+          "recommendation_kinds": [],
+          "technology_areas": [],
+          "patch_areas": [],
+          "feature_ids": [],
+          "depends_on": [
+            0
+          ]
+        }
+      ],
+      "clarification": null
+    },
+    "request_semantic_review": {
+      "valid": true,
+      "issues": [],
+      "reviewed_action_indices": [
+        0,
+        1,
+        2
+      ],
+      "clarification_reviewed": false
+    },
+    "turn_semantic_review": {
+      "valid": true,
+      "issues": [],
+      "coverage": [
+        {
+          "source_ref": 0,
+          "facts": [
+            {
+              "description": "요청 내역 조회 기능에서 요청 제목 검색 조건만 삭제한다.",
+              "disposition": "represented",
+              "targets": [
+                {
+                  "path": "release_scope.features.behavior_and_value",
+                  "item": "R0005"
+                },
+                {
+                  "path": "release_scope.features.done_criteria",
+                  "item": "R0005"
+                },
+                {
+                  "path": "data_rules.fields.purpose",
+                  "item": "R0019"
+                }
+              ],
+              "reason": "기능 동작과 완료 기준에서 요청 제목 검색이 제거되었고, 요청 제목의 목적도 검색 조건에서 목록 표시로 바뀌었다."
+            }
+          ]
+        },
+        {
+          "source_ref": 1,
+          "facts": [
+            {
+              "description": "작업 장소 검색, 조회 권한, 모든 목록 표시 항목을 유지한다.",
+              "disposition": "represented",
+              "targets": [
+                {
+                  "path": "release_scope.features.behavior_and_value",
+                  "item": "R0005"
+                },
+                {
+                  "path": "release_scope.features.done_criteria",
+                  "item": "R0005"
+                },
+                {
+                  "path": "policies.eligibility_and_permissions",
+                  "item": null
+                }
+              ],
+              "reason": "작업 장소 검색, 직원 본인 요청 조회와 시설 담당자 전체 조회 권한, 모든 목록 표시 항목이 후보에 그대로 남아 있다."
+            }
+          ]
+        },
+        {
+          "source_ref": 2,
+          "facts": [
+            {
+              "description": "요청 제목은 등록 시 필수 입력하고 저장하며 목록에도 표시하는 기존 조건을 유지한다.",
+              "disposition": "represented",
+              "targets": [
+                {
+                  "path": "data_rules.fields",
+                  "item": "R0019"
+                },
+                {
+                  "path": "data_rules.input_validation",
+                  "item": null
+                },
+                {
+                  "path": "release_scope.features.done_criteria",
+                  "item": "R0005"
+                }
+              ],
+              "reason": "요청 제목의 필수 여부(true), 입력 주체, 관련 기능 연결이 유지되고 목록 표시 목적이 반영되었다."
+            }
+          ]
+        }
+      ],
+      "data_reviews": [],
+      "field_reviews": [],
+      "coverage_issues": [
+        "coverage_preservation_mismatch:data_rules.fields@R0019"
+      ],
+      "scope_issues": [],
+      "intent": "requirements",
+      "question_ids": []
+    },
+    "plan": {
+      "intent": "requirements",
+      "technology_decisions": [],
+      "operations": [
+        {
+          "action": "replace",
+          "path": "release_scope.features.behavior_and_value",
+          "item": "R0005",
+          "value": "작업 장소로 검색할 수 있고",
+          "quotes": [
+            "요청 내역 조회 기능에서 방금 추가한 요청 제목 검색 조건만 삭제해 줘."
+          ],
+          "reply_to": null,
+          "previous_text": "작업 장소와 요청 제목으로 검색할 수 있고",
+          "evidence_refs": [
+            "EV-9bf660af24a9b967629033d4"
+          ]
+        },
+        {
+          "action": "replace",
+          "path": "release_scope.features.done_criteria",
+          "item": "R0005",
+          "value": [
+            "직원은 자기 요청만 조회하고 시설 담당자는 전체 요청을 조회할 수 있다.",
+            "작업 장소로 검색할 수 있다.",
+            "목록에 요청 제목, 요청 내용, 작업 장소, 신청자 사번, 신청 일시, 현재 상태가 표시된다.",
+            "접수 및 완료 상태의 요청에는 접수자 사번과 접수 완료 일시가 추가로 표시된다.",
+            "취소된 요청에는 취소 완료 일시가 추가로 표시된다.",
+            "완료된 요청에는 처리 결과, 완료 처리자 사번, 실제 작업 완료 일시가 추가로 표시된다."
+          ],
+          "quotes": [
+            "요청 내역 조회 기능에서 방금 추가한 요청 제목 검색 조건만 삭제해 줘."
+          ],
+          "reply_to": null,
+          "previous_text": null,
+          "evidence_refs": [
+            "EV-9bf660af24a9b967629033d4"
+          ]
+        },
+        {
+          "action": "replace",
+          "path": "data_rules.fields.purpose",
+          "item": "R0019",
+          "value": "요청 내역 목록에 표시한다.",
+          "quotes": [
+            "요청 제목은 등록 시 필수 입력하고 저장하며 목록에도 표시하는 기존 조건을 유지해."
+          ],
+          "reply_to": null,
+          "previous_text": "요청 내역 검색 조건으로 사용한다.",
+          "evidence_refs": []
+        }
+      ],
+      "question_decisions": [],
+      "clarification": null,
+      "clarification_target": null,
+      "proposal_revision": null,
+      "request_decisions": []
+    }
+  },
+  "basic_requirements": {
+    "overview": {
+      "project_name": "비품온",
+      "team_name": null,
+      "team_members": [],
+      "written_on": null,
+      "summary": "사내 소모품 지급 요청 관리 서비스 '비품온'. 직원과 총무 담당자가 PC 웹에서 요청 등록과 지급 처리를 관리해 중복 요청과 중복 처리를 방지하고 지급 상태를 확인하는 것이 목적이다."
+    },
+    "user_problem": {
+      "target_users": "직원과 총무 담당자",
+      "usage_context": null,
+      "current_method": "직원들이 메신저로 소모품을 요청하고 총무 담당자가 엑셀로 관리한다.",
+      "pain_points": "중복 요청과 지급 여부를 확인하기 어렵다.",
+      "evidence": []
+    },
+    "goals": {
+      "expected_change": "요청 등록과 지급 처리를 웹에서 관리해 중복 요청과 중복 처리를 방지하고 지급 상태를 확인할 수 있게 한다.",
+      "metrics": []
+    },
+    "release_scope": {
+      "features": [
+        {
+          "id": "FEAT-001",
+          "name": "지급 요청 등록",
+          "behavior_and_value": "직원이 물품명, 수량, 신청 사유를 입력하면 요청을 저장하고 상태를 지급 대기로 설정한다.",
+          "priority": null,
+          "included_in_release": true,
+          "done_criteria": [
+            "물품명, 수량, 신청 사유를 입력하면 요청이 저장되고 상태가 지급 대기로 설정된다.",
+            "물품명과 신청 사유는 공백만 입력할 수 없고 수량은 1 이상의 정수여야 한다.",
+            "같은 직원이 같은 물품명, 수량, 신청 사유로 지급 대기 요청을 다시 등록하면 새 요청을 만들지 않고 기존 요청을 유지하며 중복 요청이라고 안내한다.",
+            "물품명, 수량, 신청 사유 세 항목은 모두 필수 입력이며, 직원이 입력한다.",
+            "신청자 사번은 로그인 계정에서 가져오며 직원이 다른 사람의 사번으로 변경할 수 없다.",
+            "신청 일시와 최초 상태는 시스템이 생성한다."
+          ]
+        },
+        {
+          "id": "FEAT-002",
+          "name": "지급 완료 처리",
+          "behavior_and_value": "총무 담당자만 지급 대기 요청을 지급 완료로 변경할 수 있고, 처리하면 지급 담당자 사번과 지급 완료 일시를 기록한다.",
+          "priority": null,
+          "included_in_release": true,
+          "done_criteria": [
+            "총무 담당자만 지급 대기 요청을 지급 완료로 변경할 수 있다.",
+            "처리하면 지급 담당자 사번과 지급 완료 일시가 기록된다.",
+            "이미 지급 완료된 요청을 다시 처리하면 기존 상태, 담당자, 완료 일시를 유지하고 이미 처리됐다고 안내한다.",
+            "여러 담당자가 동시에 같은 요청을 처리해도 상태 변경과 지급 기록은 한 번만 반영된다.",
+            "지급 담당자 사번은 처리한 담당자의 로그인 계정에서 가져오고 지급 완료 일시는 시스템이 기록한다.",
+            "지급 담당자 사번과 지급 완료 일시는 지급 완료 처리할 때만 기록한다."
+          ]
+        },
+        {
+          "id": "FEAT-003",
+          "name": "요청 내역 조회",
+          "behavior_and_value": "직원은 자기 요청만, 총무 담당자는 전체 요청을 조회한다. 물품명으로 검색할 수 있고 목록에는 물품명, 수량, 신청 사유, 신청자 사번, 신청 일시, 상태를 표시하며 지급 완료된 요청에는 지급 담당자 사번과 지급 완료 일시도 표시한다.",
+          "priority": null,
+          "included_in_release": true,
+          "done_criteria": [
+            "직원은 자기 요청만 볼 수 있고 총무 담당자는 전체 요청을 볼 수 있다.",
+            "물품명으로 검색할 수 있다.",
+            "목록에 물품명, 수량, 신청 사유, 신청자 사번, 신청 일시, 상태가 표시된다.",
+            "지급 완료된 요청에는 지급 담당자 사번과 지급 완료 일시도 표시된다."
+          ]
+        }
+      ],
+      "out_of_scope": [
+        "구매",
+        "결제",
+        "자동 알림"
+      ],
+      "supported_platforms": [
+        "PC 웹"
+      ],
+      "project_type": "사내 업무용 웹 서비스",
+      "tech_stack": [
+        {
+          "area": "프론트엔드",
+          "choice": "React",
+          "reason": null,
+          "origin": "explicit"
+        },
+        {
+          "area": "백엔드",
+          "choice": "FastAPI",
+          "reason": null,
+          "origin": "explicit"
+        },
+        {
+          "area": "데이터베이스",
+          "choice": "PostgreSQL",
+          "reason": null,
+          "origin": "explicit"
+        },
+        {
+          "area": "인증",
+          "choice": "서버 관리 세션 기반 인증",
+          "reason": null,
+          "origin": "explicit"
+        },
+        {
+          "area": "권한 검사",
+          "choice": "FastAPI 역할별 API 접근 권한 검사",
+          "reason": null,
+          "origin": "explicit"
+        }
+      ],
+      "service_components_and_integrations": "회사 계정 로그인 후 서버 관리 세션 기반 인증을 사용하며, 직원과 총무 담당자의 역할별 API 접근 권한은 FastAPI에서 검사한다.",
+      "access_install_and_run": "회사 계정으로 로그인한 사람만 사용할 수 있다."
+    },
+    "user_experience": {
+      "flow": "회사 계정 로그인, 직원의 요청 등록, 총무 담당자의 지급 완료 처리, 요청 내역 확인 순서이다.",
+      "screens": [],
+      "design_links": []
+    },
+    "policies": {
+      "eligibility_and_permissions": "회사 계정으로 로그인한 사람만 사용할 수 있다.\n지급 완료 처리는 총무 담당자만 할 수 있다.\n요청 내역 조회에서 직원은 자기 요청만 볼 수 있고 총무 담당자는 전체 요청을 볼 수 있다.\n직원은 신청자 사번을 다른 사람의 사번으로 변경할 수 없다.",
+      "behavior_and_state_changes": "직원이 지급 요청을 등록하면 요청을 저장하고 상태를 지급 대기로 설정한다.\n총무 담당자가 지급 대기 요청을 지급 완료로 변경하면 지급 담당자 사번과 지급 완료 일시를 기록한다.\n지급 담당자 사번과 지급 완료 일시는 지급 완료 처리할 때만 기록한다.",
+      "exceptions": [
+        {
+          "condition": "같은 직원이 같은 물품명, 수량, 신청 사유로 지급 대기 요청을 다시 등록하는 경우",
+          "system_response": "새 요청을 만들지 않고 기존 요청을 유지한다.",
+          "user_guidance": "중복 요청이라고 안내한다.",
+          "recovery": null,
+          "related_features": [
+            "FEAT-001"
+          ]
+        },
+        {
+          "condition": "이미 지급 완료된 요청을 다시 처리하는 경우",
+          "system_response": "기존 상태, 담당자, 완료 일시를 유지한다.",
+          "user_guidance": "이미 처리됐다고 안내한다.",
+          "recovery": null,
+          "related_features": [
+            "FEAT-002"
+          ]
+        },
+        {
+          "condition": "여러 담당자가 동시에 같은 요청을 처리하는 경우",
+          "system_response": "상태 변경과 지급 기록을 한 번만 반영한다.",
+          "user_guidance": null,
+          "recovery": null,
+          "related_features": [
+            "FEAT-002"
+          ]
+        }
+      ],
+      "open_considerations": []
+    },
+    "data_rules": {
+      "fields": [
+        {
+          "name": "물품명",
+          "purpose": null,
+          "source": "직원이 입력한다.",
+          "format_and_structure": "공백만 입력할 수 없다.",
+          "required": true,
+          "related_features": [
+            "FEAT-001",
+            "FEAT-003"
+          ]
+        },
+        {
+          "name": "수량",
+          "purpose": null,
+          "source": "직원이 입력한다.",
+          "format_and_structure": "1 이상의 정수",
+          "required": true,
+          "related_features": [
+            "FEAT-001",
+            "FEAT-003"
+          ]
+        },
+        {
+          "name": "신청 사유",
+          "purpose": null,
+          "source": "직원이 입력한다.",
+          "format_and_structure": "공백만 입력할 수 없다.",
+          "required": true,
+          "related_features": [
+            "FEAT-001",
+            "FEAT-003"
+          ]
+        },
+        {
+          "name": "신청자 사번",
+          "purpose": null,
+          "source": "로그인 계정에서 가져오며 직원이 다른 사람의 사번으로 변경할 수 없다.",
+          "format_and_structure": null,
+          "required": null,
+          "related_features": [
+            "FEAT-001",
+            "FEAT-003"
+          ]
+        },
+        {
+          "name": "신청 일시",
+          "purpose": null,
+          "source": "시스템이 생성한다.",
+          "format_and_structure": "한국 표준시 기준으로 표시한다.",
+          "required": null,
+          "related_features": [
+            "FEAT-003",
+            "FEAT-001"
+          ]
+        },
+        {
+          "name": "상태",
+          "purpose": null,
+          "source": "최초 상태는 시스템이 생성한다.",
+          "format_and_structure": "지급 대기, 지급 완료",
+          "required": null,
+          "related_features": [
+            "FEAT-001",
+            "FEAT-002",
+            "FEAT-003"
+          ]
+        },
+        {
+          "name": "지급 담당자 사번",
+          "purpose": null,
+          "source": "처리한 담당자의 로그인 계정에서 가져오며 지급 완료 처리할 때만 기록한다.",
+          "format_and_structure": null,
+          "required": null,
+          "related_features": [
+            "FEAT-002",
+            "FEAT-003"
+          ]
+        },
+        {
+          "name": "지급 완료 일시",
+          "purpose": "지급 완료된 요청과 연결된 지급 기록의 삭제 기산점",
+          "source": "시스템이 기록하며 지급 완료 처리할 때만 기록한다.",
+          "format_and_structure": "한국 표준시 기준으로 표시하고 보관 기간을 판단한다.",
+          "required": null,
+          "related_features": [
+            "FEAT-002",
+            "FEAT-003"
+          ]
+        }
+      ],
+      "storage_and_management": "지급 완료된 요청과 연결된 지급 기록은 지급 완료 일시로부터 90일 뒤 삭제한다.\n지급 대기 요청은 자동 삭제 대상에서 제외한다.\n모든 일시의 표시와 보관 기간 판단 기준은 한국 표준시이다.",
+      "input_validation": "물품명, 수량, 신청 사유는 필수이다.\n물품명과 신청 사유는 공백만 입력할 수 없다.\n수량은 1 이상의 정수여야 한다.",
+      "error_and_integrity_handling": "같은 직원이 같은 물품명, 수량, 신청 사유로 지급 대기 요청을 다시 등록하면 새 요청을 만들지 않고 기존 요청을 유지한다.\n이미 지급 완료된 요청을 다시 처리하면 기존 상태, 담당자, 완료 일시를 유지한다.\n여러 담당자가 동시에 같은 요청을 처리해도 상태 변경과 지급 기록은 한 번만 반영된다."
+    },
+    "release_plan": {
+      "milestones": [],
+      "pre_launch_checks": [],
+      "post_launch_checks": [],
+      "glossary_and_references": []
+    }
+  }
+}

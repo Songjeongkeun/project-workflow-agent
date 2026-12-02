@@ -1,11 +1,5 @@
-"""출시 범위 변경과 연관 기능의 의존성을 처리한다.
+# 기능 삭제·출시 제외에 따른 전용 참조를 정리하고 오래된 출시 요약을 검사한다.
 
-Conservative, evidence-bound cleanup for explicit release feature exclusions.
-
-This module never rewrites business policy, creates a feature, or infers a replacement
-user flow. All changes are pending until the normal full transition and independent
-semantic review accept the whole turn.
-"""
 from core.planning_schema import Target, FEATURE_LINK_PATHS
 from core.planning_logic import save_value, remove_item, source_evidence
 
@@ -13,8 +7,8 @@ FEATURE_INCLUDED = 'release_scope.features.included_in_release'
 SCREEN_PARENT = 'user_experience.screens'
 
 
+# 기능 삭제·출시 제외에 따른 전용 참조를 정리하고 공통 데이터는 보존한다.
 def reconcile_feature_exclusions(before, result, plan, source, start, end, trace=None):
-    """feature exclusions 관련 작업을 조정한다"""
     state = result.state
     window = source.text[start:end]
     explicit = {}
@@ -70,14 +64,8 @@ def reconcile_feature_exclusions(before, result, plan, source, start, end, trace
     return actions
 
 
+# 기능 삭제 후 구체적으로 겹치면서 그대로 남은 요약을 검토 대상으로 표시한다.
 def stale_excluded_feature_summary(before, candidate):
-    """Flag an *unchanged*, concretely overlapping summary after feature removal.
-
-    This is not a keyword-based rewrite. It only asks the existing semantic
-    reviewer to repair the draft; no policy or saved cell is modified here.
-    Require a multi-word excerpt from the old feature behavior to avoid
-    considering generic shared nouns sufficient evidence of a contradiction.
-    """
     import re
     original = before.cells.get('overview.summary')
     current = candidate.cells.get('overview.summary')
