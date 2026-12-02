@@ -1,12 +1,5 @@
-"""출시 범위 및 원문 의미의 모순을 검사한다.
+# 출시 목록 생략과 명시적 제외를 구분해 근거 없는 출시 범위 변경 질문을 차단한다.
 
-Grounded release-scope contradiction guard for question reviews.
-
-A feature being absent from a short, enumerated launch list is not itself an
-explicit exclusion. The reviewer may ask a blocking scope question only when
-there is source evidence explicitly excluding that very feature. This module
-never changes the agreed release scope, feature IDs, or user facts.
-"""
 import re
 
 _SCOPE_PATH = 'release_scope.features.included_in_release'
@@ -17,17 +10,13 @@ _EXCLUSION = re.compile(
 _FEATURE = re.compile(r'FEAT-[0-9]+', re.I)
 
 
+# 출시 범위 판정의 실제 대상 필드·행을 구성한다.
 def scope_target(path):
-    """target 관련 작업을 수행한다"""
     return path == _SCOPE_PATH
 
 
+# 명시적 제외 표현의 최소 근거만 확인하며 의미 판단 자체를 대체하지 않는다.
 def explicitly_excludes(feature, source_text):
-    """Conservative lexical floor, not a substitute for semantic judgment.
-
-    Explicitly excluded feature name/ID must be present in the same grounded
-    source span as the exclusion wording. Merely missing from a list fails.
-    """
     if not isinstance(feature, dict) or not isinstance(source_text, str):
         return False
     name = (feature.get('name') or '').strip()
@@ -43,17 +32,13 @@ def explicitly_excludes(feature, source_text):
     return False
 
 
+# 원문에 지정 기능을 직접 제외한 근거가 있는지 확인한다.
 def source_has_explicit_exclusion(feature, source_spans):
-    """has explicit exclusion 관련 작업을 수행한다"""
     return any(explicitly_excludes(feature, span) for span in source_spans)
 
 
+# 단순 출시 목록 생략을 명시적 제외로 잘못 판단한 경우만 해당 기능을 찾는다.
 def review_omission_claim(review, requirements, source_spans):
-    """Return a feature ID only for an unsubstantiated *list-omission* claim.
-
-    This is narrow by design. A vague or genuinely contradictory review is
-    left unresolved (fail closed). No release values are silently toggled.
-    """
     if review.complete or not review.unresolved_reason:
         return None
     text = review.unresolved_reason
@@ -73,12 +58,8 @@ def review_omission_claim(review, requirements, source_spans):
     return feature['id']
 
 
+# 직접 근거가 있는 명시적 제외에 한해 출시 포함 결정을 재확인하는 질문을 허용한다.
 def verified_scope_question(target, question_evidence, requirements):
-    """Only a grounded explicit exclusion may ask to reverse included=True.
-
-    Questions about an *unsettled* scope or ordinary optional target are not
-    affected. This protects against spurious questions on confirmed features.
-    """
     if not scope_target(target.get('path')):
         return True
     public_id = target.get('public_id')

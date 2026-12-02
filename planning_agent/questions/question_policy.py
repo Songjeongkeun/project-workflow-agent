@@ -1,22 +1,10 @@
-"""질문 우선순위 및 보류 정책을 검증·적용한다.
+# 검토된 질문 중요도를 반영하고 필수 정보와 검토 상태를 기준으로 질문 종료 여부를 판단한다.
 
-Question termination policy: ask only blocking P0 questions.
-
-P1/P2 stay in the existing deferred queue; no approved requirement is invented.
-Never auto-defer an unresolved conflict or a fixed mandatory question.
-"""
 from questions.required_check import question_key, KEYS
 
 
+# LLM이 분류한 질문 중요도의 참조를 확인하고 질문 생명주기는 직접 바꾸지 않는다.
 def validate_queue_tiers(tiers,state):
-    """Validate LLM tier references without changing question lifecycle.
-
-    Active questions can be re-tiered by the normal workflow. A previously
-    deferred question may be mentioned again as P1/P2, but is already out of
-    the active queue, so the repeated classification is informational only.
-    Re-promoting a deferred question to P0 requires an explicit reopening
-    workflow; never silently reactivate it (or silently discard that intent).
-    """
     active={q.id:q for q in state.questions}
     deferred={q.id:q for q in state.deferred_questions}
     seen=set();issues=[]
@@ -37,8 +25,8 @@ def validate_queue_tiers(tiers,state):
     return issues
 
 
+# 선택 질문을 대기열에서 보류로 옮기며 기존 ID와 이력을 보존한다.
 def apply_question_tiers(state,assessment,trace=None):
-    """Move reviewed optional questions out of interactive queue, preserving ID and history."""
     from core.planning_schema import Target
     approved={x['question_id']:x for x in getattr(assessment,'_queue_tiers',[])}
     fresh=getattr(assessment,'_new_question_tiers',[])
@@ -67,16 +55,11 @@ def apply_question_tiers(state,assessment,trace=None):
     return not state.questions
 
 
+# 필수 정보와 검토 상태를 확인해 질문 단계를 종료할 수 있는지 판단한다.
 def termination_readiness(state, document):
-    """Observable, fail-closed stop gate; never makes missing facts up.
-
-    A deferred P1/P2 item is not a blocker. Missing fixed essentials, an
-    unresolved conflict, an active P0 or a failed assessment remain blockers.
-    This is an audit/reporting decision, not a means to silently close Q IDs.
-    """
-    from questions.required_check import missing_candidates
+    from questions.required_check import missing_candidates, missing_required_proposals
     blockers=[]
-    if missing_candidates(document,state):
+    if missing_candidates(document,state) or any(t.split(':', 1)[0] in KEYS for t in state.deferred_required):
         blockers.append('missing_mandatory_requirements')
     if any(q.kind=='conflict' for q in state.questions):
         blockers.append('unresolved_conflict')
@@ -86,4 +69,5 @@ def termination_readiness(state, document):
         blockers.append('assessment_pending')
     return {'ready':not blockers,'blockers':blockers,
             'active_questions':len(state.questions),
-            'deferred_questions':len(state.deferred_questions)}
+            'deferred_questions':len(state.deferred_questions),
+            'missing_required_proposals':missing_required_proposals(document,state)}

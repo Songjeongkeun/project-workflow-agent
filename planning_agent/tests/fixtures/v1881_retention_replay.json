@@ -1,0 +1,592 @@
+{
+  "requirements": {
+    "overview": {
+      "project_name": "업무온",
+      "team_name": null,
+      "team_members": [],
+      "written_on": null,
+      "summary": "사내 시설 작업 요청을 등록, 접수, 완료까지 웹에서 관리하는 서비스이다. 직원과 시설 담당자가 PC 웹으로 사용하며, 중복 요청과 중복 처리를 방지하고 진행 상태를 정확하게 확인하는 것이 목적이다."
+    },
+    "user_problem": {
+      "target_users": "직원과 시설 담당자",
+      "usage_context": null,
+      "current_method": "직원들이 메신저로 시설 수리를 요청하고 시설 담당자가 엑셀로 관리한다.",
+      "pain_points": "같은 요청이 중복 등록되거나 접수 여부와 처리 완료 여부를 확인하기 어렵다.",
+      "evidence": []
+    },
+    "goals": {
+      "expected_change": "요청 등록부터 접수와 완료까지 웹에서 관리해 중복 요청과 중복 처리를 방지하고 진행 상태를 정확하게 확인할 수 있게 한다.",
+      "metrics": []
+    },
+    "release_scope": {
+      "features": [
+        {
+          "id": "FEAT-001",
+          "name": "작업 요청 등록",
+          "behavior_and_value": "직원이 요청 제목, 요청 내용, 작업 장소를 입력하면 요청을 저장하고 상태를 접수 대기로 설정한다.\n세 항목은 필수이고 공백만 입력한 값도 허용하지 않는다.\n같은 직원이 요청 제목, 요청 내용, 작업 장소가 모두 동일한 접수 대기 또는 접수 상태의 요청을 다시 등록하면 새 요청을 만들지 않고 기존 요청을 유지하며 중복 요청이라고 안내한다.",
+          "priority": null,
+          "included_in_release": true,
+          "done_criteria": [
+            "직원이 요청 제목, 요청 내용, 작업 장소를 입력하면 요청이 저장되고 상태가 접수 대기로 설정된다.",
+            "요청 제목, 요청 내용, 작업 장소는 필수이며 공백만 입력한 값도 허용하지 않는다.",
+            "같은 직원이 요청 제목, 요청 내용, 작업 장소가 모두 동일한 접수 대기 또는 접수 상태의 요청을 다시 등록하면 새 요청을 만들지 않고 기존 요청을 유지하며 중복 요청이라고 안내한다.",
+            "신청자 사번은 로그인한 회사 계정에서 가져온다.",
+            "신청 일시와 최초 상태는 시스템이 생성한다.",
+            "직원은 신청자 사번을 다른 사람의 사번으로 변경할 수 없다."
+          ]
+        },
+        {
+          "id": "FEAT-002",
+          "name": "요청 취소",
+          "behavior_and_value": "직원이 자기 접수 대기 요청만 취소할 수 있다. 취소하면 상태를 취소로 변경하고 결과를 표시하며 취소 완료 일시를 시스템에서 기록한다.\n다른 직원의 요청과 접수·완료·취소 상태의 요청은 취소할 수 없고, 취소는 시설 담당자가 접수하기 전까지만 가능하다.",
+          "priority": null,
+          "included_in_release": true,
+          "done_criteria": [
+            "직원이 자기 접수 대기 요청을 취소하면 상태가 취소로 변경되고 결과가 표시되며 취소 완료 일시가 시스템에서 기록된다.",
+            "다른 직원의 요청과 접수·완료·취소 상태의 요청은 취소할 수 없다.",
+            "취소는 시설 담당자가 접수하기 전까지만 가능하다.",
+            "취소 완료 일시는 취소할 때만 기록한다."
+          ]
+        },
+        {
+          "id": "FEAT-003",
+          "name": "작업 접수",
+          "behavior_and_value": "시설 담당자만 접수 대기 요청을 접수할 수 있다. 접수하면 상태를 접수로 변경하고 접수자 사번과 접수 완료 일시를 기록한다. 접수자 사번은 접수한 시설 담당자의 로그인 계정에서 가져오고 접수 완료 일시는 시스템이 기록한다.\n이미 접수·완료·취소 상태인 요청을 다시 접수하려 하면 기존 상태와 기록을 유지하고 이미 처리된 요청이라고 안내한다.\n여러 시설 담당자가 동시에 같은 요청을 접수해도 상태 변경과 접수 기록은 한 번만 반영된다.",
+          "priority": null,
+          "included_in_release": true,
+          "done_criteria": [
+            "시설 담당자가 접수 대기 요청을 접수하면 상태가 접수로 변경되고 접수자 사번과 접수 완료 일시가 기록된다.",
+            "접수자 사번은 접수한 시설 담당자의 로그인 계정에서 가져오고 접수 완료 일시는 시스템이 기록한다.",
+            "이미 접수·완료·취소 상태인 요청을 다시 접수하려 하면 기존 상태와 기록을 유지하고 이미 처리된 요청이라고 안내한다.",
+            "여러 시설 담당자가 동시에 같은 요청을 접수해도 상태 변경과 접수 기록은 한 번만 반영된다.",
+            "시설 담당자만 접수 대기 요청을 접수할 수 있으며, 시설 담당자가 아닌 사용자는 접수할 수 없다.",
+            "접수 기록은 접수할 때만 기록한다."
+          ]
+        },
+        {
+          "id": "FEAT-004",
+          "name": "작업 완료",
+          "behavior_and_value": "시설 담당자만 접수 상태의 요청을 완료로 변경할 수 있다. 완료 처리 시 처리 결과를 반드시 입력해야 하며 공백만 입력하면 완료 처리하지 않는다.\n완료되면 상태를 완료로 변경하고 처리 결과, 완료 처리자 사번, 실제 작업 완료 일시를 저장한다. 완료 처리자 사번은 처리한 시설 담당자의 로그인 계정에서 가져오고 실제 작업 완료 일시는 시스템이 기록한다.\n접수 대기 또는 취소 상태의 요청은 완료로 변경할 수 없다.\n이미 완료된 요청을 다시 완료 처리해도 기존 상태, 처리 결과, 완료 처리자 사번, 실제 작업 완료 일시를 유지하고 이미 처리됐다고 안내한다.",
+          "priority": null,
+          "included_in_release": true,
+          "done_criteria": [
+            "시설 담당자가 접수 상태의 요청을 완료 처리하려면 처리 결과를 입력해야 하며, 공백만 입력하면 완료 처리하지 않는다.",
+            "완료되면 상태가 완료로 변경되고 처리 결과, 완료 처리자 사번, 실제 작업 완료 일시가 저장된다.",
+            "완료 처리자 사번은 처리한 시설 담당자의 로그인 계정에서 가져오고 실제 작업 완료 일시는 시스템이 기록한다.",
+            "접수 대기 또는 취소 상태의 요청은 완료로 변경할 수 없다.",
+            "이미 완료된 요청을 다시 완료 처리해도 기존 상태, 처리 결과, 완료 처리자 사번, 실제 작업 완료 일시를 유지하고 이미 처리됐다고 안내한다.",
+            "시설 담당자만 접수 상태의 요청을 완료로 변경할 수 있으며, 시설 담당자가 아닌 사용자는 완료 처리할 수 없다.",
+            "처리 결과는 시설 담당자가 완료할 때만 입력하고, 완료 처리자 사번과 실제 작업 완료 일시는 완료 처리 시에만 기록한다."
+          ]
+        },
+        {
+          "id": "FEAT-005",
+          "name": "요청 내역 조회",
+          "behavior_and_value": "직원은 자기 요청만 보고 시설 담당자는 전체 요청을 볼 수 있다.\n작업 장소로 검색할 수 있고 목록에는 요청 제목, 요청 내용, 작업 장소, 신청자 사번, 신청 일시, 현재 상태를 표시한다.\n접수 및 완료 상태의 요청에는 접수자 사번과 접수 완료 일시를 추가로 표시하고, 취소된 요청에는 취소 완료 일시를, 완료된 요청에는 처리 결과와 완료 처리자 사번과 실제 작업 완료 일시를 추가로 표시한다.",
+          "priority": null,
+          "included_in_release": true,
+          "done_criteria": [
+            "직원은 자기 요청만 조회하고 시설 담당자는 전체 요청을 조회할 수 있다.",
+            "작업 장소로 검색할 수 있다.",
+            "목록에 요청 제목, 요청 내용, 작업 장소, 신청자 사번, 신청 일시, 현재 상태가 표시된다.",
+            "접수 및 완료 상태의 요청에는 접수자 사번과 접수 완료 일시가 추가로 표시된다.",
+            "취소된 요청에는 취소 완료 일시가 추가로 표시된다.",
+            "완료된 요청에는 처리 결과, 완료 처리자 사번, 실제 작업 완료 일시가 추가로 표시된다."
+          ]
+        }
+      ],
+      "out_of_scope": [
+        "자동 담당자 배정",
+        "자동 알림",
+        "물품 구매와 결제"
+      ],
+      "supported_platforms": [
+        "PC 웹"
+      ],
+      "project_type": "사내 시설 작업 요청 관리 웹 서비스",
+      "tech_stack": [
+        {
+          "area": "프론트엔드",
+          "choice": "React",
+          "reason": null,
+          "origin": "explicit"
+        },
+        {
+          "area": "백엔드",
+          "choice": "FastAPI",
+          "reason": null,
+          "origin": "explicit"
+        },
+        {
+          "area": "데이터베이스",
+          "choice": "PostgreSQL",
+          "reason": null,
+          "origin": "explicit"
+        },
+        {
+          "area": "인증",
+          "choice": "서버 관리 세션 기반 인증",
+          "reason": null,
+          "origin": "explicit"
+        },
+        {
+          "area": "역할별 API 접근 권한 검사",
+          "choice": "FastAPI 역할별 API 접근 권한 검사",
+          "reason": null,
+          "origin": "explicit"
+        }
+      ],
+      "service_components_and_integrations": null,
+      "access_install_and_run": "회사 계정으로 로그인한 사람만 PC 웹으로 사용할 수 있다."
+    },
+    "user_experience": {
+      "flow": null,
+      "screens": [],
+      "design_links": []
+    },
+    "policies": {
+      "eligibility_and_permissions": "회사 계정으로 로그인한 사람만 서비스를 사용할 수 있다.\n직원은 작업 요청을 등록하고, 자기 접수 대기 요청만 취소할 수 있으며, 요청 내역 조회에서는 자기 요청만 볼 수 있다. 다른 직원의 요청과 접수·완료·취소 상태의 요청은 취소할 수 없다.\n직원은 신청자 사번을 다른 사람의 사번으로 변경할 수 없다.\n시설 담당자만 접수 대기 요청을 접수할 수 있고, 시설 담당자만 접수 상태의 요청을 완료로 변경할 수 있다. 시설 담당자는 요청 내역 조회에서 전체 요청을 볼 수 있다.",
+      "behavior_and_state_changes": "작업 요청을 등록하면 요청을 저장하고 상태를 접수 대기로 설정한다.\n직원이 자기 접수 대기 요청을 취소하면 상태를 취소로 변경한다. 취소는 시설 담당자가 접수하기 전까지만 가능하다.\n시설 담당자가 접수 대기 요청을 접수하면 상태를 접수로 변경한다.\n시설 담당자가 접수 상태의 요청을 완료 처리하면 상태를 완료로 변경한다. 접수 대기 또는 취소 상태의 요청은 완료로 변경할 수 없다.",
+      "exceptions": [
+        {
+          "condition": "같은 직원이 요청 제목, 요청 내용, 작업 장소가 모두 동일한 접수 대기 또는 접수 상태의 요청을 다시 등록",
+          "system_response": "새 요청을 만들지 않고 기존 요청을 유지한다.",
+          "user_guidance": "중복 요청이라고 안내한다.",
+          "recovery": null,
+          "related_features": [
+            "FEAT-001"
+          ]
+        },
+        {
+          "condition": "요청 제목, 요청 내용, 작업 장소 중 공백만 입력한 값이 있는 등록 시도",
+          "system_response": "공백만 입력한 값을 허용하지 않는다.",
+          "user_guidance": null,
+          "recovery": null,
+          "related_features": [
+            "FEAT-001"
+          ]
+        },
+        {
+          "condition": "다른 직원의 요청이거나 접수·완료·취소 상태의 요청을 취소하려는 경우",
+          "system_response": "취소할 수 없다. 취소는 시설 담당자가 접수하기 전까지만 가능하다.",
+          "user_guidance": null,
+          "recovery": null,
+          "related_features": [
+            "FEAT-002"
+          ]
+        },
+        {
+          "condition": "이미 접수·완료·취소 상태인 요청을 다시 접수하려는 경우",
+          "system_response": "기존 상태와 기록을 유지한다.",
+          "user_guidance": "이미 처리된 요청이라고 안내한다.",
+          "recovery": null,
+          "related_features": [
+            "FEAT-003"
+          ]
+        },
+        {
+          "condition": "여러 시설 담당자가 동시에 같은 요청을 접수하는 경우",
+          "system_response": "상태 변경과 접수 기록은 한 번만 반영한다.",
+          "user_guidance": null,
+          "recovery": null,
+          "related_features": [
+            "FEAT-003"
+          ]
+        },
+        {
+          "condition": "완료 처리 시 처리 결과를 입력하지 않았거나 공백만 입력한 경우",
+          "system_response": "완료 처리하지 않는다.",
+          "user_guidance": null,
+          "recovery": null,
+          "related_features": [
+            "FEAT-004"
+          ]
+        },
+        {
+          "condition": "접수 대기 또는 취소 상태의 요청을 완료로 변경하려는 경우",
+          "system_response": "완료로 변경할 수 없다.",
+          "user_guidance": null,
+          "recovery": null,
+          "related_features": [
+            "FEAT-004"
+          ]
+        },
+        {
+          "condition": "이미 완료된 요청을 다시 완료 처리하는 경우",
+          "system_response": "기존 상태, 처리 결과, 완료 처리자 사번, 실제 작업 완료 일시를 유지한다.",
+          "user_guidance": "이미 처리됐다고 안내한다.",
+          "recovery": null,
+          "related_features": [
+            "FEAT-004"
+          ]
+        }
+      ],
+      "open_considerations": []
+    },
+    "data_rules": {
+      "fields": [
+        {
+          "name": "요청 제목",
+          "purpose": null,
+          "source": "직원이 등록할 때 입력",
+          "format_and_structure": null,
+          "required": true,
+          "related_features": [
+            "FEAT-001",
+            "FEAT-005"
+          ]
+        },
+        {
+          "name": "요청 내용",
+          "purpose": null,
+          "source": "직원이 등록할 때 입력",
+          "format_and_structure": null,
+          "required": true,
+          "related_features": [
+            "FEAT-001",
+            "FEAT-005"
+          ]
+        },
+        {
+          "name": "작업 장소",
+          "purpose": "요청 내역 검색 조건으로 사용한다.",
+          "source": "직원이 등록할 때 입력",
+          "format_and_structure": null,
+          "required": true,
+          "related_features": [
+            "FEAT-001",
+            "FEAT-005"
+          ]
+        },
+        {
+          "name": "신청자 사번",
+          "purpose": "요청을 신청한 직원을 나타내며 직원은 다른 사람의 사번으로 변경할 수 없다.",
+          "source": "로그인한 회사 계정에서 가져옴",
+          "format_and_structure": null,
+          "required": null,
+          "related_features": [
+            "FEAT-001",
+            "FEAT-005"
+          ]
+        },
+        {
+          "name": "신청 일시",
+          "purpose": null,
+          "source": "시스템이 생성",
+          "format_and_structure": "표시 기준은 한국 표준시",
+          "required": null,
+          "related_features": [
+            "FEAT-001",
+            "FEAT-005"
+          ]
+        },
+        {
+          "name": "요청 상태",
+          "purpose": "요청의 현재 진행 상태를 나타낸다.",
+          "source": "최초 상태는 시스템이 생성",
+          "format_and_structure": "접수 대기, 접수, 완료, 취소",
+          "required": null,
+          "related_features": [
+            "FEAT-001",
+            "FEAT-002",
+            "FEAT-003",
+            "FEAT-004",
+            "FEAT-005"
+          ]
+        },
+        {
+          "name": "접수자 사번",
+          "purpose": "요청을 접수한 시설 담당자를 기록하며 접수할 때만 기록한다.",
+          "source": "접수한 시설 담당자의 로그인 계정에서 가져옴",
+          "format_and_structure": null,
+          "required": null,
+          "related_features": [
+            "FEAT-003",
+            "FEAT-005"
+          ]
+        },
+        {
+          "name": "접수 완료 일시",
+          "purpose": "요청이 접수된 일시를 기록하며 접수할 때만 기록한다.",
+          "source": "시스템이 기록",
+          "format_and_structure": "표시 기준은 한국 표준시",
+          "required": null,
+          "related_features": [
+            "FEAT-003",
+            "FEAT-005"
+          ]
+        },
+        {
+          "name": "취소 완료 일시",
+          "purpose": "요청이 취소된 일시를 기록하며 취소할 때만 기록한다. 취소된 요청의 삭제 기간 기준이다.",
+          "source": "시스템에서 기록",
+          "format_and_structure": "표시 기준은 한국 표준시",
+          "required": null,
+          "related_features": [
+            "FEAT-002",
+            "FEAT-005"
+          ]
+        },
+        {
+          "name": "처리 결과",
+          "purpose": "완료 처리 시 작업 처리 결과를 저장하며 시설 담당자가 완료할 때만 입력한다.",
+          "source": "시설 담당자가 완료할 때 입력",
+          "format_and_structure": null,
+          "required": null,
+          "related_features": [
+            "FEAT-004",
+            "FEAT-005"
+          ]
+        },
+        {
+          "name": "완료 처리자 사번",
+          "purpose": "요청을 완료 처리한 시설 담당자를 기록하며 완료 처리 시에만 기록한다.",
+          "source": "처리한 시설 담당자의 로그인 계정에서 가져옴",
+          "format_and_structure": null,
+          "required": null,
+          "related_features": [
+            "FEAT-004",
+            "FEAT-005"
+          ]
+        },
+        {
+          "name": "실제 작업 완료 일시",
+          "purpose": "요청이 완료된 일시를 기록하며 완료 처리 시에만 기록한다. 완료된 요청과 연결된 처리 기록의 삭제 기간 기준이다.",
+          "source": "시스템이 기록",
+          "format_and_structure": "표시 기준은 한국 표준시",
+          "required": null,
+          "related_features": [
+            "FEAT-004",
+            "FEAT-005"
+          ]
+        }
+      ],
+      "storage_and_management": "완료된 요청과 연결된 처리 기록은 실제 작업 완료 일시로부터 90일 뒤 삭제하고, 취소된 요청은 취소 완료 일시로부터 30일 뒤 삭제한다.\n접수 대기와 접수 상태의 요청은 자동 삭제 대상에서 제외한다.\n모든 일시의 표시와 보관 기간 판단 기준은 한국 표준시로 한다.\n접수 기록은 접수할 때만, 취소 완료 일시는 취소할 때만 기록한다.\n처리 결과는 시설 담당자가 완료할 때만 입력하고, 완료 처리자 사번과 실제 작업 완료 일시는 완료 처리 시에만 기록한다.",
+      "input_validation": "요청 제목, 요청 내용, 작업 장소는 필수이며 공백만 입력한 값도 허용하지 않는다.\n완료 처리 시 처리 결과를 반드시 입력해야 하며 공백만 입력하면 완료 처리하지 않는다.\n직원은 신청자 사번을 다른 사람의 사번으로 변경할 수 없다.",
+      "error_and_integrity_handling": "여러 시설 담당자가 동시에 같은 요청을 접수해도 상태 변경과 접수 기록은 한 번만 반영되어야 한다."
+    },
+    "release_plan": {
+      "milestones": [],
+      "pre_launch_checks": [],
+      "post_launch_checks": [],
+      "glossary_and_references": []
+    }
+  },
+  "request": {
+    "actions": [
+      {
+        "action": "requirements",
+        "source_text": "완료된 요청과 연결된 처리 기록의 보관 기간만 실제 작업 완료 일시로부터 90일에서 60일로 변경해 줘. 취소된 요청의 30일 보관과 접수 대기·접수 상태의 자동 삭제 제외 조건은 유지해.",
+        "query_kind": "unknown",
+        "subject": null,
+        "target_id": null,
+        "item_ids": [],
+        "ordinal": null,
+        "all_items": false,
+        "optional_recommendation": false,
+        "recommendation_kinds": [],
+        "technology_areas": [],
+        "patch_areas": [],
+        "feature_ids": [],
+        "depends_on": []
+      },
+      {
+        "action": "read",
+        "source_text": "변경된 보관 정책",
+        "query_kind": "retention",
+        "subject": null,
+        "target_id": null,
+        "item_ids": [],
+        "ordinal": null,
+        "all_items": false,
+        "optional_recommendation": false,
+        "recommendation_kinds": [],
+        "technology_areas": [],
+        "patch_areas": [],
+        "feature_ids": [],
+        "depends_on": [
+          0
+        ]
+      },
+      {
+        "action": "read",
+        "source_text": "요청 취소 기능의 완료 기준",
+        "query_kind": "criteria",
+        "subject": "FEAT-002",
+        "target_id": null,
+        "item_ids": [],
+        "ordinal": null,
+        "all_items": false,
+        "optional_recommendation": false,
+        "recommendation_kinds": [],
+        "technology_areas": [],
+        "patch_areas": [],
+        "feature_ids": [],
+        "depends_on": []
+      },
+      {
+        "action": "read",
+        "source_text": "기술 스택",
+        "query_kind": "technology",
+        "subject": null,
+        "target_id": null,
+        "item_ids": [],
+        "ordinal": null,
+        "all_items": false,
+        "optional_recommendation": false,
+        "recommendation_kinds": [],
+        "technology_areas": [],
+        "patch_areas": [],
+        "feature_ids": [],
+        "depends_on": []
+      },
+      {
+        "action": "document-status",
+        "source_text": "기획서 상태",
+        "query_kind": "unknown",
+        "subject": null,
+        "target_id": null,
+        "item_ids": [],
+        "ordinal": null,
+        "all_items": false,
+        "optional_recommendation": false,
+        "recommendation_kinds": [],
+        "technology_areas": [],
+        "patch_areas": [],
+        "feature_ids": [],
+        "depends_on": []
+      }
+    ],
+    "clarification": null
+  },
+  "first_review": {
+    "valid": true,
+    "issues": [],
+    "coverage": [
+      {
+        "source_ref": 0,
+        "facts": [
+          {
+            "description": "완료된 요청과 연결된 처리 기록의 보관 기간을 실제 작업 완료 일시 기준 90일에서 60일로 변경한다.",
+            "disposition": "represented",
+            "targets": [
+              {
+                "path": "data_rules.storage_and_management",
+                "item": null
+              }
+            ],
+            "reason": "storage_and_management 첫 문장이 '실제 작업 완료 일시로부터 60일 뒤 삭제'로 변경되었고 기산점 및 대상은 유지되었다."
+          }
+        ]
+      },
+      {
+        "source_ref": 1,
+        "facts": [
+          {
+            "description": "취소된 요청의 30일 보관(취소 완료 일시 기준)과 접수 대기·접수 상태 요청의 자동 삭제 제외 조건을 유지한다.",
+            "disposition": "represented",
+            "targets": [
+              {
+                "path": "data_rules.storage_and_management",
+                "item": null
+              }
+            ],
+            "reason": "취소된 요청 30일 삭제와 접수 대기·접수 상태 자동 삭제 제외 문장이 변경 없이 보존되었다."
+          }
+        ]
+      }
+    ],
+    "data_reviews": [],
+    "field_reviews": [],
+    "coverage_issues": [],
+    "scope_issues": [],
+    "intent": "requirements",
+    "question_ids": []
+  },
+  "erroneous_audit": {
+    "facts": [
+      {
+        "fact_id": "S0-F0",
+        "source_ref": 0,
+        "claim": "완료된 요청과 연결된 처리 기록의 보관 기간은 실제 작업 완료 일시로부터 90일에서 60일로 변경되며, 이 변경은 완료된 요청의 처리 기록에만 적용된다.",
+        "disposition": "required",
+        "feature_ids": [
+          "FEAT-004"
+        ],
+        "quotes": [
+          "완료된 요청과 연결된 처리 기록의 보관 기간만 실제 작업 완료 일시로부터 90일에서 60일로 변경해 줘."
+        ],
+        "reason": "작업 완료 기능에 직접 귀속되는 검증 가능한 수치·기준 시점·대상 조건이다. 보관 기간은 실제 작업 완료 일시로부터 60일이며, 다른 요청 상태에는 적용되지 않는다."
+      },
+      {
+        "fact_id": "S1-F0",
+        "source_ref": 1,
+        "claim": "취소된 요청의 처리 기록은 기존대로 30일 보관을 유지한다.",
+        "disposition": "required",
+        "feature_ids": [
+          "FEAT-002"
+        ],
+        "quotes": [
+          "취소된 요청의 30일 보관"
+        ],
+        "reason": "요청 취소 기능에 직접 귀속되는 명시적 보관 기간 조건이다. 유지 대상이므로 변경하지 않고 30일을 보존한다."
+      },
+      {
+        "fact_id": "S1-F1",
+        "source_ref": 1,
+        "claim": "접수 대기 및 접수 상태의 요청은 자동 삭제 대상에서 제외하는 조건을 유지한다.",
+        "disposition": "required",
+        "feature_ids": [
+          "FEAT-001",
+          "FEAT-003"
+        ],
+        "quotes": [
+          "접수 대기·접수 상태의 자동 삭제 제외 조건은 유지해."
+        ],
+        "reason": "접수 대기와 접수 상태에 적용되는 명시적 자동 삭제 제외 경계 조건이다. 요청 등록 후 대기 상태와 작업 접수 상태에 각각 직접 적용된다."
+      }
+    ],
+    "review": {
+      "checks": [
+        {
+          "fact_id": "S0-F0",
+          "decision": "missing",
+          "bindings": [],
+          "missing_feature_ids": [
+            "FEAT-004"
+          ],
+          "source_quotes": [
+            "완료된 요청과 연결된 처리 기록의 보관 기간만 실제 작업 완료 일시로부터 90일에서 60일로 변경해 줘."
+          ],
+          "reason": "60일 보관(실제 작업 완료 일시 기준)은 data_rules.storage_and_management와 필드 설명에만 있다. FEAT-004의 done_criteria 7개 어디에도 완료된 요청의 처리 기록을 실제 작업 완료 일시로부터 60일 뒤 삭제한다는 기준이 없다."
+        },
+        {
+          "fact_id": "S1-F0",
+          "decision": "missing",
+          "bindings": [],
+          "missing_feature_ids": [
+            "FEAT-002"
+          ],
+          "source_quotes": [
+            "취소된 요청의 30일 보관"
+          ],
+          "reason": "취소된 요청의 30일 보관(취소 완료 일시 기준)은 storage_and_management와 필드 목적에만 있다. FEAT-002의 done_criteria에는 30일 보관 또는 삭제 기준이 없다. 취소 완료 일시 기록 기준만 있어 보관 기간 조건은 충족되지 않는다."
+        },
+        {
+          "fact_id": "S1-F1",
+          "decision": "missing",
+          "bindings": [],
+          "missing_feature_ids": [
+            "FEAT-001",
+            "FEAT-003"
+          ],
+          "source_quotes": [
+            "접수 대기·접수 상태의 자동 삭제 제외 조건은 유지해."
+          ],
+          "reason": "접수 대기와 접수 상태 요청을 자동 삭제 대상에서 제외한다는 내용은 storage_and_management에만 있다. FEAT-001과 FEAT-003의 done_criteria에는 이 제외 조건이 없다. FEAT-001의 중복 요청 기준은 접수 대기·접수 상태를 언급하지만 자동 삭제 제외와는 다른 조건이다."
+        }
+      ],
+      "additional_conditions": []
+    }
+  }
+}

@@ -1,4 +1,5 @@
-"""필수 요구사항과 부족한 항목, 질문 상태를 관리한다."""
+# 필수 정보와 질문의 현재값·답변·보류·종료 이력을 관리하고 추가 확인 대상을 계산한다.
+
 
 import re
 from typing import Literal
@@ -6,19 +7,22 @@ from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 from core.planning_schema import ProjectState, Question, Target, Template, RequiredAnswerRecord
 from questions.decision_flow import BEHAVIOR, PERMISSION, assessment_issue, one_decision, question_basis, usable_target
 
-KEYS = ('purpose', 'users', 'features', 'behavior', 'scope')
+# 사용자 확인형 필수 조건과 승인형 필수 조건을 분리한다.
+KEYS = ('purpose', 'users', 'features', 'behavior', 'scope', 'platform')
 LEGACY_KEYS = ('done', 'technology')
 ROW_KEYS = {'behavior', 'scope', 'done'}
 PREFIX = '[필수확인:'
 
+# `RequiredQuestion`의 key · row_id · question · priority · decision_topics 필드와 검증 계약을 정의한다.
 class RequiredQuestion(BaseModel):
     model_config = ConfigDict(extra='forbid')
-    key: Literal['purpose','users','features','behavior','scope','done','technology']
+    key: Literal['purpose','users','features','behavior','scope','platform','done','technology']
     row_id: str | None
     question: str
     priority: int | None = Field(default=None, ge=0, le=100)
     decision_topics: list[str] = Field(default_factory=list)
 
+# `DynamicQuestion`의 path · row_id · question · reason · priority 필드와 검증 계약을 정의한다.
 class DynamicQuestion(BaseModel):
     model_config = ConfigDict(extra='forbid')
     path: str
@@ -30,6 +34,7 @@ class DynamicQuestion(BaseModel):
     basis: str | list[str] | None = None
     decision_topics: list[str] = Field(default_factory=list)
 
+# `ExistingQuestionDecision`의 question_id · needed · priority · basis 필드와 검증 계약을 정의한다.
 class ExistingQuestionDecision(BaseModel):
     model_config = ConfigDict(extra='forbid')
     question_id: str
@@ -37,6 +42,7 @@ class ExistingQuestionDecision(BaseModel):
     priority: int = Field(ge=0, le=100)
     basis: str | list[str] | None = None
 
+# `RequiredAssessment`의 _question_revisions · _queue_tiers · _new_question_tiers · questions · dynamic_questions 필드와 검증 계약을 정의한다.
 class RequiredAssessment(BaseModel):
     model_config = ConfigDict(extra='forbid')
     _question_revisions: list[dict] = PrivateAttr(default_factory=list)
@@ -47,6 +53,7 @@ class RequiredAssessment(BaseModel):
     existing_decisions: list[ExistingQuestionDecision] = Field(default_factory=list)
 
 
+# `QuestionMeaningCheck`의 input_key · action · decisions · output_keys · reason 필드와 검증 계약을 정의한다.
 class QuestionMeaningCheck(BaseModel):
     model_config = ConfigDict(extra='forbid')
     input_key: str
@@ -56,6 +63,7 @@ class QuestionMeaningCheck(BaseModel):
     reason: str
 
 
+# `QuestionDecisionAudit`의 output_key · missing_decision · known_fact_refs · why_user_decision 필드와 검증 계약을 정의한다.
 class QuestionDecisionAudit(BaseModel):
     model_config = ConfigDict(extra='forbid')
     output_key: str
@@ -64,6 +72,7 @@ class QuestionDecisionAudit(BaseModel):
     why_user_decision: str
 
 
+# `QuestionSemanticReview`의 assessment · checks · issues · decision_audits · missing_questions 필드와 검증 계약을 정의한다.
 class QuestionSemanticReview(BaseModel):
     model_config = ConfigDict(extra='forbid')
     assessment: RequiredAssessment
@@ -77,12 +86,14 @@ class QuestionSemanticReview(BaseModel):
 QUESTION_REVIEW_AREAS=(*KEYS,'security','legal','external_contract','irreversible','core_intent')
 
 
+# `MissingQuestionCheck`의 output_key · reason 필드와 검증 계약을 정의한다.
 class MissingQuestionCheck(BaseModel):
     model_config = ConfigDict(extra='forbid')
     output_key: str
     reason: str
 
 
+# `QuestionCoverageCheck`의 area · status · output_keys · reason 필드와 검증 계약을 정의한다.
 class QuestionCoverageCheck(BaseModel):
     model_config = ConfigDict(extra='forbid')
     area: str
@@ -94,14 +105,14 @@ class QuestionCoverageCheck(BaseModel):
 QuestionSemanticReview.model_rebuild()
 
 
+# 필수 정보 판정 결과에서 실제 추가 확인 질문을 구성한다.
 def assessment_questions(assessment):
-    """questions 관련 작업을 수행한다"""
     return {**{f'required:{i}':q for i,q in enumerate(assessment.questions)},
             **{f'dynamic:{i}':q for i,q in enumerate(assessment.dynamic_questions)}}
 
 
+# 독립 질문 검토의 참조·범위·판정을 확인하고 문장의 의미를 Python으로 다시 해석하지 않는다.
 def question_review_issues(original, review, known_facts=None, *, required=False, require_all_areas=True):
-    """Validate an independent semantic verdict without parsing question meaning."""
     inputs=assessment_questions(original);outputs=assessment_questions(review.assessment)
     issues=['question_semantic:'+issue for issue in review.issues]
     seen=set();assigned=[]
@@ -163,18 +174,18 @@ def question_review_issues(original, review, known_facts=None, *, required=False
     return list(dict.fromkeys(issues))
 
 
+# 필수 질문에서 내부 확인 키를 추출한다.
 def question_key(question: Question) -> str | None:
-    """필수 질문에서 내부 확인 키를 추출한다."""
     if not question.text or not question.text.startswith(PREFIX) or ']' not in question.text:
         return None
     token = question.text.partition(']')[0][len(PREFIX):]
-    if token in ('purpose', 'users', 'features', 'technology') or re.fullmatch(r'(?:behavior|scope|done):FEAT-[0-9]+', token):
+    if token in ('purpose', 'users', 'features', 'technology', 'platform') or re.fullmatch(r'(?:behavior|scope|done):FEAT-[0-9]+', token):
         return token
     return None
 
 
+# 질문의 처리 상태와 원래 답변을 이력에 추가한다.
 def record_required(state, question, status, text=''):
-    """질문의 처리 상태와 원래 답변을 이력에 추가한다."""
     token = question_key(question) or f'decision:{question.id}'
     prior = latest_required(state, token)
     reason = state.dynamic_question_reasons.get(question.id) or (prior.reason if prior else None)
@@ -186,18 +197,20 @@ def record_required(state, question, status, text=''):
         state.next_question = max(state.next_question, int(question.id[1:]) + 1)
 
 
+# 질문 대상의 최신 처리 기록을 찾는다.
 def latest_required(state, token):
-    """질문 대상의 최신 처리 기록을 찾는다."""
     return next((entry for entry in reversed(state.required_answer_history) if entry.token == token), None)
 
 
+# 필수 질문이 실제 저장 가능한 대상과 연결되어 있는지 확인한다.
 def valid_required_target(state, question):
-    """필수 질문이 실제 저장 가능한 대상과 연결되어 있는지 확인한다."""
     token = question_key(question)
     if not token:
         return False
     key, _, public = token.partition(':')
     target = question.target
+    if key == 'platform':
+        return target is not None and target.item is None and target.path == 'release_scope.supported_platforms'
     if key in ('technology', 'features'):
         return target is None
     if key in ('purpose', 'users'):
@@ -213,8 +226,8 @@ def valid_required_target(state, question):
     return key == 'scope' or not scope or scope.value is not False
 
 
+# 필수 확인 대상의 현재 값을 비교 가능한 형태로 반환한다.
 def requirement_value(document, token):
-    """필수 확인 대상의 현재 값을 비교 가능한 형태로 반환한다."""
     key, _, row = token.partition(':')
     scope = document.get('release_scope', {})
     if key == 'purpose':
@@ -223,6 +236,8 @@ def requirement_value(document, token):
         return (document.get('user_problem') or {}).get('target_users')
     if key == 'features':
         return [(f.get('id'), f.get('name')) for f in scope.get('features', []) if f.get('included_in_release') is not False]
+    if key == 'platform':
+        return scope.get('supported_platforms')
     if key == 'technology':
         return [t.get('choice') for t in scope.get('tech_stack', []) if t.get('choice')]
     feature = next((f for f in scope.get('features', []) if f.get('id') == row), None)
@@ -231,40 +246,52 @@ def requirement_value(document, token):
     return feature.get({'behavior':'behavior_and_value', 'scope':'included_in_release', 'done':'done_criteria'}.get(key, ''))
 
 
-def requirement_filled(document, token):
-    """필수 확인 대상에 실질적인 값이 존재하는지 판단한다."""
+# 필수 확인 대상에 실질적인 값이 존재하는지 판단한다.
+def requirement_filled(document, token,state=None):
     value = requirement_value(document, token)
     if token.startswith('scope:'):
         return type(value) is bool
     if token == 'purpose':
         return any(_present(v) for v in value)
+    if token == 'technology':
+        from core.technology_policy import missing_technology_areas
+        return not missing_technology_areas(document,state)
+    if token.startswith('behavior:'):
+        from proposals.proposal_policy import behavior_content_present
+        return behavior_content_present(value)
+    if token.startswith('done:'):
+        from proposals.proposal_policy import completion_sufficient
+        return completion_sufficient(value)
+    if token == 'platform':
+        return isinstance(value, list) and any(isinstance(v, str) and v.strip() for v in value)
     return _present(value)
 
 
+# 값이 비어 있는지 확인한다.
 def _present(value) -> bool:
-    """값이 비어 있는지 확인한다."""
     if not isinstance(value, str):
         return bool(value)
     return bool(value.strip())
 
 
-def requirement_sufficient(document, token):
-    """값의 존재만 확인한다. 의미의 충분성은 모델의 해석·질문 검토가 판단한다."""
-    return requirement_filled(document, token)
+# 값의 존재만 확인한다. 의미의 충분성은 모델의 해석·질문 검토가 판단한다.
+def requirement_sufficient(document, token,state=None):
+    return requirement_filled(document, token,state)
 
 
+# 필수 요구사항의 검토 후보를 수집한다.
 def missing_candidates(document: dict, state: ProjectState) -> list[dict]:
-    """필수 요구사항의 검토 후보를 수집한다."""
     features = (document.get('release_scope') or {}).get('features') or []
     missing = []
+    # 고정 질문 후보를 추가한다.
     def add(key, reason, row_id=None):
-        """고정 질문 후보를 추가한다."""
         token = _token(key, row_id)
-        if token not in state.deferred_required and not requirement_sufficient(document, token):
+        if token not in state.deferred_required and not requirement_sufficient(document, token,state):
             missing.append({'key':key,'row_id':row_id,'reason':reason,'token':token})
     add('purpose', '프로젝트 목적 없음')
     add('users', '주 사용자 없음')
     add('features', '핵심 기능 없음')
+    add('platform', '서비스 제공 환경 없음')
     for item in features:
         row_id = item.get('id')
         if row_id and item.get('included_in_release') is not False:
@@ -273,19 +300,34 @@ def missing_candidates(document: dict, state: ProjectState) -> list[dict]:
     return missing
 
 
+# 승인형 필수 항목은 보류 이력과 무관하게 현재 확정값만 검사한다.
+def missing_required_proposals(document,state=None):
+    missing = []
+    if not requirement_sufficient(document, 'technology',state):
+        missing.append('technology')
+    for feature in (document.get('release_scope') or {}).get('features', []):
+        if feature.get('included_in_release') is True and feature.get('id'):
+            token = 'done:' + feature['id']
+            if not requirement_sufficient(document, token,state):
+                missing.append(token)
+    from proposals.proposal_policy import detail_feature_ids
+    missing.extend('detail:'+fid for fid in detail_feature_ids(document))
+    return missing
+
+
+# 질문 종류와 행을 결합해 확인 키를 만든다.
 def _token(key, row_id):
-    """질문 종류와 행을 결합해 확인 키를 만든다."""
     return f'{key}:{row_id}' if row_id else key
 
 
+# 해결된 필수 질문을 대기 목록에서 정리한다.
 def reconcile_questions(state: ProjectState, candidates: list[dict], document=None) -> None:
-    """해결된 필수 질문을 대기 목록에서 정리한다."""
     active = {item['token'] for item in candidates}
     active.update(question_key(q) for q in state.questions if question_key(q) and question_key(q).split(':',1)[0] in LEGACY_KEYS)
     if document is not None:
         active.update(token for q in state.questions if (token := question_key(q))
                       and valid_required_target(state, q) and one_decision((q.text or '').partition(']')[2])
-                      and requirement_sufficient(document, token))
+                      and requirement_sufficient(document, token,state))
     active.update(question_key(q) for q in state.questions if question_key(q) and (event:=latest_required(state,question_key(q))) and event.status=='reopened' and event.question.id==q.id)
     for q in state.questions:
         token = question_key(q)
@@ -294,9 +336,9 @@ def reconcile_questions(state: ProjectState, candidates: list[dict], document=No
     state.questions = [q for q in state.questions if question_key(q) is None or question_key(q) in active]
 
 
+# 유효하고 중복되지 않는 필수 질문을 등록한다.
 def register_questions(state: ProjectState, document: dict, candidates: list[dict],
                        assessment: RequiredAssessment) -> list[str]:
-    """유효하고 중복되지 않는 필수 질문을 등록한다."""
     allowed = {x['token'] for x in candidates}
     emitted=[]
     for item in assessment.questions:
@@ -315,6 +357,7 @@ def register_questions(state: ProjectState, document: dict, candidates: list[dic
         target = None
         if key == 'users': target=Target(path='user_problem.target_users')
         elif key == 'purpose': target=Target(path='overview.summary')
+        elif key == 'platform': target=Target(path='release_scope.supported_platforms')
         elif key in ROW_KEYS:
             field = {'behavior':'behavior_and_value','scope':'included_in_release','done':'done_criteria'}[key]
             for rid,pid in state.public_ids.items():
@@ -341,14 +384,14 @@ def register_questions(state: ProjectState, document: dict, candidates: list[dic
     return emitted
 
 
+# 값이 실제로 변경된 필수 질문만 해결하거나 다시 검토 대상으로 전환한다.
 def resolve_satisfied_questions(state, document, original, previous_document=None, message='', *, trusted=True):
-    """값이 실제로 변경된 필수 질문만 해결하거나 다시 검토 대상으로 전환한다."""
     if previous_document is None:
         return
     for token in sorted(set(original.resolved_required + original.deferred_required)):
         if requirement_value(document, token) != requirement_value(previous_document, token):
             state.resolved_required = [x for x in state.resolved_required if x != token]
-            if trusted and requirement_sufficient(document, token):
+            if trusted and requirement_sufficient(document, token,state):
                 state.deferred_required = [x for x in state.deferred_required if x != token]
             event=latest_required(state,token)
             if event and event.status in ('answered','deferred') and token not in state.deferred_required:
@@ -364,7 +407,7 @@ def resolve_satisfied_questions(state, document, original, previous_document=Non
             continue
         changed = requirement_value(document, token) != requirement_value(previous_document, token)
         conflict = any(x.kind == 'conflict' and x.target == q.target and q.target is not None for x in state.questions)
-        if trusted and changed and requirement_sufficient(document, token) and not conflict:
+        if trusted and changed and requirement_sufficient(document, token,state) and not conflict:
             state.questions = [x for x in state.questions if x.id != q.id and question_key(x) != token]
             if token not in state.resolved_required:
                 state.resolved_required.append(token)
@@ -374,8 +417,8 @@ def resolve_satisfied_questions(state, document, original, previous_document=Non
     state.questions.sort(key=lambda q: int(q.id[1:]) if re.fullmatch(r'Q[0-9]+', q.id) else 0)
 
 
+# 삭제·출시 제외로 더 이상 유효하지 않은 확인 상태를 정리한다.
 def prune_required_status(state, original, document, message):
-    """삭제·출시 제외로 더 이상 유효하지 않은 확인 상태를 정리한다."""
     active = {f.get('id') for f in document.get('release_scope', {}).get('features', []) if f.get('included_in_release') is not False}
     for token in sorted(set(state.deferred_required + state.resolved_required)):
         key, _, public = token.partition(':')
@@ -402,8 +445,8 @@ def prune_required_status(state, original, document, message):
         state.questions = [x for x in state.questions if x.id != q.id]
 
 
+# 명백히 비어 있는 필수 항목의 최소 질문을 생성한다.
 def essential_fallback_questions(document: dict, candidates: list[dict], state: ProjectState) -> RequiredAssessment:
-    """명백히 비어 있는 필수 항목의 최소 질문을 생성한다."""
     scope = document.get('release_scope') or {}
     features = {f.get('id'): f for f in scope.get('features') or []}
     prompts = {
@@ -413,6 +456,7 @@ def essential_fallback_questions(document: dict, candidates: list[dict], state: 
         'behavior': '이 기능은 어떤 상황에서 어떻게 동작해야 해?',
         'scope': '이 기능은 이번 출시 범위에 포함돼?',
         'done': '이 기능이 완료됐다고 판단할 수 있는 기준을 알려줄래?',
+        'platform': '서비스를 제공할 환경은 무엇이야? (예: PC 웹, 모바일 웹, Android/iOS 앱 등)',
         'technology': '사용할 기술이 정해져 있어? 아직 미정이거나 회사에서 정한 기술이 있다면 알려줘.',
     }
     seen = {question_key(q) for q in state.questions}
@@ -424,7 +468,7 @@ def essential_fallback_questions(document: dict, candidates: list[dict], state: 
         if token in seen or token in state.deferred_required:
 
             continue
-        needed = not requirement_sufficient(document, token)
+        needed = not requirement_sufficient(document, token,state)
         if key in ROW_KEYS and row_id not in features:
             needed = False
         if needed:
@@ -451,25 +495,25 @@ DYNAMIC_FIELDS = frozenset({
 })
 
 
+# 동적 질문의 허용 대상 목록을 구성한다.
 def dynamic_targets(template, state):
-    """동적 질문의 허용 대상 목록을 구성한다."""
     return {target for path in DYNAMIC_FIELDS if path in template.fields
             for rid in ([r for r, row in state.rows.items() if row.path == path.rpartition('.')[0]]
                         if path.rpartition('.')[0] in template.rows else [None])
             if usable_target(template, state, target := Target(path=path, item=rid))}
 
 
+# 제안으로 처리할 기존 질문인지 판별한다.
 def advisory_question(q):
-    """제안으로 처리할 기존 질문인지 판별한다."""
     token=question_key(q)
     if token: return token.split(':',1)[0] in LEGACY_KEYS
     target=q.target or q.answer_hint
     return bool(target and (target.path=='release_scope.features.done_criteria' or target.path.startswith('release_scope.tech_stack.')))
 
 
+# 기존 완료 조건과 기술 질문을 이력에 남긴다.
 def prune_advisory_questions(state, original=None):
 
-    """기존 완료 조건과 기술 질문을 이력에 남긴다."""
     for q in list(state.questions):
         if q.kind=='conflict' or not advisory_question(q):continue
         if not question_key(q) and (original is None or any(old.id==q.id for old in original.questions)):continue
@@ -484,21 +528,16 @@ def prune_advisory_questions(state, original=None):
         state.questions.remove(q)
 
 
+# 공백 차이만 정리하며 다른 문장을 같은 의미라고 추정하지 않는다.
 def question_signature(target, text):
-    """Only normalize whitespace; do not infer semantic equivalence from text."""
     return target, ' '.join((text or '').split())
 
 
+# 같은 내용의 활성·보류 질문이 이미 있으면 기존 질문 ID를 유지한다.
 def dynamic_question_already_known(state, target, text, original=None):
-    """An exact active/deferred question is the same decision, not a new ID.
-
-    A currently answered question is not repeated. If its actual target value
-    later changes, allow a new independently reviewed decision; stale history
-    must not suppress a necessary question forever. No fuzzy text matching.
-    """
     signature=question_signature(target,text)
+    # 질문 대상과 문장 내용을 기존 활성·보류 질문과 정확히 비교한다.
     def matches(q):
-        """matches 관련 작업을 수행한다"""
         content=(q.text or '').partition(']')[2].strip() if question_key(q) else q.text
         return question_signature(q.target or q.answer_hint,content)==signature
     if any(matches(q) for q in [*state.questions,*state.deferred_questions]):
@@ -515,8 +554,8 @@ def dynamic_question_already_known(state, target, text, original=None):
     return False
 
 
+# 검증된 동적 질문을 대기열에 등록한다.
 def register_dynamic_questions(template,state,assessment,original=None):
-    """검증된 동적 질문을 대기열에 등록한다."""
     targets = dynamic_targets(template, state)
     added = []
     for item in assessment.dynamic_questions:
@@ -538,10 +577,10 @@ def register_dynamic_questions(template,state,assessment,original=None):
     return added
 
 
+# 저장 대상의 고정 필수 확인 키를 찾는다.
 def fixed_target_token(state, target):
-    """저장 대상의 고정 필수 확인 키를 찾는다."""
     if not target: return None
-    mapping={'overview.summary':'purpose','user_problem.target_users':'users'}
+    mapping={'overview.summary':'purpose','user_problem.target_users':'users','release_scope.supported_platforms':'platform'}
     if target.path in mapping: return mapping[target.path]
     field=target.path.rpartition('.')[2]
     if target.path.startswith('release_scope.features.') and target.item in state.public_ids:
@@ -550,8 +589,8 @@ def fixed_target_token(state, target):
     return None
 
 
+# 중요 질문을 닫는 근거가 이번 변경에서 새로 확인됐는지 검사한다.
 def question_decision_issues(state, assessment, original=None):
-    """중요 질문을 닫는 근거가 이번 변경에서 새로 확인됐는지 검사한다."""
     from core.planning_logic import locate
     prior = {(r.source,r.digest,r.start,r.end,r.quote) for c in original.cells.values() for r in c.evidence} if original else set()
     fresh = [r for c in state.cells.values() for r in c.evidence
@@ -570,8 +609,8 @@ def question_decision_issues(state, assessment, original=None):
     return issues
 
 
+# 기존 질문의 필요성과 중요도를 갱신한다.
 def apply_question_decisions(state,document,assessment,original=None):
-    """기존 질문의 필요성과 중요도를 갱신한다."""
     blocked = {issue.rpartition(':')[2] for issue in question_decision_issues(state,assessment,original)}
     pairs={d.question_id:d for d in assessment.existing_decisions}
     for q in list(state.questions):
@@ -585,11 +624,11 @@ def apply_question_decisions(state,document,assessment,original=None):
             if not question_basis(state, d.basis, target):
                 continue
         fixed=token or fixed_target_token(state,q.target or q.answer_hint)
-        if fixed and fixed.split(':',1)[0] in KEYS and not requirement_sufficient(document,fixed): continue
+        if fixed and fixed.split(':',1)[0] in KEYS and not requirement_sufficient(document,fixed,state): continue
         if token:
             history=latest_required(state,token)
             if history and history.status=='reopened': continue
-            if token.split(':',1)[0] not in LEGACY_KEYS and not requirement_sufficient(document,token): continue
+            if token.split(':',1)[0] not in LEGACY_KEYS and not requirement_sufficient(document,token,state): continue
             record_required(state,q,'cancelled')
         else:
             if q.id in state.dynamic_question_reasons:
@@ -598,12 +637,12 @@ def apply_question_decisions(state,document,assessment,original=None):
         state.questions.remove(q)
 
 
+# 충돌 및 중요도에 따라 질문 순서를 정한다.
 def rank_questions(state):
 
-    """충돌 및 중요도에 따라 질문 순서를 정한다."""
-    defaults={'purpose':92,'users':88,'features':90,'scope':80,'behavior':75,'done':30,'technology':25}
+    defaults={'purpose':92,'users':88,'features':90,'scope':80,'platform':79,'behavior':75,'done':30,'technology':25}
+    # 질문 정렬 기준을 계산한다.
     def score(q):
-        """질문 정렬 기준을 계산한다."""
         token=question_key(q);key=token.split(':',1)[0] if token else ''
         return (0 if q.kind=='conflict' else 1,
                 -state.question_priorities.get(q.id,defaults.get(key,65)),
@@ -624,8 +663,8 @@ def rank_questions(state):
     state.dynamic_question_reasons={k:v for k,v in state.dynamic_question_reasons.items() if k in keep}
 
 
+# 사라진 동적 질문을 이력에 남긴다.
 def close_removed_dynamic_questions(template, state, original, message):
-    """사라진 동적 질문을 이력에 남긴다."""
     for queue in (state.questions, state.deferred_questions):
         for q in list(queue):
             target = q.target or q.answer_hint
@@ -641,6 +680,6 @@ def close_removed_dynamic_questions(template, state, original, message):
             record_required(state, q, 'cancelled', message)
 
 
+# 현재 표시할 질문 한 개를 반환한다.
 def current_question(state):
-    """현재 표시할 질문 한 개를 반환한다."""
     return state.questions[0] if state.questions else None

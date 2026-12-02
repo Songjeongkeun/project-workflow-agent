@@ -1,18 +1,17 @@
-"""원문 근거와 요구사항의 연결 정보를 관리한다.
+# 원문 인용에 안정적인 근거 ID를 부여하고 변경·검토에 사용된 근거의 실제 위치를 확인한다.
 
-Stable references to existing, validated source spans. No language classification."""
 import json
 from hashlib import sha256
 
 
+# 원문 근거 내용에서 안정적인 식별자를 만든다.
 def evidence_id(ref):
-    """id 관련 작업을 수행한다"""
     identity = json.dumps(ref.model_dump(), sort_keys=True, ensure_ascii=False)
     return 'EV-' + sha256(identity.encode()).hexdigest()[:24]
 
 
+# 저장된 근거를 식별자로 찾을 수 있는 목록을 만든다.
 def evidence_index(state):
-    """index 관련 작업을 수행한다"""
     from core.planning_schema import state_evidence
     result = {}
     for ref in state_evidence(state):
@@ -23,13 +22,13 @@ def evidence_index(state):
     return result
 
 
+# 모델에는 안정적인 근거 참조와 인용만 보내고 전체 출처 정보는 Python에 보존한다.
 def evidence_catalog(state):
-    """Only send the stable reference and quote; full provenance stays in Python."""
     return {key: {'quote': ref.quote} for key, ref in evidence_index(state).items()}
 
 
+# 모델이 지정한 근거 참조를 실제 저장된 원문 근거와 연결한다.
 def bind_evidence(operation, state):
-    """evidence 관련 작업을 수행한다"""
     references = operation.evidence_refs
     index = evidence_index(state) if references else {}
     if len(references) != len(set(references)) or any(key not in index for key in references):
@@ -38,8 +37,8 @@ def bind_evidence(operation, state):
     return operation
 
 
+# 변경 작업에 쓰인 직접 인용과 기존 근거를 수집한다.
 def operation_evidence(operation, source, start, end):
-    """evidence 관련 작업을 수행한다"""
     from core.planning_logic import source_evidence
     current = source_evidence(source, start, end, operation.quotes)
     if not current:
@@ -47,12 +46,8 @@ def operation_evidence(operation, source, start, end):
     return current + [ref for ref in operation._prior_evidence if ref not in current]
 
 
+# 상태를 바꾸기 전에 인용과 과거 근거 참조가 실제로 유효한지 검사한다.
 def turn_operation_grounding(operations, before, source, start, end):
-    """Verify quotes and historical references before any candidate mutation.
-
-    New evidence is generated in Python. Historical references support context,
-    never substitute for a current quote. Return only verified provenance.
-    """
     if not operations:
         return [], []
     index = evidence_index(before)
@@ -76,27 +71,22 @@ def turn_operation_grounding(operations, before, source, start, end):
     return records, issues
 
 
+# 독립 검토에 필요한 실제 원문 근거를 구성한다.
 def review_evidence(ref):
-    """evidence 관련 작업을 수행한다"""
     return {'id': evidence_id(ref), 'quote': ref.quote, 'source': ref.source,
             'digest': ref.digest, 'start': ref.start, 'end': ref.end}
 
 
+# 삭제된 값도 포함해 변경 전후 실제로 검증된 근거를 검토에 제공한다.
 def turn_candidate_evidence(before, after, targets, source):
-    """Expose the actual validated before/after proofs, including deleted values.
-
-    Change history holds deletion/replace proofs even if a cell no longer exists.
-    Keep current-input and historical evidence in separate arrays; do not invent
-    proof for a value absent from the candidate.
-    """
     changes = {}
     for change in after.changes[len(before.changes):]:
         changes.setdefault(change.target.key(), []).extend(change.evidence)
+    # 같은 근거 ID의 중복을 제거해 검토용 인용 목록을 구성한다.
     def pack(refs):
-        """pack 관련 작업을 수행한다"""
         return [review_evidence(ref) for ref in dict((evidence_id(r),r) for r in refs).values()]
+    # 근거의 원문 해시·출처·위치·인용이 이번 입력과 정확히 일치하는지 검사한다.
     def is_current(ref):
-        """current 관련 작업을 판별한다"""
         return (ref.digest == source.digest and ref.source == (source.name or '자연어 입력')
                 and 0 <= ref.start < ref.end <= len(source.text)
                 and source.text[ref.start:ref.end] == ref.quote)

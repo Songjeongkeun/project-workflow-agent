@@ -1,17 +1,10 @@
-"""질문 답변과 요구사항 사이의 일관성을 검사한다.
+# 이번 변경으로 함께 해소되는 관련 질문의 근거를 검토하고 상태에 반영한다.
 
-Guarded resolution of multiple active questions answered by one user turn.
-
-No lexical similarity heuristics and no automatic same-target closure: a second
-independent semantic review must explicitly approve each resolution. Python
-checks that the proposed approval is grounded and that the related question
-shares the main answered target before any state mutation.
-"""
 from questions.required_check import record_required
 
 
+# 함께 해소되는 관련 질문의 대상과 새 근거가 실제 변경에 맞는지 검토한다.
 def verify_related_resolutions(before, candidate, plan, resolutions, source_text):
-    """related resolutions 관련 작업을 수행한다"""
     active = {q.id: q for q in before.questions}
     remaining = {q.id for q in candidate.questions}
     primary = set()
@@ -42,8 +35,8 @@ def verify_related_resolutions(before, candidate, plan, resolutions, source_text
     return accepted, errors
 
 
+# 검증된 관련 질문의 해결 상태를 이력과 함께 반영한다.
 def apply_related_resolutions(candidate, questions, source_text):
-    """related resolutions 관련 작업을 적용한다"""
     for q in questions:
         matches = [x for x in candidate.questions if x.id == q.id]
         if len(matches) != 1:

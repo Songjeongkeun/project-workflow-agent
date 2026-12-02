@@ -8,6 +8,7 @@ Orbit은 매번 대화 전체를 넘기므로, 지난번까지 넘긴 메시지 
 import importlib.util
 import json
 import sys
+from hashlib import sha256
 from pathlib import Path
 
 import config
@@ -25,6 +26,11 @@ _spec.loader.exec_module(agent)
 TEMPLATE = agent.Template(AGENT_DIR / "templates" / "planning-template.json")
 
 
+def _pending(project) -> list:
+    """에이전트가 처리하지 못하고 보류해 둔 입력 목록"""
+    return [r for r in project.read().input_requests if r.status == "pending"]
+
+
 def plan(inp: dict) -> dict:
     pid = inp["project_id"]
     project = agent.Project(STATE_ROOT, f"p{pid}", TEMPLATE, agent.build_processor(TEMPLATE))
@@ -33,15 +39,24 @@ def plan(inp: dict) -> dict:
     cursor = STATE_ROOT / "projects" / f"p{pid}.orbit.json"
     last = json.loads(cursor.read_text(encoding="utf-8"))["last"] if cursor.exists() else 0
     new = [m for m in inp["messages"] if m["sender"] == "user" and m["id"] > last]
-    texts = [m["body"] for m in new] + ([inp["change_request"]] if inp.get("change_request") else [])
-    if not texts:
+    if not new and not inp.get("change_request"):
         raise Exception("새로 반영할 메시지가 없습니다.")
 
+    # (메시지 id, 글) 순서. 변경 요청은 id가 없다
+    items = [(m["id"], m["body"]) for m in new] + ([(None, inp["change_request"])] if inp.get("change_request") else [])
     reply = ""
-    for text in texts:
-        reply = project.turn(text)  # 실패하면 예외 → Orbit이 실패로 기록
-    if new:
-        cursor.write_text(json.dumps({"last": new[-1]["id"]}), encoding="utf-8")
+    for mid, text in items:
+        before = _pending(project)
+        # user_facing=True: 개발자용 반말·명령어 안내 대신 사용자용 문장으로 답한다. 모델 오류는 예외 → Orbit이 실패로 기록
+        reply = project.turn(text, user_facing=True)
+        # 에이전트가 예외 없이 '처리 못 한 입력'으로만 남긴 경우도 실패로 본다 (같은 글이 이미 보류 중이면 새로 쌓이지 않는다)
+        digest = sha256(text.strip().encode("utf-8")).hexdigest()
+        failed = [r for r in _pending(project) if r.id not in {b.id for b in before} or r.digest == digest]
+        if failed:
+            raise Exception("기획서에 반영하지 못한 메시지가 있습니다: " + (failed[0].reason or "원인 미상"))
+        # 메시지 하나를 반영할 때마다 커서를 옮겨, 중간에 실패해도 앞 메시지를 다시 반영하지 않게 한다
+        if mid is not None:
+            cursor.write_text(json.dumps({"last": mid}), encoding="utf-8")
 
     state = project.read()
     planning = TEMPLATE.export(state)

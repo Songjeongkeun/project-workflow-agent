@@ -1,40 +1,53 @@
-"""Python-only project management commands used by the LangGraph command node.
+# 저장된 프로젝트를 대상으로 CLI 명령을 실행하고 원문·질문·문서 상태를 조회한다.
 
-No model call occurs here. The Project object still supplies lock, state, and
-atomic storage; the CLI/UI share this same code path.
-"""
+# Python 코드로만 처리 가능한 조회/관리 명령 실제로 실행(LLM 호출 X)
+
 import json
 import re
 from hashlib import sha256
 from core.planning_logic import question_text
 from questions.required_check import rank_questions, prune_advisory_questions
 from proposals.proposal_flow import handoff_status, proposal_text
+from storage.atomic_io import json_text
 
-
-def json_text(data):
-    return json.dumps(data, ensure_ascii=False, indent=2) + '\n'
-
-
+# 저장된 TXT 원문 목록 및 개별 원문 위치 조회(/sources: 원문 ID와 파일명 반환, /source-DOC: 원문 ID와 파일명 저장 경로 반환)
+# 저장된 TXT 문서의 ID·목록·원문 경로를 개발자용 명령으로 조회한다.
 def source_command(self, message):
-    """저장된 TXT 목록과 원문 경로를 표시한다."""
     rows = (self._read_bytes(self.input_path) or b'').splitlines()
     documents = [row for line in rows if (row := json.loads(line)).get('kind') == 'document']
     if message == '/sources':
-        return '\n'.join(f'[{row["document_id"]}] {row["name"]}' for row in documents) or '저장된 TXT 원문이 없어.'
+        return '\n'.join(f'[{row["document_id"]}] {row["name"]}' for row in documents) or '저장된 TXT 원문이 없습니다.'
     document_id = message.removeprefix('/source').strip().upper()
     if not re.fullmatch(r'DOC-[0-9]{6,}', document_id):
-        raise ValueError('사용법은 /source DOC-000001이야. /sources에서 실제 원문 ID를 확인해 줘.')
+        raise ValueError('사용법은 /source DOC-000001입니다. /sources에서 실제 원문 ID를 확인해주세요.')
     row = next((item for item in documents if item['document_id'] == document_id), None)
     if row is None:
-        raise ValueError('이 프로젝트에서 해당 TXT 원문 ID를 찾을 수 없어.')
+        raise ValueError('이 프로젝트에서 해당 TXT 원문 ID를 찾을 수 없습니다.')
     path = self._source_path(row['sha256'])
     raw = self._read_bytes(path)
     if raw is None or sha256(raw).hexdigest() != row['sha256']:
-        raise ValueError('저장된 TXT 원문을 읽을 수 없거나 내용이 손상됐어.')
+        raise ValueError('저장된 TXT 원문을 읽을 수 없거나 내용이 손상됐습니다.')
     return f'[{document_id}] {row["name"]}\n원문 파일 · {path}'
 
+# 보관된 원문의 해시를 검증하고 내부 저장 경로 없이 원문 내용과 목록을 표시한다.
+def source_view(project, command):
+    from storage.file_reader import decode_text
+    history=[json.loads(line) for line in (project._read_bytes(project.input_path) or b'').splitlines() if line.strip()]
+    if command=='/sources':
+        if not history:return '저장된 원문 입력이 없어요.'
+        
+        return '\n'.join(f"{i}. {row['name'] if row.get('kind')=='document' else row.get('text','')}" for i,row in enumerate(history,1))
+    document_id=command.split(' ',1)[1].upper()
+    row=next((r for r in history if r.get('kind')=='document' and r.get('document_id')==document_id),None)
+    if not row:raise ValueError('원문을 찾을 수 없어요.')
+    raw=project._read_bytes(project._source_path(row['sha256']))
+    if raw is None or sha256(raw).hexdigest()!=row['sha256']:raise ValueError('원문이 손상됐어요.')
+    return row['name']+'\n'+decode_text(raw)
+
+
+# 프로젝트 조회/질문 관리/문서 생성 및 승인 등 CLI 명령 실행(모든 기능을 구현하는 것이 아니라 필요한 함수를 호출해서 실행)
+# CLI 명령 수행
 def execute_command(self, message: str) -> str:
-    """CLI 명령을 처리한다."""
     with self.lock:
         state = self.read()
         if message in ('/sources', '/source') or message.startswith('/source '):
@@ -44,13 +57,13 @@ def execute_command(self, message: str) -> str:
             if message == '/document-status':
                 return json_text(document_status(self.output_path)).rstrip()
             if not self.output_path.is_file() or not state.cells:
-                return '저장된 요구사항이 없어. 먼저 요구사항을 입력해 줘.'
+                return '저장된 요구사항이 없습니다. 요구사항을 입력해주세요.'
             from planning_graph import invoke_document_graph
             action = 'approve' if message == '/approve-document' else 'generate'
             result = invoke_document_graph(self.processor, state, self.output_path, action=action)
             if action == 'approve':
-                return f"기획서를 승인했어.\nPDF · {result['pdf']}\nWord · {result['docx']}"
-            return f"기획서 초안을 생성했어.\nPDF · {result['pdf']}\nWord · {result['docx']}"
+                return f"기획서를 승인했습니다.\nPDF · {result['pdf']}\nWord · {result['docx']}"
+            return f"기획서 초안을 생성했습니다.\nPDF · {result['pdf']}\nWord · {result['docx']}"
         if message == '/state':
             return json_text(state.model_dump(mode='json')).rstrip()
         if message == '/handoff':
@@ -68,13 +81,13 @@ def execute_command(self, message: str) -> str:
             row = next((r for r in state.input_requests
                         if r.id == withdrawal.group(1).upper() and r.status == 'pending'),None)
             if row is None:
-                return '철회할 미처리 입력 ID가 없어. /pending-inputs로 확인해 줘.'
+                return '철회할 미처리 입력 ID가 없습니다. /pending-inputs로 확인해 주세요.'
             if not self.state_path.exists():
-                raise ValueError('저장된 프로젝트 기록이 없어.')
+                raise ValueError('저장된 프로젝트 기록이 없습니다.')
             row.status='withdrawn'
             row.resolved_by=message.strip()
             self._commit(state)
-            return f'{row.id} 요청을 철회했어. 확정 요구사항과 변경 이력은 유지했어.'
+            return f'{row.id} 요청을 철회했습니다. 확정 요구사항과 변경 이력은 유지했습니다.'
         if message == '/question-history':
             latest = {}
             for record in state.required_answer_history:
@@ -87,7 +100,8 @@ def execute_command(self, message: str) -> str:
             lines.extend(f'[{q.id}] 보류 · {question_text(state,q)}' for q in state.deferred_questions)
             return '\n'.join(lines) or '저장된 필수 질문 답변 이력이 없어.'
         if not self.state_path.exists():
-            raise ValueError('저장된 프로젝트 기록이 없어.')
+            raise ValueError('저장된 프로젝트 기록이 없습니다.')
         self._commit(state)
-        return f'요구사항 JSON을 저장했어. {self.output_path}'
+        return f'요구사항 JSON을 저장했습니다. {self.output_path}'
+
 

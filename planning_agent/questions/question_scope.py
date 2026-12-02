@@ -1,74 +1,60 @@
-"""질문 생성·검토 대상 범위를 계산한다.
+# 이전 질문 검토를 재사용할 수 있는지 확인하고 이번 변경과 관련된 질문 문맥을 구성한다.
 
-Question assessment scope, derived from a verified state transition.
-
-No domain words or fuzzy semantic matching.  A small, bound answer can reuse
-an already completed project assessment; an uncertain or broad change cannot.
-The full target registry remains available for real cross-field implications.
-Only the context and source quotes are projected.  Fresh evidence and an
-independent meaning review are required for new dynamic questions in delta mode.
-"""
 from core.planning_schema import FEATURE_LINK_PATHS, REVIEW_VERSION, Target
 
 
+# 질문 참조의 종류와 실제 ID를 비교 키로 구성한다.
 def _ref_key(ref):
-    """key 관련 작업을 수행한다"""
     return (ref.source, ref.digest, ref.start, ref.end, ref.quote)
 
 
+# 요구사항 대상을 현재 질문과 연결한다.
 def _target_q(q):
-    """q 관련 작업을 수행한다"""
     return q.target or q.answer_hint
 
 
+# 지정한 대상의 실제 값을 읽는다.
 def _value(state, key):
-    """value 관련 작업을 수행한다"""
     cell = state.cells.get(key)
     return cell.value if cell else None
 
 
+# 질문 대상의 경로·행을 비교 가능한 키로 만든다.
 def _target_key(key):
-    """key 관련 작업을 수행한다"""
     path, _, item = key.partition('@')
     return Target(path=path, item=item or None)
 
 
+# 실제로 종료된 최신 질문 ID만 모으고 보류·재개 질문은 제외한다.
 def latest_terminal_ids(state):
-    """Only durable, actually closed questions. Deferred/reopened are not closed."""
     latest = {event.question.id: event for event in state.required_answer_history}
     open_ids = {q.id for q in [*state.questions, *state.deferred_questions]}
     return {qid for qid,event in latest.items()
             if event.status in ('answered','cancelled','superseded') and qid not in open_ids}
 
 
+# 이번 변경이 좁은 대상만으로 검토할 수 없는 범위인지 확인한다.
 def _broad(target):
-    """broad 관련 작업을 수행한다"""
     return (target.path.startswith(('overview.', 'user_problem.'))
             or (target.path.startswith('release_scope.') and target.path!='release_scope.features.behavior_and_value')
             or target.path in {'goals.expected_change','user_experience.flow'})
 
 
+# 현재 상태를 전체 질문 검토 문맥으로 구성한다.
 def _full(reason, targets, evidence, context):
-    """full 관련 작업을 수행한다"""
     return targets, evidence, {**context,'question_scope':{'mode':'full','reason':reason}}, None
 
 
+# 기존 질문 검토가 현재 요구사항 버전을 대상으로 검증됐는지 확인한다.
 def verified_assessment_base(template, original, state):
-    """assessment base 관련 작업을 수행한다"""
     from proposals.proposal_flow import digest
     return (bool(original.cells) and not original.assessment_pending and not state.assessment_pending
             and original.source_review_status=='verified' and original.source_review_version==REVIEW_VERSION
             and original.source_review_digest==digest(template.export(original)))
 
 
+# 보류·재개만으로 사실 결정 범위가 달라지지 않았는지 확인한다.
 def can_reuse_queue_assessment(template,original,state,candidates,*,explicit_queue_command=False,verified_turn=False):
-    """Deferral/reopening alone does not create a new factual decision scope.
-
-    Only reuse a complete, current assessment. Nothing is inferred from natural
-    language keywords: a verified durable queue-transition record (or an actual
-    explicit queue command) is necessary. Missing fixed requirements still need
-    an assessment/fallback if no pending question already covers them.
-    """
     from questions.required_check import question_key
     if not verified_assessment_base(template,original,state):return False
     if (original.cells!=state.cells or original.rows!=state.rows or original.public_ids!=state.public_ids
@@ -83,18 +69,13 @@ def can_reuse_queue_assessment(template,original,state,candidates,*,explicit_que
     return all(c['token'] in covered for c in candidates)
 
 
+# 이번 변경 관련 질문 문맥과 허용된 새 근거를 구성하며 필요하면 전체 검토로 전환한다.
 def project_context(template, state, targets, evidence, context, *, original, enabled):
-    """Return scoped context + allowed fresh evidence keys (None for full review).
-
-    Keep all allowed target keys so a genuinely new cross-field implication can
-    be raised.  Deterministic scope is a guard on newly generated questions,
-    not an attempt to classify the domain or declare a decision resolved.
-    """
     from planning_agent import windows
 
     context={**context,'closed_question_ids':sorted(latest_terminal_ids(state))}
+    # 전체 질문 범위를 구성해 반환한다.
     def full(reason):
-        """전체 질문 범위를 구성해 반환한다."""
         return _full(reason,targets,evidence,context)
     if not enabled or not original.cells:
         return full('initial_or_nonlocal_turn')
@@ -159,8 +140,8 @@ def project_context(template, state, targets, evidence, context, *, original, en
     basis.update(ref.quote for q in question_items for ref in q.evidence)
     basis.update(ref.quote for key in question_targets if key in state.cells for ref in state.cells[key].evidence)
     basis.update(fresh)
+    # 긴 인용을 겹치는 구간으로 나눠 실제 근거 범위와 비교한다.
     def spans(quotes):
-        """spans 관련 작업을 수행한다"""
         return {piece for quote in quotes for piece in
                 ([quote] if len(quote)<=400 else [quote[a:b].strip() for a,b in windows(quote,400,40)]) if piece.strip()}
     allowed_quotes=spans(basis)
@@ -179,12 +160,12 @@ def project_context(template, state, targets, evidence, context, *, original, en
         'features':[{k:f.get(k) for k in ('id','name','included_in_release')}
                     for f in document['release_scope'].get('features',[])],
     }
+    # 실제 필드·행 대상을 표시 이름과 공개 ID로 구성한다.
     def address(key):
-        """address 관련 작업을 수행한다"""
         t=_target_key(key);row=state.rows.get(t.item)
         return {'path':t.path,'row_label':row.label if row else None,'public_id':state.public_ids.get(t.item)}
+    # 질문의 실제 대상·현재값·행 이름을 검토 문맥으로 구성한다.
     def q_context(q):
-        """context 관련 작업을 수행한다"""
         t=_target_q(q)
         return {'id':q.id,'kind':q.kind,'text':q.text,'target':t.model_dump() if t else None,
                 'target_value':_value(state,t.key()) if t else None,

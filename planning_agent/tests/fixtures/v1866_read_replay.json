@@ -1,0 +1,483 @@
+{
+  "queries": [
+    {
+      "text": "교육 신청 기능의 완료 조건만 보여줘.",
+      "source_digest": "f114071b0ef862a1dde673b9f6cd8ba2cbd3eaf4a3d5e5dd6cf484a2d41bd8f8",
+      "old_route": "interpret"
+    },
+    {
+      "text": "교육 신청 내역의 보관 및 삭제 정책을 알려줘.",
+      "source_digest": "5a8cfb11945b0110ebf1262c150133d63561eb71adcf7646a204e6a4fdc8b2a0",
+      "old_route": "interpret"
+    },
+    {
+      "text": "지금까지 확정된 데이터 항목을 모두 보여줘.",
+      "source_digest": "b9d1d7b03f24ef227b47b108505794a9d2f9d0ec39439f1286f24ea651511613",
+      "old_route": "interpret"
+    }
+  ],
+  "requirements": {
+    "overview": {
+      "project_name": "사내 교육 신청 관리 서비스",
+      "team_name": null,
+      "team_members": [],
+      "written_on": null,
+      "summary": "사내 직원을 대상으로 교육 신청 및 관리 업무를 효율화하기 위한 웹서비스. 이번 출시에는 로그인, 교육 목록 조회, 교육 신청, 신청 취소, 교육 등록, 신청자 명단 조회 기능을 포함한다."
+    },
+    "user_problem": {
+      "target_users": "사내 직원",
+      "usage_context": null,
+      "current_method": "직원들은 이메일로 교육을 신청하고, 교육 담당자가 신청 내역을 수작업으로 관리하고 있다.",
+      "pain_points": "중복 신청과 정원 초과 문제가 발생한다.",
+      "evidence": []
+    },
+    "goals": {
+      "expected_change": "사내 직원의 교육 신청 및 관리 업무를 효율화한다.",
+      "metrics": []
+    },
+    "release_scope": {
+      "features": [
+        {
+          "id": "FEAT-001",
+          "name": "로그인",
+          "behavior_and_value": "직원은 사번과 비밀번호로 로그인한다.",
+          "priority": null,
+          "included_in_release": true,
+          "done_criteria": [
+            "올바른 계정 정보를 입력하면 로그인에 성공한다.",
+            "잘못된 정보를 입력하면 로그인을 차단한다."
+          ]
+        },
+        {
+          "id": "FEAT-002",
+          "name": "교육 목록 조회",
+          "behavior_and_value": "교육 목록에서 교육명, 교육 일시, 신청 가능 인원, 신청 마감일을 확인할 수 있다.",
+          "priority": null,
+          "included_in_release": true,
+          "done_criteria": [
+            "교육 목록에서 교육명, 교육 일시, 신청 가능 인원, 신청 마감일을 모두 확인할 수 있다."
+          ]
+        },
+        {
+          "id": "FEAT-003",
+          "name": "교육 신청",
+          "behavior_and_value": "직원은 신청 마감 전까지 교육을 신청할 수 있고, 신청에 성공하면 신청 가능 인원이 한 명 감소한다.\n동일 교육에 중복 신청하거나 신청 마감일이 지났거나 정원에 도달한 경우 신청을 차단한다.\n두 직원이 마지막 남은 한 자리에 동시에 신청하면 한 명만 신청에 성공한다.",
+          "priority": null,
+          "included_in_release": true,
+          "done_criteria": [
+            "신청 마감 전 신청에 성공하면 신청 가능 인원이 한 명 감소한다.",
+            "동일 교육에 중복 신청하면 신청을 차단한다.",
+            "신청 마감일이 지난 경우 신청을 차단한다.",
+            "정원에 도달한 경우 신청을 차단한다.",
+            "두 직원이 마지막 남은 한 자리에 동시에 신청하면 한 명만 신청에 성공한다."
+          ]
+        },
+        {
+          "id": "FEAT-004",
+          "name": "신청 취소",
+          "behavior_and_value": "직원은 신청 마감 전까지 본인의 신청을 취소할 수 있고, 취소에 성공하면 신청 가능 인원이 한 명 증가한다.\n다른 직원의 신청을 취소하거나 신청 마감 이후 취소하는 것은 차단한다.",
+          "priority": null,
+          "included_in_release": true,
+          "done_criteria": [
+            "신청 마감 전 본인의 신청을 취소하면 신청 가능 인원이 한 명 증가한다.",
+            "다른 직원의 신청을 취소하는 것은 차단한다.",
+            "신청 마감 이후 취소하는 것은 차단한다."
+          ]
+        },
+        {
+          "id": "FEAT-005",
+          "name": "교육 등록",
+          "behavior_and_value": "교육 담당자는 교육명, 교육 시작일시, 종료일시, 정원, 신청 마감일을 입력해 교육을 등록할 수 있고, 등록에 성공하면 교육 목록에 표시된다.\n시스템은 로그인한 계정의 교육 담당자 권한을 확인한 후에만 교육 등록을 허용한다.",
+          "priority": null,
+          "included_in_release": true,
+          "done_criteria": [
+            "교육명, 교육 시작일시, 종료일시, 정원, 신청 마감일을 입력해 등록에 성공하면 교육 목록에 표시된다.",
+            "로그인한 계정에 교육 담당자 권한이 없으면 교육 등록을 허용하지 않는다."
+          ]
+        },
+        {
+          "id": "FEAT-006",
+          "name": "신청자 명단 조회",
+          "behavior_and_value": "교육 담당자는 교육별 신청자 명단에서 신청자의 사번, 이름, 신청 일시를 확인할 수 있다.\n시스템은 로그인한 계정의 교육 담당자 권한을 확인한 후에만 신청자 명단 조회를 허용한다.",
+          "priority": null,
+          "included_in_release": true,
+          "done_criteria": [
+            "교육별 신청자 명단에서 신청자의 사번, 이름, 신청 일시를 확인할 수 있다.",
+            "로그인한 계정에 교육 담당자 권한이 없으면 신청자 명단 조회를 허용하지 않는다."
+          ]
+        }
+      ],
+      "out_of_scope": [
+        "교육비 결제",
+        "교육 만족도 조사",
+        "수료증 발급"
+      ],
+      "supported_platforms": [
+        "PC 브라우저",
+        "모바일 브라우저"
+      ],
+      "project_type": "웹서비스",
+      "tech_stack": [
+        {
+          "area": "프론트엔드",
+          "choice": "React",
+          "reason": null,
+          "origin": "explicit"
+        },
+        {
+          "area": "백엔드",
+          "choice": "Spring Boot",
+          "reason": null,
+          "origin": "explicit"
+        },
+        {
+          "area": "데이터베이스",
+          "choice": "PostgreSQL",
+          "reason": null,
+          "origin": "explicit"
+        },
+        {
+          "area": "인증",
+          "choice": "Spring Security 기반 세션 인증",
+          "reason": null,
+          "origin": "explicit"
+        }
+      ],
+      "service_components_and_integrations": null,
+      "access_install_and_run": null
+    },
+    "user_experience": {
+      "flow": null,
+      "screens": [
+        {
+          "id": null,
+          "screen_or_step": "교육 목록",
+          "displayed_information": "교육명, 교육 일시, 신청 가능 인원, 신청 마감일",
+          "input_fields": [],
+          "user_action": null,
+          "next_screen": null,
+          "related_features": [
+            "FEAT-002"
+          ]
+        },
+        {
+          "id": null,
+          "screen_or_step": "신청자 명단",
+          "displayed_information": "교육별 신청자의 사번, 이름, 신청 일시",
+          "input_fields": [],
+          "user_action": "교육 담당자가 교육별 신청자 명단을 확인한다.",
+          "next_screen": null,
+          "related_features": [
+            "FEAT-006"
+          ]
+        }
+      ],
+      "design_links": []
+    },
+    "policies": {
+      "eligibility_and_permissions": "교육 담당자 권한은 인사팀 직원에게만 부여하며, 인사팀 책임자가 해당 권한을 부여하거나 회수할 수 있다.\n시스템은 로그인한 계정의 교육 담당자 권한을 확인한 후에만 교육 등록과 신청자 명단 조회를 허용한다.\n직원은 본인의 신청만 취소할 수 있으며, 다른 직원의 신청을 취소하는 것은 차단한다.",
+      "behavior_and_state_changes": "교육 신청에 성공하면 신청 가능 인원이 한 명 감소한다.\n신청 취소에 성공하면 신청 가능 인원이 한 명 증가한다.\n직원은 신청 마감 전까지 교육을 신청하거나 본인의 신청을 취소할 수 있다.\n교육 등록에 성공하면 해당 교육이 교육 목록에 표시된다.",
+      "exceptions": [
+        {
+          "condition": "잘못된 계정 정보(사번, 비밀번호)를 입력한 경우",
+          "system_response": "로그인을 차단한다.",
+          "user_guidance": null,
+          "recovery": null,
+          "related_features": [
+            "FEAT-001"
+          ]
+        },
+        {
+          "condition": "동일 교육에 중복 신청한 경우",
+          "system_response": "신청을 차단한다.",
+          "user_guidance": null,
+          "recovery": null,
+          "related_features": [
+            "FEAT-003"
+          ]
+        },
+        {
+          "condition": "신청 마감일이 지난 후 교육을 신청한 경우",
+          "system_response": "신청을 차단한다.",
+          "user_guidance": null,
+          "recovery": null,
+          "related_features": [
+            "FEAT-003"
+          ]
+        },
+        {
+          "condition": "정원에 도달한 교육에 신청한 경우",
+          "system_response": "신청을 차단한다.",
+          "user_guidance": null,
+          "recovery": null,
+          "related_features": [
+            "FEAT-003"
+          ]
+        },
+        {
+          "condition": "두 직원이 마지막 남은 한 자리에 동시에 신청한 경우",
+          "system_response": "한 명만 신청에 성공한다.",
+          "user_guidance": null,
+          "recovery": null,
+          "related_features": [
+            "FEAT-003"
+          ]
+        },
+        {
+          "condition": "다른 직원의 신청을 취소하려는 경우",
+          "system_response": "취소를 차단한다.",
+          "user_guidance": null,
+          "recovery": null,
+          "related_features": [
+            "FEAT-004"
+          ]
+        },
+        {
+          "condition": "신청 마감 이후 신청을 취소하려는 경우",
+          "system_response": "취소를 차단한다.",
+          "user_guidance": null,
+          "recovery": null,
+          "related_features": [
+            "FEAT-004"
+          ]
+        },
+        {
+          "condition": "로그인한 계정에 교육 담당자 권한이 없는 경우",
+          "system_response": "교육 등록과 신청자 명단 조회를 허용하지 않는다.",
+          "user_guidance": null,
+          "recovery": null,
+          "related_features": [
+            "FEAT-005",
+            "FEAT-006"
+          ]
+        }
+      ],
+      "open_considerations": []
+    },
+    "data_rules": {
+      "fields": [
+        {
+          "name": "사번",
+          "purpose": "직원 로그인 및 교육별 신청자 명단에서의 신청자 확인",
+          "source": "직원이 로그인 시 입력",
+          "format_and_structure": null,
+          "required": null,
+          "related_features": [
+            "FEAT-001",
+            "FEAT-006"
+          ]
+        },
+        {
+          "name": "비밀번호",
+          "purpose": "직원 로그인 인증",
+          "source": "직원이 로그인 시 입력",
+          "format_and_structure": null,
+          "required": null,
+          "related_features": [
+            "FEAT-001"
+          ]
+        },
+        {
+          "name": "교육명",
+          "purpose": "교육 등록 시 입력하며 교육 목록에서 확인",
+          "source": "교육 담당자가 교육 등록 시 입력",
+          "format_and_structure": null,
+          "required": null,
+          "related_features": [
+            "FEAT-005",
+            "FEAT-002"
+          ]
+        },
+        {
+          "name": "교육 시작일시",
+          "purpose": "교육 등록 시 입력하는 교육 시작 일시",
+          "source": "교육 담당자가 교육 등록 시 입력",
+          "format_and_structure": null,
+          "required": null,
+          "related_features": [
+            "FEAT-005"
+          ]
+        },
+        {
+          "name": "교육 종료일시",
+          "purpose": "교육 등록 시 입력하는 교육 종료 일시",
+          "source": "교육 담당자가 교육 등록 시 입력",
+          "format_and_structure": null,
+          "required": null,
+          "related_features": [
+            "FEAT-005"
+          ]
+        },
+        {
+          "name": "정원",
+          "purpose": "교육 등록 시 입력하며, 정원에 도달하면 신청을 차단하는 기준",
+          "source": "교육 담당자가 교육 등록 시 입력",
+          "format_and_structure": null,
+          "required": null,
+          "related_features": [
+            "FEAT-005",
+            "FEAT-003"
+          ]
+        },
+        {
+          "name": "신청 마감일",
+          "purpose": "교육 목록에서 확인하며, 신청 및 취소 가능 기한의 기준",
+          "source": "교육 담당자가 교육 등록 시 입력",
+          "format_and_structure": null,
+          "required": null,
+          "related_features": [
+            "FEAT-005",
+            "FEAT-002",
+            "FEAT-003",
+            "FEAT-004"
+          ]
+        },
+        {
+          "name": "신청 가능 인원",
+          "purpose": "교육 목록에서 확인하며, 신청 성공 시 한 명 감소하고 취소 성공 시 한 명 증가",
+          "source": null,
+          "format_and_structure": null,
+          "required": null,
+          "related_features": [
+            "FEAT-002",
+            "FEAT-003",
+            "FEAT-004"
+          ]
+        },
+        {
+          "name": "신청자 이름",
+          "purpose": "교육별 신청자 명단에서 신청자 확인",
+          "source": null,
+          "format_and_structure": null,
+          "required": null,
+          "related_features": [
+            "FEAT-006"
+          ]
+        },
+        {
+          "name": "신청 일시",
+          "purpose": "교육별 신청자 명단에서 신청 일시 확인",
+          "source": null,
+          "format_and_structure": null,
+          "required": null,
+          "related_features": [
+            "FEAT-006"
+          ]
+        },
+        {
+          "name": "교육 신청 내역",
+          "purpose": "직원의 교육 신청 기록. 교육 종료일로부터 180일 후 삭제하되 아직 종료되지 않은 교육의 신청 내역은 삭제하지 않는다.",
+          "source": null,
+          "format_and_structure": null,
+          "required": null,
+          "related_features": [
+            "FEAT-003"
+          ]
+        }
+      ],
+      "storage_and_management": "교육 신청 내역은 교육 종료일로부터 180일 후 삭제한다. 아직 종료되지 않은 교육의 신청 내역은 삭제하지 않는다.",
+      "input_validation": "로그인 시 올바른 계정 정보(사번, 비밀번호)를 입력하면 로그인에 성공하고, 잘못된 정보를 입력하면 로그인을 차단한다.",
+      "error_and_integrity_handling": "두 직원이 마지막 남은 한 자리에 동시에 신청하면 한 명만 신청에 성공해야 한다.\n동일 교육에 중복 신청하면 신청을 차단한다."
+    },
+    "release_plan": {
+      "milestones": [],
+      "pre_launch_checks": [],
+      "post_launch_checks": [],
+      "glossary_and_references": []
+    }
+  },
+  "requirements_sha256": "b6820a9090bb8dd11a6271645882d0ee424ba53bc2e38b68ebc6b8c266974be2",
+  "append": {
+    "window_start": 0,
+    "revision": 1,
+    "patch": {
+      "remove": [],
+      "upsert": [
+        {
+          "path": "release_scope.features.done_criteria",
+          "mode": "append",
+          "local_key": "교육 등록",
+          "value": [
+            "교육 담당자 권한이 없는 계정의 교육 등록 접근은 차단한다."
+          ],
+          "quotes": [
+            "시스템은 로그인한 계정의 교육 담당자 권한을 확인한 후에만 교육 등록과 신청자 명단 조회를 허용해야 해."
+          ],
+          "feature_keys": []
+        },
+        {
+          "path": "release_scope.features.done_criteria",
+          "mode": "append",
+          "local_key": "신청자 명단 조회",
+          "value": [
+            "교육 담당자 권한이 없는 계정의 신청자 명단 조회 접근은 차단한다."
+          ],
+          "quotes": [
+            "시스템은 로그인한 계정의 교육 담당자 권한을 확인한 후에만 교육 등록과 신청자 명단 조회를 허용해야 해."
+          ],
+          "feature_keys": []
+        }
+      ]
+    },
+    "changes": [
+      {
+        "path": "release_scope.features.done_criteria",
+        "local_key": "교육 등록",
+        "before": {
+          "path": "release_scope.features.done_criteria",
+          "mode": "set",
+          "local_key": "교육 등록",
+          "value": [
+            "교육명, 교육 시작일시, 종료일시, 정원, 신청 마감일을 입력해 등록에 성공하면 교육 목록에 표시된다."
+          ],
+          "quotes": [
+            "교육 담당자는 교육명, 교육 시작일시, 종료일시, 정원, 신청 마감일을 입력해 교육을 등록할 수 있고 등록에 성공하면 교육 목록에 표시돼야 해."
+          ],
+          "feature_keys": []
+        },
+        "after": {
+          "path": "release_scope.features.done_criteria",
+          "mode": "append",
+          "local_key": "교육 등록",
+          "value": [
+            "교육 담당자 권한이 없는 계정의 교육 등록 접근은 차단한다."
+          ],
+          "quotes": [
+            "시스템은 로그인한 계정의 교육 담당자 권한을 확인한 후에만 교육 등록과 신청자 명단 조회를 허용해야 해."
+          ],
+          "feature_keys": []
+        }
+      },
+      {
+        "path": "release_scope.features.done_criteria",
+        "local_key": "신청자 명단 조회",
+        "before": {
+          "path": "release_scope.features.done_criteria",
+          "mode": "set",
+          "local_key": "신청자 명단 조회",
+          "value": [
+            "교육별 신청자 명단에서 신청자의 사번, 이름, 신청 일시를 확인할 수 있다."
+          ],
+          "quotes": [
+            "교육 담당자는 교육별 신청자 명단에서 신청자의 사번, 이름, 신청 일시를 확인할 수 있어야 해."
+          ],
+          "feature_keys": []
+        },
+        "after": {
+          "path": "release_scope.features.done_criteria",
+          "mode": "append",
+          "local_key": "신청자 명단 조회",
+          "value": [
+            "교육 담당자 권한이 없는 계정의 신청자 명단 조회 접근은 차단한다."
+          ],
+          "quotes": [
+            "시스템은 로그인한 계정의 교육 담당자 권한을 확인한 후에만 교육 등록과 신청자 명단 조회를 허용해야 해."
+          ],
+          "feature_keys": []
+        }
+      }
+    ]
+  },
+  "compound": "답변해야 할 질문이 있는지 확인하고, 이전에 보류한 질문과 현재 AI 제안 목록을 보여준 다음, 기획서 상태와 요구사항 정리가 완료됐는지도 알려줘.",
+  "deferred_question": "인사팀 책임자가 교육 담당자 권한을 부여하거나 회수하는 절차를 이번 출시 서비스 안에서 제공해야 하나요, 아니면 서비스 밖에서 운영 방식으로 처리하나요?"
+}
