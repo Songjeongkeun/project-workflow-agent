@@ -131,6 +131,11 @@ class _Workspace:
     def _git_commit(self, message: str, feature_ids: list[str], paths: list[str]) -> dict:
         # Orbit 커밋 규칙: run-<실행ID>와 기능 ID(FEAT-001)가 들어가야 한다 (guards.check_commit_message)
         msg = f"run-{self.run_id} {' '.join(feature_ids)} A04 완료 조건 테스트 추가"
+        for p in paths:
+            self._path(p)
+        # 지난 회차와 같은 테스트를 다시 쓴 경우: 바뀐 것이 없으면 커밋하지 않고 지금 커밋을 쓴다
+        if not gitops.git(self.root, "status", "--porcelain", "--", *paths):
+            return {"sha": gitops.git(self.root, "rev-parse", "HEAD")}
         if self.remote:
             return {"sha": self.remote.commit(msg)}
         for p in paths:
@@ -163,6 +168,21 @@ def _tech_spec(planning: dict, spec: dict | None) -> str:
         slim = {k: v for k, v in spec.items() if k not in ("work_plan", "base_sha", "spec_problems")}
         parts.append("A03 기술 명세:\n" + json.dumps(slim, ensure_ascii=False, indent=2))
     return "\n\n".join(parts)
+
+
+A04_PREFIX = "test_a04_"
+
+
+def _own_test_files(plan: dict) -> dict:
+    """A04 테스트를 A03 테스트와 다른 파일에 쓴다 (tests/test_x.py -> tests/test_a04_x.py).
+
+    같은 파일이면 A04는 모델로 기존 파일과 병합하는데, 기존 코드가 그대로 남았는지 보는 검사에 걸리기 쉽다.
+    """
+    for item in plan["items"]:
+        p = PurePosixPath(item["test_file"])
+        if not p.name.startswith(A04_PREFIX):
+            item["test_file"] = str(p.with_name(A04_PREFIX + p.name.removeprefix("test_")))
+    return plan
 
 
 def _repo_context(root: Path, sha: str, spec: dict | None) -> str:
@@ -262,12 +282,16 @@ def _pre(ctx: dict, sha: str) -> dict:
     model = _Model()
 
     # T01 계획 -> T02 코드 작성
-    plan = build_test_plan(criteria, tech_spec, generate_json=model, feature_behaviors=behaviors)
+    plan = _own_test_files(build_test_plan(criteria, tech_spec, generate_json=model, feature_behaviors=behaviors))
     _save(run_id, "test_plan.json", plan)
     drafts = generate_test_drafts(plan, criteria, tech_spec, _repo_context(root, sha, ctx.get("tech_spec")), model, feature_behaviors=behaviors)
 
     # T03 커밋 -> T04 실행·집계 (pytest는 이 서버에서 직접 실행)
     ws = _Workspace(run_id, root)
+    # 지난 회차(수정 반복)의 A04 파일은 이번 계획으로 새로 쓴다. 비워 두면 병합 대신 새 파일처럼 작성된다
+    for path in sorted({item["test_file"] for item in plan["items"]}):
+        if (root / path).is_file():
+            ws._write_file(path, "")
     try:
         test_sha = asyncio.run(commit_test_drafts(ws, sha, criteria, drafts, model))
     except RuntimeError as e:
