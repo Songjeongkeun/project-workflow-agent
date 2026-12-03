@@ -30,6 +30,16 @@ def _pending(project) -> list:
     """에이전트가 처리하지 못하고 보류해 둔 입력 목록"""
     return [r for r in project.read().input_requests if r.status == "pending"]
 
+def _answer_text(project, body: str, question: str | None) -> str:
+    """답변에 질문을 붙인다. 답만 넘기면 에이전트가 "네" 같은 짧은 답을 자기 첫 질문에 대한 답으로 본다."""
+    if not question:
+        return body
+    state = project.read()
+    for q in [*state.questions, *state.deferred_questions]:
+        if agent.question_text(state, q) == question:
+            return f"{q.id}: {body}"  # 에이전트가 정한 답변 형식
+    return f"질문: {question}\n답변: {body}"
+
 # 화면이 있는 서비스로 보는 말 (제공 환경·프로젝트 유형·기술 스택에서 찾는다)
 UI_WORDS = ("웹", "앱", "모바일", "브라우저", "화면", "프론트", "web", "app", "mobile", "browser",
             "frontend", "react", "vue", "angular", "svelte", "next", "flutter", "android", "ios")
@@ -55,10 +65,13 @@ def plan(inp: dict) -> dict:
     if not new and not inp.get("change_request"):
         raise Exception("새로 반영할 메시지가 없습니다.")
 
-    # (메시지 id, 글) 순서. 변경 요청은 id가 없다
-    items = [(m["id"], m["body"]) for m in new] + ([(None, inp["change_request"])] if inp.get("change_request") else [])
+    # (메시지 id, 글, 답한 질문) 순서. 변경 요청은 id와 질문이 없다
+    items = [(m["id"], m["body"], m.get("answers_question")) for m in new]
+    if inp.get("change_request"):
+        items.append((None, inp["change_request"], None))
     reply = ""
-    for mid, text in items:
+    for mid, body, question in items:
+        text = _answer_text(project, body, question)
         before = _pending(project)
         # user_facing=True: 개발자용 반말·명령어 안내 대신 사용자용 문장으로 답한다. 모델 오류는 예외 → Orbit이 실패로 기록
         reply = project.turn(text, user_facing=True)

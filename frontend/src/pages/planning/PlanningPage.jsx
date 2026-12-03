@@ -37,7 +37,7 @@ export default function PlanningPage() {
         <PageTitle title="기획서 검토" />
         <Empty
           title="아직 기획서 초안이 없습니다"
-          description="대화에서 만들 서비스를 설명하면 초안이 만들어집니다."
+          description="대화에서 요구사항 명세서(txt)를 올리면 초안이 만들어집니다."
           action={<Button to={`/projects/${project.id}/chat`}>대화로 가기</Button>}
         />
       </div>

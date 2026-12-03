@@ -123,7 +123,7 @@ export default function ProjectsPage() {
                 autoFocus
               />
             </label>
-            <p className={styles.help}>생성 후 대화에서 만들 서비스를 설명합니다.</p>
+            <p className={styles.help}>생성 후 대화에서 요구사항 명세서(txt)를 올립니다.</p>
 
             {needRepo && (
               <label className={`${styles.field} ${styles.repoField}`}>
