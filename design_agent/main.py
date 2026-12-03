@@ -1,5 +1,5 @@
 # 실행 : python main.py
-# python main.py data/planning.json
+# python main.py data/EQUIPFLOW_TEST02_requirements.json --project-id P001
 
 import json
 import argparse
@@ -30,8 +30,16 @@ def main() -> int:
             "input_file",
             help="입력할 기획서 JSON 파일 경로"
         )
+        parser.add_argument(
+            "--project-id",
+            type=str,
+            default=None,
+            help="상위 제어기에서 전달하는 프로젝트 ID"
+        )
+
         # parse_args : 사용자가 입력한 인자 읽기
         args = parser.parse_args()
+
         # 입력 JSON 파일 경로
         input_path = Path(args.input_file)
 
@@ -49,9 +57,26 @@ def main() -> int:
             input_path.read_text(encoding="utf-8")
         )
 
+        # 프로젝트 ID 확인
+        # 실행 인자 또는 A01 기획서에서 전달받은 ID 사용
+        argument_id = (args.project_id or "").strip()
+        planning_id = (planning.project_id or "").strip()
+
+        # 두 프로젝트 ID가 서로 다른 경우 오류 처리
+        if argument_id and planning_id and argument_id != planning_id:
+            raise ValueError("전달받은 프로젝트 ID와 기획서의 프로젝트 ID가 일치하지 않습니다.")
+
+        project_id = argument_id or planning_id
+
+        # 프로젝트 ID 누락 검사
+        if not project_id:
+            raise ValueError("프로젝트 ID가 제공되지 않았습니다.")
+
         # 화면 계획 생성
-        # TODO: 실제 프로젝트 ID 전달 (임시 P001)
-        screen_plan = generate_screen_plan_with_ai(planning, project_id="P001")
+        screen_plan = generate_screen_plan_with_ai(
+            planning,
+            project_id=project_id
+        )
 
         # 생성된 화면 계획 확인용
         errors = validate_screen_plan(planning, screen_plan)
