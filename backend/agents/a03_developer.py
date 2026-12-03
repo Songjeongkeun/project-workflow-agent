@@ -1,0 +1,118 @@
+"""A03 개발: 저장소 최상위의 code_agent를 Orbit의 developer(ctx) 약속(agents/schemas.py)에 맞춰 부른다.
+
+code_agent 순서: 기술 명세 -> 작업 계획(쓸 수 있는 파일 범위) -> 코드 작성.
+- 작업 계획은 사람 확인 없이 바로 쓴다. 계획 밖 파일은 code_agent가 쓰기를 거부하고, 그 기록을 G3에 넘긴다.
+- 코드는 프로젝트 작업 공간(data/workspaces/p{id})에 쓰고 git으로 커밋해 후보 버전을 만든다.
+- 모델은 ANTHROPIC_API_KEY로 Claude를 쓴다.
+"""
+
+import json
+import sys
+from pathlib import Path
+
+import config
+from workspace_server import gitops
+from workspace_server.guards import workspace_dir
+
+AGENT_DIR = Path(__file__).resolve().parents[2] / "code_agent"
+STATE_DIR = config.DATA_DIR / "code_agent"
+
+sys.path.append(str(AGENT_DIR))
+from code_generator import plan_work, write_code # noqa: E402
+from spec_generator import generate_tech_spec   # noqa: E402
+
+def _criteria(ctx: dict) -> list[dict]:
+    """Orbit 완료 조건 -> code_agent 모양. ID는 Orbit 것을 그대로 사용"""
+
+    return [
+        {"id": c["id"], "feature_id": c.get("feature_id"), "text": c.get("condition") or ""}
+        for c in ctx["criteria"] if c.get("id")
+    ]
+
+def _stack(planning: dict) -> str:
+    """기획서의 사용 기술 표 (planning_agent는 기술 이름을 'choice'에 담는다.)"""
+
+    rows = (planning.get("release_scope") or {}).get("tech_stack") or []
+    lines = []
+    for r in rows:
+        if r.get("choice"):
+            why = f" -{r['reason']}" if r.get("reason") else ""
+            lines.append(f"{r.get('area') or '기술'}: {r['choice']}{why}")
+    return "\n".join(lines) or config.A03_DEFAULT_STACK
+
+def _contract(planning: dict, feedback: list[str]) -> str | None:
+    """실행 방법 설명. 반려 의견이나 실패한 완료 조건이 있으면 뒤에 붙여 모델이 수정"""
+    contract = (planning.get("release_scope") or {}).get("access_install_and_run")
+    parts = [json.dumps(contract, ensure_ascii=False) if isinstance(contract, (dict, list)) else contract]
+    if feedback:
+        parts.append("이번에 고쳐야 할 것 (승인 반려 의견, 실패한 완료 조건):\n" + "\n".join(f"- {f}" for f in feedback))
+    return "\n\n".join(p for p in parts if p) or None
+
+def _commit(root: Path, run_id: int) -> str:
+    """작업 공간을 커밋하고 그 SHA를 돌려준다. 바뀐 것이 없으면 지금 커밋을 그대로 사용"""
+    gitops.ensure_repo(root)
+    gitops.git(root, "add", "-A")
+    if gitops.git(root, "status", "--porcelain"):
+        gitops.git(root, "-c", "user.name=Orbit A03", "-c", "user.email=a03@orbit.local", "commit", "-m", f"A03 실행 {run_id}")
+    return gitops.git(root, "rev-parse", "HEAD")
+
+def _save(run_id: int, name: str, data) -> None:
+    folder = STATE_DIR / f"run{run_id}"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / name).write_text(json.dumps(data ,ensure_ascii=False, indent=2), encoding="utf-8")
+
+# 나중에 통일 시킬 부분
+def _with_release_flag(planning: dict) -> dict:
+    """출시 포함 여부를 code_agent가 보는 included_in_release로 맞춘다.
+    planning_agent는 이미 included_in_release를 쓰므로 그 값을 그대로 두고, 예전 이름(included)만 있을 때 옮긴다"""
+    rs = planning.get("release_scope") or {}
+    feats = [{**f, "included_in_release": f["included_in_release"] if "included_in_release" in f else f.get("included", True)}
+             for f in rs.get("features") or []]
+    return {**planning, "release_scope": {**rs, "features": feats}}
+
+def develop(ctx: dict) -> dict:
+    pid, run_id = ctx["project_id"], ctx["run_id"]
+    planning = _with_release_flag(ctx["planning"])
+    # planning = ctx["planning"]
+    criteria = _criteria(ctx)
+    stack = _stack(planning)
+    contract = _contract(planning, ctx.get("feedback") or [])
+    screen_plan = json.dumps(ctx["screen_plan"], ensure_ascii=False) if ctx.get("screen_plan") else None
+    common = dict(acceptance_criteria=criteria or None, screen_plan=screen_plan, tech_stack=stack, execution_contract=contract)
+
+    # 1) 기술 명세. 다시 개발할 때는 지난 명세를 주어 API 데이터 이름이 바뀌지 않게 한다
+    spec, spec_problems = generate_tech_spec(planning, previous=ctx.get("tech_spec"), **common)
+    _save(run_id, "tech_spec.json", spec)
+
+    # 2) 작업 계획. 계획 자체가 잘못되면 코드를 쓰지 않고 실패로 반환
+    work_plan, plan_problems = plan_work(spec, planning, **common)
+    _save(run_id, "work_plan.json", work_plan)
+    if plan_problems:
+        raise Exception("작업 계획 검증 실패: " + "; ".join(plan_problems))
+
+    # 3) 코드 작성. 작업 계획의 파일만 쓸 수 있다.
+    root = workspace_dir(pid)
+    gitops.ensure_repo(root)
+    try:
+        base_sha = gitops.git(root, "rev-parse", "HEAD")
+    except Exception:
+        base_sha = None
+    code_result, report = write_code(work_plan, spec, planning, str(root), **common)
+    _save(run_id, "report.json", report)
+    if report["missing_files"]:
+        raise Exception("계획한 파일을 다 만들지 못했습니다: " + ", ".join(report["missing_files"]))
+
+    # 4) 커밋 -> 후보 버전
+    sha = _commit(root, run_id)
+
+    planned = report["planned_files"]
+    tech_spec = {**spec, "planned_paths": planned, "work_plan": work_plan, "spec_problems": spec_problems, "base_sha": base_sha}
+    out_of_plan = [{"path": p, "reason": "작업 계획 밖이라 쓰지 않습니다."} for p in report["scope_violations"]]
+
+    notes = []
+    if report["ac_not_referenced"]:
+        notes.append(f"코드에서 찾지 못한 완료 조건 {len(report['ac_not_referenced'])}개")
+    if report["entry_warnings"]:
+        notes.append(f"실행 안내 경고 {len(report['entry_warnings'])}개")
+    summary = f"파일 {len(report['written_files'])}개 작성, 후보 {sha[:12]}" + (f" ({', '.join(notes)})" if notes else "")
+    return {"tech_spec": tech_spec, "candidate_sha": sha, "out_of_plan": out_of_plan, "summary": summary}

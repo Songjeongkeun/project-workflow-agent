@@ -12,7 +12,7 @@ from pathlib import Path
 # 아무 파일도 없는 "빈 트리"의 git 해시. 모든 git 저장소에서 같은 고정 값
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 
-def git(root: Path, *args: str, timeout: int = 60) -> str:
+def git(root: Path, *args: str, timeout: int = 60, env: dict | None = None) -> str:
     """root 폴더에서 `git <args...>`를 실행하고 표준 출력을 돌려준다.
 
     *args: 인자를 몇 개든 받아 튜플로 저장. 예) git(root, "commit", "-m", "메시지")
@@ -26,7 +26,8 @@ def git(root: Path, *args: str, timeout: int = 60) -> str:
         # Windows 기본 인코딩(cp949) 대신 utf-8로 읽는다. 한글 커밋 메시지·파일 이름이 깨지지 않게 한다
         encoding="utf-8",
         errors="replace",
-        timeout=timeout
+        timeout=timeout,
+        env=env
     )
 
     if r.returncode != 0:

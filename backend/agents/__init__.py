@@ -30,3 +30,21 @@ if config.A02_AGENT == "design_agent":
 
     AGENTS["propose_scope"] = a02_designer.propose_scope
     AGENTS["design"] = a02_designer.design
+
+# A03를 실제 code_agent로
+if config.A03_AGENT == "code_agent":
+    from agents import a03_developer
+
+    AGENTS["develop"] = a03_developer.develop
+
+# A04를 실제 test agent로 (배포 전 검사만. 배포 후 검사는 임시 에이전트)
+if config.A04_AGENT == "test_agent":
+    from agents import a04_tester
+
+    AGENTS["test"] = a04_tester.test
+
+# A05를 실제 배포로
+if config.A05_AGENT == "deployer":
+    from agents import a05_deployer
+
+    AGENTS["deploy"] = a05_deployer.deploy

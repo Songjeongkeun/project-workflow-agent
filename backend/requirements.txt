@@ -17,3 +17,6 @@ httpx==0.28.1
 anthropic>=2,<3
 filelock>=3,<4
 python-docx>=1,<2
+
+# A03 code_agent
+pypdf>=4,<6

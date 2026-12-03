@@ -30,6 +30,19 @@ def _pending(project) -> list:
     """에이전트가 처리하지 못하고 보류해 둔 입력 목록"""
     return [r for r in project.read().input_requests if r.status == "pending"]
 
+# 화면이 있는 서비스로 보는 말 (제공 환경·프로젝트 유형·기술 스택에서 찾는다)
+UI_WORDS = ("웹", "앱", "모바일", "브라우저", "화면", "프론트", "web", "app", "mobile", "browser",
+            "frontend", "react", "vue", "angular", "svelte", "next", "flutter", "android", "ios")
+
+def _has_ui(planning: dict) -> bool:
+    """화면이 있는 서비스인지. 화면 목록이 비어도 제공 환경·유형·기술 스택으로 판단한다"""
+    if (planning.get("user_experience") or {}).get("screens"):
+        return True
+    rs = planning.get("release_scope") or {}
+    texts = [*(rs.get("supported_platforms") or []), rs.get("project_type") or ""]
+    texts += [f"{t.get('area') or ''} {t.get('choice') or ''}" for t in rs.get("tech_stack") or []]
+    joined = " ".join(str(t) for t in texts).lower()
+    return any(w in joined for w in UI_WORDS)
 
 def plan(inp: dict) -> dict:
     pid = inp["project_id"]
@@ -58,7 +71,7 @@ def plan(inp: dict) -> dict:
         if mid is not None:
             cursor.write_text(json.dumps({"last": mid}), encoding="utf-8")
 
-    state = project.read()
+    state = project.read()  
     planning = TEMPLATE.export(state)
     return {
         "planning": planning,
@@ -66,7 +79,8 @@ def plan(inp: dict) -> dict:
         "criteria": [
             {"id": f"AC-{f['id'].split('-')[-1]}-{j:02d}", "feature_id": f["id"], "kind": "정상",
              "condition": str(c), "source": f"release_scope.features[{i}].done_criteria",
-             "origin": "명시", "required": True}
+             # 출시 범위 밖 기능의 조건은 필수가 아니다 (A04가 검사하지 않으므로 필수면 배포 전 검사를 통과할 수 없다)
+             "origin": "명시", "required": f.get("included_in_release", True) is not False}
             for i, f in enumerate(planning["release_scope"]["features"]) if f.get("id")
             for j, c in enumerate(f.get("done_criteria") or [], 1)
         ],
@@ -79,5 +93,5 @@ def plan(inp: dict) -> dict:
         "evidence": [],  # 나중에: 근거 → 메시지 번호 연결
         "brief_markdown": "```json\n" + json.dumps(planning, ensure_ascii=False, indent=2) + "\n```",  # 나중에: 기획서 본문
         "reply": reply,
-        "has_ui": bool(planning.get("user_experience", {}).get("screens")),
+        "has_ui": _has_ui(planning),
     }

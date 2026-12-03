@@ -61,6 +61,17 @@ SANDBOX_CPUS = os.getenv("ORBIT_SANDBOX_CPUS", "2")
 # A02 디자인 에이전트:
 A02_AGENT = os.getenv("ORBIT_A02_AGENT", "stub")
 
+# A03 개발 에이전트
+A03_AGENT = os.getenv("ORBIT_A03_AGENT", "stub")
+A03_DEFAULT_STACK = os.getenv("ORBIT_A03_STACK", "화면: React (Vite)\n서버: FastAPI (Python)\n데이터: SQLite")
+
+# A04 테스트 에이전트: "stub"(임시, 기본) 또는 "test_agent"(저장소의 A04, ANTHROPIC_API_KEY 사용). 배포 전 검사만 실제로 한다
+A04_AGENT = os.getenv("ORBIT_A04_AGENT", "stub")
+A04_USE_CONTAINER = os.getenv("ORBIT_A04_USE_CONTAINER", "false") == "true"
+
+# A05 배포 에이전트: "stub"(임시, 기본) 또는 "deployer"(실제 GitHub 게시 + 테스트 환경 배포)
+A05_AGENT = os.getenv("ORBIT_A05_AGENT", "stub")
+
 # -- 게시와 배포 대상 (04 6장, 7.3) --
 # 생성 서비스를 올릴 GitHub 테스트 저장소 "owner/name". 비어 있으면 게시(push)를 막는다
 DEPLOY_REPOSITORY = os.getenv("ORBIT_DEPLOY_REPOSITORY", "")
@@ -112,6 +123,12 @@ NOTIFY_RETRY_SECONDS = 30
 
 # -- GitHub : 게시한 커밋 확인용. 읽기 전용 토큰 --
 GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "")
+# push 전용 토큰 (비우면 GITHUB_TOKEN 사용). 대상 저장소에 Contents 쓰기 권한이 있어야 한다
+GITHUB_PUSH_TOKEN = os.getenv("GITHUB_PUSH_TOKEN", "")
+# true면 새 프로젝트를 만들 때 GitHub에 그 프로젝트의 저장소를 만든다 (토큰 주인 계정 아래).
+# 개발 PC와 테스트에서 실제 저장소가 생기지 않게 기본은 false
+CREATE_REPOSITORY = os.getenv("ORBIT_CREATE_REPOSITORY", "false") == "true"
+REPOSITORY_PRIVATE = os.getenv("ORBIT_REPOSITORY_PRIVATE", "false") == "true"  # 기본은 공개 저장소
 GITHUB_MCP_URL = os.getenv("GITHUB_MCP_URL", "https://api.githubcopilot.com/mcp/")
 
 
