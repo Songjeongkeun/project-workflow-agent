@@ -33,7 +33,8 @@ def _make_scrren_plan(ctx: dict) -> ScreenPlan:
 
 def propose_scope(ctx: dict) -> dict:
     plan = _make_scrren_plan(ctx)
-    record = figma_runner.REGISTRY_DIR / f"p{ctx['project_id']}_UI.json"
+    # design_agent가 프로젝트 ID(P<번호>)별 폴더에 남기는 Figma 기록 (run_codex와 같은 위치)
+    record = figma_runner.get_project_dir(f"P{ctx['project_id']}") / "registry.json"
     if record.exists():
         url = json.loads(record.read_text(encoding="utf-8"))["figma_file_url"]
         changes = "같은 화면 ID의 프레임은 고치고, 없는 화면은 새로 만든다."
