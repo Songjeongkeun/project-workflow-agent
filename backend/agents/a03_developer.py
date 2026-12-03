@@ -21,6 +21,38 @@ sys.path.append(str(AGENT_DIR))
 from code_generator import plan_work, write_code # noqa: E402
 from spec_generator import generate_tech_spec   # noqa: E402
 
+APP_PORT = 8000 # 컨테이너 안 서비스 포트
+
+# 모든 생성 프로젝트가 지킬 Orbit 실행 계약
+ORBIT_CONTRACT = f"""Orbit 실행 계약 (기획서의 실행 방법과 다르면 이것을 우선한다.)
+1. 저장소 최상위 Dockerfile 하나로 서비스 전체(서버와 화면)를 빌드한다. 화면 빌드가 필요하면 다단계 빌드로 같은 이미지에 넣는다.
+2. 컨테이너 안에서 서버는 0.0.0.0:{APP_PORT}에서 듣고, `/`에 화면을, API도 같은 서버가 제공한다.
+3. GET /health는 200과 {{"status": "ok"}}를, GET /version은 {{"sha": 환경 변수 GIT_SHA 값}}을 돌려준다.
+4. docker-compose.yml은 Orbit이 만든다. 작업 계획에 넣거나 직접 쓰지 않는다. 
+5. 외부 DB 없이 SQLite(파일 또는 메모리)를 쓴다. 비밀 값은 환경 변수로 읽되, 없어도 기본값으로 동작한다.
+6. 저장소 최상위 requirements.txt에 실행과 테스트에 필요한 Python 패키지(pytest 포함)를 모두 적는다.
+7. 테스트는 저장소 최상위에서 `python -m pytest`로, 네트워크 없이 통과해야 한다.
+"""
+
+# 실행 계약을 지키려면 필요한 파일.
+DEPLOY_FILES = {
+    "Dockerfile": f"서비스 전체를 빌드하는 이미지. 0.0.0.0:{APP_PORT}에서 실행 (Orbit 실행 계약 1~3)",
+    ".dockerignore": "이미지에 넣지 않을 파일 (.git, node_modules, __pycache__, .orbit 등)",
+    "requirements.txt": "실행.테스트에 필요한 Python 패키지, pytest 포함(Orbit 실행 계약 6)"
+}
+
+# 배포(deploy_local)가 쓰는 파일. ORBIT_PORT와 GIT_SHA는 배포할 때 Orbit이 넘긴다.
+COMPOSE = f"""# Orbit이 만든 파일입니다 (A03). 직접 고치지 마세요.
+services:
+    app: 
+        build: .
+        ports:
+            - "${{ORBIT_PORT}}:{APP_PORT}"
+        environment:
+            GIT_SHA: ${{GIT_SHA}}
+        restart: unless-stopped
+"""
+
 def _criteria(ctx: dict) -> list[dict]:
     """Orbit 완료 조건 -> code_agent 모양. ID는 Orbit 것을 그대로 사용"""
 
@@ -40,13 +72,16 @@ def _stack(planning: dict) -> str:
             lines.append(f"{r.get('area') or '기술'}: {r['choice']}{why}")
     return "\n".join(lines) or config.A03_DEFAULT_STACK
 
-def _contract(planning: dict, feedback: list[str]) -> str | None:
-    """실행 방법 설명. 반려 의견이나 실패한 완료 조건이 있으면 뒤에 붙여 모델이 수정"""
+def _contract(planning: dict, feedback: list[str]) -> str:
+    """실행 계약: Orbit 계약 + 기획서의 실행 방법. 반려 의견이나 실패한 완료 조건이 있으면 뒤에 붙여 모델이 수정"""
     contract = (planning.get("release_scope") or {}).get("access_install_and_run")
-    parts = [json.dumps(contract, ensure_ascii=False) if isinstance(contract, (dict, list)) else contract]
+    parts = [ORBIT_CONTRACT]
+    if contract:
+        parts.append("기획서의 실행 방법:\n" + (json.dumps(contract, ensure_ascii=False) if isinstance(contract, (dict, list)) else str(contract)))
+    # parts = [json.dumps(contract, ensure_ascii=False) if isinstance(contract, (dict, list)) else contract]
     if feedback:
         parts.append("이번에 고쳐야 할 것 (승인 반려 의견, 실패한 완료 조건):\n" + "\n".join(f"- {f}" for f in feedback))
-    return "\n\n".join(p for p in parts if p) or None
+    return "\n\n".join(parts)
 
 def _commit(root: Path, run_id: int) -> str:
     """작업 공간을 커밋하고 그 SHA를 돌려준다. 바뀐 것이 없으면 지금 커밋을 그대로 사용"""
@@ -60,6 +95,13 @@ def _save(run_id: int, name: str, data) -> None:
     folder = STATE_DIR / f"run{run_id}"
     folder.mkdir(parents=True, exist_ok=True)
     (folder / name).write_text(json.dumps(data ,ensure_ascii=False, indent=2), encoding="utf-8")
+
+def _add_deploy_files(work_plan: dict) -> list[str]:
+    """게획에 없는 배포 필수 파일을 첫 작업에 넣는다 (계획이 있어야 code_agent가 사용 가능). 넣은 경로 목록을 반환"""
+    planned = {f["path"].removeprefix("./") for t in work_plan["tasks"] for f in t["files"]}
+    added = [p for p in DEPLOY_FILES if p not in planned]
+    work_plan["tasks"][0]["files"] += [{"path": p, "action": "create", "purpose": DEPLOY_FILES[p]} for p in added]
+    return added
 
 # 나중에 통일 시킬 부분
 def _with_release_flag(planning: dict) -> dict:
@@ -89,6 +131,8 @@ def develop(ctx: dict) -> dict:
     _save(run_id, "work_plan.json", work_plan)
     if plan_problems:
         raise Exception("작업 계획 검증 실패: " + "; ".join(plan_problems))
+    added = _add_deploy_files(work_plan)
+    _save(run_id, "work_plan.json", work_plan)
 
     # 3) 코드 작성. 작업 계획의 파일만 쓸 수 있다.
     root = workspace_dir(pid)
@@ -102,6 +146,9 @@ def develop(ctx: dict) -> dict:
     if report["missing_files"]:
         raise Exception("계획한 파일을 다 만들지 못했습니다: " + ", ".join(report["missing_files"]))
 
+    # 배포 설정은 고정 틀로 Orbit이 사용
+    (root / "docker-compose.yml").write_text(COMPOSE, encoding="utf-8", newline="\n")
+
     # 4) 커밋 -> 후보 버전
     sha = _commit(root, run_id)
 
@@ -114,5 +161,7 @@ def develop(ctx: dict) -> dict:
         notes.append(f"코드에서 찾지 못한 완료 조건 {len(report['ac_not_referenced'])}개")
     if report["entry_warnings"]:
         notes.append(f"실행 안내 경고 {len(report['entry_warnings'])}개")
+    if added:
+        notes.append("계획에 배포 파일 추가: " + ", ".join(added))
     summary = f"파일 {len(report['written_files'])}개 작성, 후보 {sha[:12]}" + (f" ({', '.join(notes)})" if notes else "")
     return {"tech_spec": tech_spec, "candidate_sha": sha, "out_of_plan": out_of_plan, "summary": summary}
