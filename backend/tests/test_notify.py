@@ -84,15 +84,13 @@ def test_events_follow_the_run(client):
     assert ok(client.get(f"/api/projects/{pid}/run", headers=kim))["status"] == "done"
 
     assert sent_events() == [
-        ("project_created", "U_KIM"),                           # 프로젝트 만듦: 만든 사람
         ("member_joined", "U_LEE"), ("member_joined", "U_PARK"), ("member_joined", "U_CHOI"),  # 초대된 멤버
-        ("a01_done", "U_KIM"), ("a01_done", "U_KIM"),          # 초안 v1, v2
+        ("a01_done", "U_KIM"),                                 # 첫 초안만
         ("scope_waiting", "U_LEE"),                             # Figma 범위 확인
         ("g2_requested", "U_LEE"),                              # G2
         ("rejected", "U_LEE"),                                  # G2 반려 → A02 다시
         ("g2_requested", "U_LEE"),                              # 다시 만든 G2
-        ("a03_done", "U_PARK"),                                 # 개발 완료
-        ("g4_requested", "U_PARK"), ("g4_requested", "U_CHOI"),  # G4: 개발·배포 담당
+        ("g4_requested", "U_CHOI"),                             # G4: 배포 담당
         ("deployed", "U_CHOI"), ("deployed", "C_TEAM"),         # 배포 완료: 배포 담당과 채널
     ]
 
@@ -105,8 +103,8 @@ def test_events_follow_the_run(client):
     # 보내기: 켜고 가짜 보내기 함수로 모두 보낸다
     config.NOTIFY_ENABLED = True
     got = []
-    assert notify.send_pending(sender=lambda to, text: got.append(to)) == 15
-    assert len(got) == 15
+    assert notify.send_pending(sender=lambda to, text: got.append(to)) == 11
+    assert len(got) == 11
     assert notify.send_pending(sender=lambda to, text: got.append(to)) == 0  # 이미 보낸 것은 다시 안 보낸다
 
 
@@ -160,6 +158,9 @@ class FakeNotion:
             raise RuntimeError(error)
         self.pages[page_id]["markdown"] = markdown
 
+    def add_pdf(self, page_id, filename, content):
+        self.pages[page_id]["pdf"] = filename
+
     def titled(self, title):
         return next(p for p in self.pages.values() if p["title"] == title)
 
@@ -198,10 +199,13 @@ def test_notion_pages_follow_the_run(client, monkeypatch):
     ]
 
     config.NOTIFY_ENABLED = True
+    pdf = config.DATA_DIR / "planning_agent" / "outputs" / f"p{pid}_planning.pdf"  # A01이 만든 기획서 PDF
+    pdf.parent.mkdir(parents=True, exist_ok=True)
+    pdf.write_bytes(b"%PDF-")
     fake = FakeNotion()
     fake.fail_next = "rate_limited for ntn_secret-token"       # 처음 실제로 게시하는 것(확정 기획서)은 실패한다
-    # Slack 13(만듦 1, 초대 3 포함) + Notion 3 (초안 v1·v2는 더 새 확정본이 있어 건너뛰고, 확정본은 실패)
-    assert notify.send_pending(sender=lambda to, text: None, notion=fake) == 16
+    # Slack 9(초대 3 포함) + Notion 3 (초안 v1·v2는 더 새 확정본이 있어 건너뛰고, 확정본은 실패)
+    assert notify.send_pending(sender=lambda to, text: None, notion=fake) == 12
 
     with get_connection() as conn:
         rows = fetch_all(conn, "select event, status, last_error from notifications where channel = 'notion' order by id")
@@ -223,5 +227,6 @@ def test_notion_pages_follow_the_run(client, monkeypatch):
     assert notify.send_pending(sender=lambda to, text: None, notion=fake) == 1
     assert len(fake.pages) == 5
     assert f"확정 v{version}" in fake.titled("기획서와 완료 조건")["markdown"]
+    assert fake.titled("기획서와 완료 조건")["pdf"] == "기획서.pdf"
     with get_connection() as conn:
         assert url() == "https://notion.so/page2"   # 기획서 화면의 [Notion 페이지] 링크

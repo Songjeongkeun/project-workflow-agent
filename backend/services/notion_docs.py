@@ -38,10 +38,10 @@ def _one_line(text) -> str:
 
 
 def planning(version: dict, bundle: dict, link: str) -> str:
-    """기획서(brief.md)와 완료 조건 목록."""
+    """완료 조건 목록. 기획서 본문은 PDF로 붙인다 (notify._publish_notion)."""
     confirmed = version["status"] == "confirmed"
     status = "확정" if confirmed else "초안"
-    lines = [_head(f"{status} v{version['version']}", link, "green_bg" if confirmed else "yellow_bg"),bundle["brief"].strip(), "", "## 완료 조건", ""]
+    lines = [_head(f"{status} v{version['version']}", link, "green_bg" if confirmed else "yellow_bg"), "## 완료 조건", ""]
     for c in bundle["criteria"]:
         need = "필수" if c.get("required") else "선택"
         lines.append(f"- **{c['id']}** ({c.get('feature_id', '')}, {need}) {_one_line(c.get('condition'))}")

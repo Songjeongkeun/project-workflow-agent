@@ -126,7 +126,7 @@ def _short(text: str | None, limit: int = 200) -> str:
 
 
 def a01_done(conn, project_id: int, version: dict, bundle: dict, open_questions: int, g1_request: dict) -> None:
-    """A01 기획 초안 완료 → 기획 담당."""
+    """A01 기획 초안 완료 → 기획 담당 (첫 초안만) + Notion 기획서."""
     p = _project(conn, project_id)
     features = bundle["planning"].get("release_scope", {}).get("features", [])
     text = (
@@ -134,7 +134,8 @@ def a01_done(conn, project_id: int, version: dict, bundle: dict, open_questions:
         f"기능 {len(features)}개, 완료 조건 {len(bundle['criteria'])}개, 남은 질문 {open_questions}개\n"
         f"G1 확인: {link('/projects/' + str(project_id) + '/planning')}"
     )
-    enqueue(conn, project_id, "a01_done", f"p{project_id}-g1-{g1_request['id']}", text, roles=("planner",))
+    if version["version"] == 1:  # 채팅으로 고칠 때마다 새 버전이 나오므로 첫 초안만 알린다
+        enqueue(conn, project_id, "a01_done", f"p{project_id}-g1-{g1_request['id']}", text, roles=("planner",))
     page = link("/projects/" + str(project_id) + "/planning")
     publish(conn, project_id, "a01_done", f"p{project_id}-planning-v{version['version']}-draft", "planning",
             notion_docs.planning(version, bundle, page), version_id=version["id"])
@@ -160,15 +161,9 @@ def scope_waiting(conn, run: dict, waiting: dict) -> None:
 
 
 def a03_done(conn, run: dict, out: dict) -> None:
-    """A03 개발 완료 → 개발 담당 (계획 밖 변경이 있으면 G3 알림이 따로 간다)."""
+    """A03 개발 완료 → Notion 기술 명세 페이지 (Slack은 보내지 않는다)."""
     p = _project(conn, run["project_id"])
     sha = (out.get("candidate_sha") or "")[:12]
-    text = (
-        f"[{p['name']}] 개발이 끝났습니다. 후보 버전 {sha}\n"
-        f"{_short(out.get('summary'))}\n"
-        f"기술 명세와 실행 상태: {run_page(p)}"
-    )
-    enqueue(conn, p["id"], "a03_done", f"run{run['id']}-a03-{sha}", text, run_id=run["id"], roles=("developer",))
     ts = artifacts.latest(conn, p["id"], "tech_spec")
     if ts is not None:
         publish(conn, p["id"], "a03_done", f"run{run['id']}-tech-{sha}", "tech_spec",
@@ -183,9 +178,9 @@ def checks_ready(conn, run: dict, sha: str, results: list[dict]) -> None:
 
 
 def gate_opened(conn, run: dict, gate: str, req: dict, summary: str) -> None:
-    """G2·G3·G4 승인 요청 → 그 승인 지점의 담당 (G4는 개발 담당에게도 검사 결과를 알린다)."""
+    """G2·G3·G4 승인 요청 → 그 승인 지점의 담당."""
     p = _project(conn, run["project_id"])
-    roles = (members.GATE_ROLE[gate], "developer") if gate == "G4" else (members.GATE_ROLE[gate],)
+    roles = (members.GATE_ROLE[gate],)
     text = (
         f"[{p['name']}] {gate} 승인 요청: {GATE_NAME[gate]}\n"
         f"{summary}\n"
@@ -214,9 +209,8 @@ def failed(conn, run: dict, failure: dict) -> None:
     n = fetch_one(conn, "select count(*) as n from run_steps where run_id = ?", (run["id"],))["n"]
     text = (
         f"[{p['name']}] 실행이 멈췄습니다 ({failure['step']})\n"
-        f"이유: {_short(failure['reason'])}\n"
-        f"다음에 할 일: 원인을 확인한 뒤 실행 상태 화면에서 [다시 시도]\n"
-        f"{run_page(p)}"
+        f"이유: {_short(failure['reason'], 100)}\n"
+        f"다시 시도: {run_page(p)}"
     )
     enqueue(conn, p["id"], "failed", f"run{run['id']}-fail-{n}", text, run_id=run["id"], roles=(failure["role"],))
 
@@ -252,10 +246,12 @@ def _github_line(project: dict, invite: dict | None) -> str:
 
 
 def project_created(conn, project: dict, creator: dict, invite: dict | None = None) -> None:
-    """프로젝트를 만듦 → 만든 사람에게 Slack 개인 메시지.
+    """프로젝트를 만듦 → GitHub 초대를 받은 경우에만 만든 사람에게 Slack 개인 메시지.
 
     저장소는 토큰 주인 계정에 생기므로, 다른 사람이 만들면 만든 사람도 협력자 초대(invite)를 받는다.
     """
+    if not invite:
+        return
     repo = f"\nGitHub 저장소: https://github.com/{project['repository']}" if project.get("repository") else ""
     text = (
         f"[{project['name']}] 프로젝트를 만들었습니다.\n"
@@ -339,8 +335,14 @@ def _publish_notion(row: dict, notion) -> None:
         project = make("project", notion.page_id_of(config.NOTION_PARENT_PAGE), name, notion_docs.NOTICE)
     page = page_of(kind) or make(kind, project["page_id"], notion_docs.TITLES.get(kind, kind))
 
+    pdf = None
+    if kind == "planning":  # A01이 만든 기획서 PDF
+        pdf = (config.DATA_DIR / "planning_agent" / "outputs" / f"p{pid}_planning.pdf").read_bytes()
+
     try:
         notion.replace_markdown(page["page_id"], row["payload"]["markdown"])
+        if pdf:
+            notion.add_pdf(page["page_id"], "기획서.pdf", pdf)
     except Exception as e:
         if notion.is_missing(e):  # Notion에서 페이지를 지웠다 → 기록을 지워 다음 시도 때 새로 만든다
             with get_connection() as conn:
