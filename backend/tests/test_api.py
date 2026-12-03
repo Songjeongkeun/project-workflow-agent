@@ -207,6 +207,37 @@ def test_fix_loop_limit_and_retry(client, monkeypatch):
     assert st["status"] == "waiting_approval" and st["waiting"]["gate"] == "G4"
 
 
+def test_retry_after_agent_error_resumes_same_step(client, monkeypatch):
+    """A04가 검사 실패가 아니라 오류로 멈췄으면, 다시 시도는 A03이 아니라 A04부터 한다."""
+    def broken_test(ctx, phase, sha, url=None):
+        raise Exception("테스트 에이전트 오류")
+
+    developed = []
+    monkeypatch.setitem(AGENTS, "test", broken_test)
+    monkeypatch.setitem(AGENTS, "develop", lambda ctx: developed.append(1) or stubs.develop(ctx))
+
+    kim, park = login(client, "kim"), login(client, "park")
+    pid = ok(client.post("/api/projects", json={"name": "p"}, headers=kim), 201)["id"]
+    ok(client.post(f"/api/projects/{pid}/members", json={"login_id": "park", "roles": ["developer"]}, headers=kim), 201)
+    ok(client.post(f"/api/projects/{pid}/messages", json={"kind": "description", "body": "메모장"}, headers=kim), 202)
+    q = next(q for q in ok(client.get(f"/api/projects/{pid}/messages", headers=kim))["questions"] if q["status"] == "open")
+    ok(client.post(f"/api/projects/{pid}/messages", json={"kind": "answer", "body": "나", "answers": [{"question_id": q["id"]}]}, headers=kim), 202)
+    plan = ok(client.get(f"/api/projects/{pid}/planning", headers=kim))
+    with get_connection() as conn:
+        update(conn, "projects", pid, has_ui=0)
+
+    rid = ok(client.post(f"/api/projects/{pid}/planning/confirm", json={"version": plan["version"], "hash": plan["hash"]}, headers=kim))["run_id"]
+    st = ok(client.get(f"/api/projects/{pid}/run", headers=park))
+    assert st["status"] == "failed" and st["failure"]["step"] == "A04" and "오류" in st["failure"]["reason"]
+    assert len(developed) == 1
+
+    monkeypatch.setitem(AGENTS, "test", stubs.test)  # 고쳐졌다
+    ok(client.post(f"/api/runs/{rid}/retry", headers=park))
+    st = ok(client.get(f"/api/projects/{pid}/run", headers=park))
+    assert st["status"] == "waiting_approval" and st["waiting"]["gate"] == "G4"
+    assert len(developed) == 1  # A03을 다시 돌리지 않았다
+
+
 # ── 겹친 요청 (승인 두 번, 버튼 연타) ─────────────────────────
 
 

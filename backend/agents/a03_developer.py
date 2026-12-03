@@ -122,25 +122,44 @@ def develop(ctx: dict) -> dict:
     screen_plan = json.dumps(ctx["screen_plan"], ensure_ascii=False) if ctx.get("screen_plan") else None
     common = dict(acceptance_criteria=criteria or None, screen_plan=screen_plan, tech_stack=stack, execution_contract=contract)
 
-    # 1) 기술 명세. 다시 개발할 때는 지난 명세를 주어 API 데이터 이름이 바뀌지 않게 한다
-    spec, spec_problems = generate_tech_spec(planning, previous=ctx.get("tech_spec"), **common)
-    _save(run_id, "tech_spec.json", spec)
-
-    # 2) 작업 계획. 계획 자체가 잘못되면 코드를 쓰지 않고 실패로 반환
-    work_plan, plan_problems = plan_work(spec, planning, **common)
-    _save(run_id, "work_plan.json", work_plan)
-    if plan_problems:
-        raise Exception("작업 계획 검증 실패: " + "; ".join(plan_problems))
-    added = _add_deploy_files(work_plan)
-    _save(run_id, "work_plan.json", work_plan)
-
-    # 3) 코드 작성. 작업 계획의 파일만 쓸 수 있다.
+    notes = []
     root = workspace_dir(pid)
     gitops.ensure_repo(root)
     try:
         base_sha = gitops.git(root, "rev-parse", "HEAD")
     except Exception:
         base_sha = None
+
+    # 지난 A03이 실패하며 남긴 커밋 안 된 변경은 버리고 마지막 커밋에서 시작한다 (.orbit 같은 무시 파일은 남긴다)
+    leftover = gitops.git(root, "status", "--porcelain").splitlines()
+    if leftover:
+        if base_sha:
+            gitops.git(root, "reset", "--hard", "HEAD")
+        gitops.git(root, "clean", "-fd")
+        notes.append(f"지난 실패의 커밋 안 된 변경 {len(leftover)}개를 되돌림")
+
+    previous = ctx.get("tech_spec") or {}
+    if ctx.get("candidate_sha") and previous.get("work_plan"):
+        # 같은 실행 안에서 다시 개발(검사 실패, 반려, 다시 시도): 명세와 작업 계획을 그대로 쓰고 코드만 고친다.
+        # 계획을 새로 세우면 파일 이름이 바뀌어, 이미 있는 파일과 새 이름의 파일이 엇갈린다
+        spec = {k: v for k, v in previous.items() if k not in ("planned_paths", "work_plan", "spec_problems", "base_sha")}
+        spec_problems = previous.get("spec_problems") or []
+        work_plan = previous["work_plan"]
+        notes.append("지난 명세와 작업 계획으로 수정")
+    else:
+        # 1) 기술 명세. 지난 명세를 주어 API 데이터 이름이 바뀌지 않게 한다
+        spec, spec_problems = generate_tech_spec(planning, previous=ctx.get("tech_spec"), **common)
+        _save(run_id, "tech_spec.json", spec)
+
+        # 2) 작업 계획. 계획 자체가 잘못되면 코드를 쓰지 않고 실패로 반환
+        work_plan, plan_problems = plan_work(spec, planning, **common)
+        _save(run_id, "work_plan.json", work_plan)
+        if plan_problems:
+            raise Exception("작업 계획 검증 실패: " + "; ".join(plan_problems))
+    added = _add_deploy_files(work_plan)
+    _save(run_id, "work_plan.json", work_plan)
+
+    # 3) 코드 작성. 작업 계획의 파일만 쓸 수 있다.
     code_result, report = write_code(work_plan, spec, planning, str(root), **common)
     _save(run_id, "report.json", report)
     if report["missing_files"]:
@@ -156,7 +175,6 @@ def develop(ctx: dict) -> dict:
     tech_spec = {**spec, "planned_paths": planned, "work_plan": work_plan, "spec_problems": spec_problems, "base_sha": base_sha}
     out_of_plan = [{"path": p, "reason": "작업 계획 밖이라 쓰지 않습니다."} for p in report["scope_violations"]]
 
-    notes = []
     if report["ac_not_referenced"]:
         notes.append(f"코드에서 찾지 못한 완료 조건 {len(report['ac_not_referenced'])}개")
     if report["entry_warnings"]:

@@ -324,7 +324,9 @@ def _apply(conn, run: dict, step: str, out: dict) -> None:
             update(conn, "runs", run["id"], retry_count=count)
             _add_step(conn, run, "A04", "failed", f"검사 실패 ({count}/{limit})", out, error=out["summary"])
             if count >= limit:
-                failure = {"step": "A04", "reason": f"수정 반복 {limit}회 한도에 닿았습니다.", "role": "developer", "can_retry": True}
+                # kind: 다시 시도할 때 A03부터 다시 개발하라는 표시 (A04가 오류로 멈춘 것과 구분)
+                failure = {"step": "A04", "reason": f"수정 반복 {limit}회 한도에 닿았습니다.", "role": "developer",
+                           "can_retry": True, "kind": "fix_limit"}
                 update(conn, "runs", run["id"], status="failed", failure=failure)
                 notify.failed(conn, run, failure)
             else:
@@ -557,9 +559,10 @@ def retry(conn, run: dict, user_id: int) -> None:
 
     step = run["current_step"] or "A04_post"
     retry_count = run["retry_count"]
-    if run["failure"].get("step") == "A04" and step == "A04":
+    if run["failure"].get("kind") == "fix_limit" and step == "A04":
         retry_count = 0  # 한도에 닿아 멈춘 수정 반복을 처음부터 다시 센다
         step = "A03"
+    # 그 밖의 실패(에이전트 오류 등)는 실패한 단계부터 다시 한다
     if not update_if(conn, "runs", run["id"], {"status": "failed"},
                      status="running", failure=None, current_step=step, retry_count=retry_count):
         raise HTTPException(status_code=409, detail="이미 다시 시도했거나 무효가 된 실행입니다.")
