@@ -12,11 +12,11 @@ import TableCard from "../../components/tablecard/TableCard";
 import { ROLE_LABEL, rolesText } from "../../utils/labels";
 import styles from "./MembersPage.module.css";
 
-const EMPTY = { login_id: "", slack_user_id: "", roles: [] };
+const EMPTY = { login_id: "", slack_user_id: "", github_login: "", roles: [] };
 
 // 멤버와 역할 (SCR-010)
-// data = { members: [{ user_id, login_id, name, roles, slack_user_id, invited_by, is_owner }],
-//          gates: [{ gate, role, owners }], gates_without_owner, can_edit }
+// data = { members: [{ user_id, login_id, name, roles, slack_user_id, github_login, invited_by, is_owner }],
+//          gates: [{ gate, role, owners }], gates_without_owner, can_edit, repository }
 export default function MembersPage() {
   const { project, reloadProject } = useOutletContext();
   const [, error, data, reload] = useApi(`/projects/${project.id}/members`);
@@ -25,6 +25,8 @@ export default function MembersPage() {
   const [inputs, setInputs] = useState(EMPTY);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState("");
+  // GitHub 협력자 초대가 실패한 사람 (저장소에 초대하지 못했다는 안내)
+  const [githubFailures, setGithubFailures] = useState([]);
 
   if (!data) return <div className={styles.page}>{error ? <ErrorBox error={error} /> : <Loading />}</div>;
 
@@ -34,7 +36,12 @@ export default function MembersPage() {
     setDialog({ mode: "invite" });
   };
   const openEdit = (member) => {
-    setInputs({ login_id: member.login_id, slack_user_id: member.slack_user_id ?? "", roles: member.roles });
+    setInputs({
+      login_id: member.login_id,
+      slack_user_id: member.slack_user_id ?? "",
+      github_login: member.github_login ?? "",
+      roles: member.roles,
+    });
     setActionError("");
     setDialog({ mode: "edit", member });
   };
@@ -46,18 +53,22 @@ export default function MembersPage() {
     setBusy(true);
     setActionError("");
     try {
+      let result;
       if (dialog.mode === "invite") {
-        await postJson(`/projects/${project.id}/members`, {
+        result = await postJson(`/projects/${project.id}/members`, {
           login_id: inputs.login_id.trim(),
           roles: inputs.roles,
           slack_user_id: inputs.slack_user_id.trim() || null,
+          github_login: inputs.github_login.trim() || null,
         });
       } else {
-        await patchJson(`/projects/${project.id}/members/${dialog.member.user_id}`, {
+        result = await patchJson(`/projects/${project.id}/members/${dialog.member.user_id}`, {
           roles: inputs.roles,
           slack_user_id: inputs.slack_user_id.trim(),
+          github_login: inputs.github_login.trim(),
         });
       }
+      setGithubFailures(result?.github_failures ?? []);
       close();
       await reload();
       await reloadProject(); // 내 역할이 바뀌었을 수 있다 (왼쪽 메뉴, 위쪽 줄)
@@ -85,6 +96,7 @@ export default function MembersPage() {
               <th>이름</th>
               <th>역할</th>
               <th>Slack 사용자 ID</th>
+              <th>GitHub 아이디</th>
               <th>초대한 사람</th>
               <th />
             </tr>
@@ -99,6 +111,7 @@ export default function MembersPage() {
                 </td>
                 <td>{m.roles.length ? rolesText(m.roles) : "역할 없음"}</td>
                 <td>{m.slack_user_id || "미등록"}</td>
+                <td>{m.github_login || "미등록"}</td>
                 <td>{m.invited_by ?? "-"}</td>
                 <td>
                   {data.can_edit ? (
@@ -114,6 +127,21 @@ export default function MembersPage() {
           </tbody>
         </table>
       </TableCard>
+
+      {data.repository && (
+        <p className={styles.note}>
+          GitHub 저장소 {data.repository} · GitHub 아이디가 있는 멤버는 협력자로 초대되고, 초대 메일(GitHub)과 Slack 메시지를 받습니다.
+        </p>
+      )}
+      {githubFailures.length > 0 && (
+        <section className={styles.warnBox}>
+          <p className={styles.warnTitle}>GitHub 협력자로 초대하지 못했습니다</p>
+          {githubFailures.map((f) => (
+            <p key={f} className={styles.warnText}>{f}</p>
+          ))}
+          <p className={styles.warnText}>GitHub 아이디를 확인해 [역할 수정]에서 고치면 다시 초대합니다.</p>
+        </section>
+      )}
 
       <section className={styles.panel}>
         <h2 className={styles.panelTitle}>승인 담당</h2>
@@ -155,7 +183,7 @@ export default function MembersPage() {
           <p className={styles.dialogSub}>
             {inviting
               ? "프로젝트에 참여할 팀원과 역할을 지정합니다."
-              : `${dialog.member.name}의 역할과 Slack 사용자 ID를 바꿉니다.`}
+              : `${dialog.member.name}의 역할, Slack 사용자 ID, GitHub 아이디를 바꿉니다.`}
           </p>
           <form className={styles.form} onSubmit={handleSubmit}>
             <label className={styles.field}>
@@ -181,6 +209,19 @@ export default function MembersPage() {
                 placeholder="U로 시작하는 사용자 ID"
               />
               <span className={styles.hint}>승인 요청 알림을 받을 계정입니다.</span>
+            </label>
+            <label className={styles.field}>
+              GitHub 아이디
+              <input
+                value={inputs.github_login}
+                onChange={(e) => setInputs((p) => ({ ...p, github_login: e.target.value }))}
+                placeholder="예: octocat"
+              />
+              <span className={styles.hint}>
+                {data.repository
+                  ? `${data.repository} 저장소에 협력자로 초대합니다. GitHub 메일과 Slack으로 초대 안내가 갑니다.`
+                  : "프로젝트 저장소가 생기면 협력자 초대에 씁니다."}
+              </span>
             </label>
             {inviting && <p className={styles.hint}>이미 있는 계정만 초대할 수 있습니다. 계정은 운영 담당자가 서버에서 만듭니다.</p>}
             <ErrorBox error={actionError} />

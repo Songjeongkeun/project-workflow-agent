@@ -160,20 +160,30 @@ def check_push(conn, run: dict, sha: str) -> dict:
 
     # deploy_target은 db.py의 JSON_COLUMNS에 들어 있어서 fetch_one이 dict로 바꿔 준다.
     target = req["deploy_target"] or {}
-    check_deploy_target(target)
+    check_deploy_target(target, project_repository(conn, run["project_id"]))
     return target
+
+
+def project_repository(conn, project_id: int) -> str | None:
+    """프로젝트를 만들 때 서버가 만든 GitHub 저장소 (없으면 None)."""
+    row = fetch_one(conn, "select repository from projects where id = ?", (project_id,))
+    return row["repository"] if row else None
 
 
 # 브랜치 이름: 영문, 숫자, / . _ - 만. "main"과 "master"에는 올리지 않는다
 BRANCH_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9/._-]*")
 
 
-def check_deploy_target(target: dict) -> None:
-    """승인된 게시 대상이 서버의 허용 목록 안에 있는지 확인한다 (04 7.3)."""
+def check_deploy_target(target: dict, project_repo: str | None = None) -> None:
+    """승인된 게시 대상이 허용된 저장소인지 확인한다 (04 7.3).
+
+    허용: 서버의 허용 목록(ORBIT_ALLOWED_REPOSITORIES)에 있는 저장소, 또는 그 프로젝트를 만들 때 서버가 만든 저장소.
+    다른 프로젝트의 저장소에는 올릴 수 없다.
+    """
     repo, branch = target.get("repository") or "", target.get("branch") or ""
     if not repo:
         raise Denied("게시할 저장소가 설정되지 않았습니다 (ORBIT_DEPLOY_REPOSITORY).")
-    if repo not in config.ALLOWED_REPOSITORIES:
+    if repo not in config.ALLOWED_REPOSITORIES and repo != project_repo:
         raise Denied(f"허용 목록에 없는 저장소입니다: {repo}")
     if not BRANCH_PATTERN.fullmatch(branch) or ".." in branch or branch in ("main", "master"):
         raise Denied(f"올릴 수 없는 브랜치입니다: {branch}")

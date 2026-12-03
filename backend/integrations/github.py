@@ -1,19 +1,55 @@
-"""GitHub MCP로 게시한 커밋 확인"""
+"""GitHub: 프로젝트 저장소 만들기(MCP), 게시한 커밋 확인(MCP), 협력자 초대(REST API, MCP에 초대 도구가 없다)"""
+
+import re
+
+import httpx
 
 import config
 from integrations.mcp_client import McpError, call_tool_http
 
-def headers() -> dict:
+# GitHub 저장소 이름: 영문, 숫자, - _ . 만 (100자까지). "."이나 ".."만으로 된 이름, .git으로 끝나는 이름은 안 된다
+REPO_NAME = re.compile(r"[A-Za-z0-9._-]{1,100}")
+
+
+def headers(readonly: bool = True) -> dict:
     if not config.GITHUB_TOKEN:
         raise McpError(".env에 GITHUB_TOKEN을 넣어주세요.")
-    return {
-        "Authorization": f"Bearer {config.GITHUB_TOKEN}",
-        "X-MCP-Readonly": "true",
-        "X-MCP-Toolsets": "repos"
-    }
+    h = {"Authorization": f"Bearer {config.GITHUB_TOKEN}", "X-MCP-Toolsets": "repos"}
+    if readonly:
+        h["X-MCP-Readonly"] = "true"  # 조회만 할 때는 쓰기 도구를 아예 열지 않는다
+    return h
 
-def _call(tool: str, args: dict):
-    return call_tool_http(config.GITHUB_MCP_URL, tool, args, headers=headers())
+
+def _call(tool: str, args: dict, readonly: bool = True):
+    return call_tool_http(config.GITHUB_MCP_URL, tool, args, headers=headers(readonly))
+
+
+def check_repo_name(name: str) -> str | None:
+    """저장소 이름이 GitHub 규칙에 맞지 않으면 이유. 맞으면 None."""
+    if not REPO_NAME.fullmatch(name) or name in (".", "..") or name.lower().endswith(".git"):
+        return "저장소 이름은 영문, 숫자, -, _, . 만 쓸 수 있습니다 (100자까지)."
+    return None
+
+
+def create_repository(name: str, description: str = "") -> str:
+    """토큰 주인 계정 아래에 저장소를 만들고 "owner/name"을 돌려준다. README 하나로 시작한다 (빈 저장소가 아니게)."""
+    try:
+        out = _call(
+            "create_repository",
+            {"name": name, "description": description, "private": config.REPOSITORY_PRIVATE, "autoInit": True},
+            readonly=False,
+        )
+    except McpError as e:
+        if "name already exists" in str(e):
+            raise McpError(f"GitHub에 이미 '{name}' 저장소가 있습니다. 다른 이름을 써 주세요.") from e
+        raise
+    # 응답의 주소 https://github.com/owner/name 에서 owner/name을 꺼낸다
+    url = (out.get("url") or out.get("html_url") or "") if isinstance(out, dict) else ""
+    m = re.search(r"github\.com/([^/]+/[^/?#]+)", url)
+    if not m:
+        raise McpError(f"저장소는 만들었지만 주소를 알 수 없습니다: {str(out)[:200]}")
+    return m.group(1).removesuffix(".git")
+
 
 def commit_exists(repository: str, sha: str) -> bool:
     """repository = "owner/name". 그 SHA의 커밋이 원격 저장소에 있으면 True."""
@@ -28,3 +64,38 @@ def commit_exists(repository: str, sha: str) -> bool:
         raise
     return isinstance(out, dict) and out.get("sha", "").startswith(sha)
 
+# GitHub 아이디: 영문, 숫자, 하이픈. 하이픈으로 시작하거나 끝나지 않고 39자까지
+GITHUB_LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?")
+
+
+def add_collaborator(repository: str, github_login: str) -> dict:
+    """협력자로 초대. {"status": "invited"|"already"|"owner", "url": 초대 수락 주소}
+
+    초대하면 GitHub이 그 사람의 GitHub 메일로 초대 메일을 보낸다. 7일 안에 수락해야 한다.
+    개인 계정 저장소라 permission은 무시되고 모두 쓰기 권한이 된다.
+    """
+    if not config.GITHUB_TOKEN:
+        raise McpError(".env에 GITHUB_TOKEN을 넣어주세요.")
+    if not GITHUB_LOGIN.fullmatch(github_login or ""):
+        raise McpError(f"GitHub 아이디 모양이 아닙니다: {github_login}")
+    if github_login.lower() == repository.split("/")[0].lower():
+        return {"status": "owner", "url": f"https://github.com/{repository}"}  # 저장소 주인은 초대할 필요가 없다
+    try:
+        r = httpx.put(
+            f"https://api.github.com/repos/{repository}/collaborators/{github_login}",
+            headers={"Authorization": f"Bearer {config.GITHUB_TOKEN}", "Accept": "application/vnd.github+json"},
+            json={"permission": "push"}, timeout=20,
+        )
+    except httpx.HTTPError as e:
+        raise McpError(f"{github_login} 초대 실패: GitHub에 연결하지 못했습니다 ({type(e).__name__})") from e
+    if r.status_code == 201:
+        return {"status": "invited", "url": r.json().get("html_url") or f"https://github.com/{repository}/invitations"}
+    if r.status_code == 204:
+        return {"status": "already", "url": f"https://github.com/{repository}"}
+    try:
+        message = r.json().get("message", "")
+    except ValueError:
+        message = r.text[:200]
+    if r.status_code == 404:
+        message = "없는 GitHub 아이디이거나 저장소에 접근할 수 없습니다"
+    raise McpError(f"{github_login} 초대 실패: {r.status_code} {message}")

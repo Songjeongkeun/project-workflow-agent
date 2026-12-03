@@ -64,7 +64,7 @@ export default function PlanningPage() {
     }
   };
 
-  // 확정하면 실행 상태 화면으로
+  // 승인(G1)하면 기획서가 확정되고 실행 상태 화면으로
   const handleConfirm = async () => {
     setBusy(true);
     setActionError("");
@@ -105,8 +105,8 @@ export default function PlanningPage() {
               {confirmed
                 ? "확정된 기획서는 읽기 전용입니다. 바꾸려면 변경 요청을 등록하세요."
                 : data.is_planner
-                  ? "기획 담당만 기획서·기술 스택·완료 조건을 함께 확정할 수 있습니다."
-                  : "기획 담당만 확정하거나 수정 요청할 수 있습니다. 현재는 읽기 전용입니다."}
+                  ? "기획 담당만 기획서·기술 스택·완료 조건을 함께 승인할 수 있습니다. 승인하면 기획서가 확정됩니다."
+                  : "기획 담당만 승인하거나 수정 요청할 수 있습니다. 현재는 읽기 전용입니다."}
             </span>
             <div className={styles.buttons}>
               {confirmed && (
@@ -120,7 +120,7 @@ export default function PlanningPage() {
                     수정 요청
                   </Button>
                   <Button disabled={!data.can_confirm || busy} onClick={handleConfirm} className={styles.confirm}>
-                    확정
+                    승인
                   </Button>
                 </>
               )}

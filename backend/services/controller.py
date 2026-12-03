@@ -79,10 +79,14 @@ def next_step(plan: dict, step: str) -> str | None:
 # ── 실행 만들기 ───────────────────────────────────────────
 
 
-def default_target(project_id: int) -> dict:
-    """실행 계획에 적을 게시·배포 대상. G4에서 배포 담당이 SHA와 함께 이것을 승인한다."""
+def default_target(project: dict) -> dict:
+    """실행 계획에 적을 게시·배포 대상. G4에서 배포 담당이 SHA와 함께 이것을 승인한다.
+
+    프로젝트를 만들 때 GitHub 저장소를 만들었으면 그 저장소에, 아니면 공용 테스트 저장소(ORBIT_DEPLOY_REPOSITORY)에 올린다.
+    """
+    project_id = project["id"]
     return {
-        "repository": config.DEPLOY_REPOSITORY,
+        "repository": project.get("repository") or config.DEPLOY_REPOSITORY,
         "branch": config.DEPLOY_BRANCH.format(project_id=project_id),
         "environment": config.DEPLOY_ENVIRONMENT,
         "url": f"http://{config.DEPLOY_HOST}:{config.DEPLOY_PORT_BASE + project_id}",
@@ -104,7 +108,7 @@ def start_run(conn, project: dict, planning: dict, steps: list[str] | None = Non
         conn, "run_plans",
         project_id=project["id"], version=prev["version"] + 1 if prev else 1, steps=steps,
         input_versions={"planning": {"id": planning["id"], "version": planning["version"], "hash": planning["content_hash"]}},
-        gates=gates, target=default_target(project["id"]), limits={"fix_retry": config.FIX_RETRY_LIMIT}, status="valid",
+        gates=gates, target=default_target(project), limits={"fix_retry": config.FIX_RETRY_LIMIT}, status="valid",
     )
     return insert(
         conn, "runs",
@@ -358,11 +362,13 @@ def _open_gate(conn, run: dict, gate: str) -> None:
     elif gate == "G3":
         ts = artifacts.latest(conn, pid, "tech_spec")
         # 1. A03이 만든 기술 명세에서 "바꿀 예정인 파일 폴더 목록을 꺼낸다"
-        planned = artifacts.read_json(ts, "tech_spec.json").get("planned_paths", []) if ts else []
+        spec = artifacts.read_json(ts, "tech_spec.json") if ts else {}
+        # planned = artifacts.read_json(ts, "tech_spec.json").get("planned_paths", []) if ts else []
+        planned = spec.get("planned_paths", [])
 
         if config.USE_WORKSPACE:
             # 2. 후보 커밋에서 실제로 바뀐 파일 목록 (처음부터 후보 커밋까지)
-            changed = gitops.changed_paths(workspace_dir(pid), run["candidate_sha"])
+            changed = gitops.changed_paths(workspace_dir(pid), run["candidate_sha"], spec.get("base_sha"))
 
             # 3. 바뀐 파일 중 계획 목록에 없는 것
             out_of_plan = [
@@ -371,7 +377,7 @@ def _open_gate(conn, run: dict, gate: str) -> None:
                 if not any(p == x or p.startswith(x.rstrip("/") + "/") for x in planned)
             ]
         else:
-            # workspace 서버를 안 쓸 때(임시 에이전트, 테스트): A03이 돌려준 out_of_plan을 쓴다.
+            # workspace 서버를 안 쓸 때(임시 에이전트, 테스트): A03이 돌려준 out_of _plan을 쓴다.
             # 임시 에이전트는 실제 커밋을 만들지 않아서 git으로 비교할 수 없다
             out_of_plan = artifacts.read_json(ts, "out_of_plan.json") if ts else []
 

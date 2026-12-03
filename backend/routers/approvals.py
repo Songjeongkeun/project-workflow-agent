@@ -106,7 +106,7 @@ def _decide(aid: int, decision: str, body: DecisionRequest, request: Request) ->
         req = approvals.get_request(conn, aid)
 
         if req["gate"] == "G1":
-            # G1 승인은 기획서 화면의 [확정]으로 한다. 반려는 수정 요청과 같다
+            # G1 승인은 기획서 화면의 [승인]으로 한다. 반려는 수정 요청과 같다
             if decision == "approve":
                 raise HTTPException(status_code=400, detail="G1은 기획서 검토 화면에서 확정합니다.")
             if req["target_hash"] != body.target_hash:

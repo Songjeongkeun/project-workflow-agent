@@ -45,7 +45,7 @@ export default function RunsPage() {
         {title}
         <Empty
           title="아직 실행이 없습니다"
-          description="기획서를 확정하면 첫 실행이 시작됩니다."
+          description="기획서를 승인하면 첫 실행이 시작됩니다."
           action={<Button variant="secondary" to={`/projects/${project.id}/planning`}>기획서 보기</Button>}
         />
       </div>
@@ -208,7 +208,7 @@ function Detail({ detail, project, canRedeploy, blocked, busy, onRedeploy }) {
           {detail.approvals.map((a, i) => (
             <li key={i}>
               <span className={styles.gate}>{a.gate}</span>
-              {`${a.approver} · ${ROLE_LABEL[a.role]} · ${a.gate === "G1" && a.decision === "approve" ? "확정" : DECISION_LABEL[a.decision] ?? a.decision} · ${dayTimeText(a.created_at)}`}
+              {`${a.approver} · ${ROLE_LABEL[a.role]} · ${DECISION_LABEL[a.decision] ?? a.decision} · ${dayTimeText(a.created_at)}`}
               {a.comment && <span className={styles.comment}>의견: {a.comment}</span>}
             </li>
           ))}

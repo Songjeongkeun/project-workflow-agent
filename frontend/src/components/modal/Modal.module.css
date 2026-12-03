@@ -5,5 +5,6 @@
 .box {
   width: min(560px, 100%); background: #fff; border: 1px solid var(--border); border-radius: var(--radius);
   padding: 23px 27px 32px;
+  max-height: calc(100vh - 32px); overflow-y: auto; /* 내용이 길면 상자 안에서 스크롤 */
 }
 .title { font-size: 22px; line-height: 35px; margin-bottom: 26px; }
