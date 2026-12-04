@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import os
 import re
 import subprocess
@@ -8,9 +9,11 @@ import ast
 import json
 import xml.etree.ElementTree as ET
 
+from dataclasses import dataclass
 from tempfile import TemporaryDirectory, TemporaryFile
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
 from pathlib import PurePosixPath, Path
+from threading import Lock
 from typing import Awaitable, Callable, TYPE_CHECKING
 from urllib.parse import urlsplit
 
@@ -21,6 +24,58 @@ if __package__:
     from .schemas import AcceptanceCriterion, TestPlanItem, TestDraft, TestPlan, TestStatus
 else:
     from schemas import AcceptanceCriterion, TestPlanItem, TestDraft, TestPlan, TestStatus
+
+
+@dataclass(frozen=True)
+class NewTestFile:
+    code: str
+    ac_ids: tuple[str, ...]
+
+
+def validate_test_functions(code: str, path: str, names: list[str]) -> None:
+    tree = ast.parse(code, filename=path)
+    compile(tree, path, "exec")
+    functions = defaultdict(list)
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            functions[node.name].append(node)
+    for name in names:
+        matches = functions[name]
+        if len(matches) != 1:
+            raise ValueError(f"{path}: {name} 함수가 최상위에 정확히 한 번 있어야 합니다.")
+        if all(isinstance(stmt, ast.Pass) or (
+            isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant)
+        ) for stmt in matches[0].body):
+            raise ValueError(f"{name} 함수에 실행할 내용이 없습니다.")
+
+
+def generate_new_test_file(
+    items: list[TestPlanItem], criteria_by_id: dict[str, AcceptanceCriterion],
+    tech_spec: str, repo_context: str, behaviors: dict[str, str],
+    generate_code: Callable[[str], str],
+) -> NewTestFile:
+    path = items[0]["test_file"]
+    tests_by_feature = defaultdict(list)
+    for item in items:
+        ac = criteria_by_id[item["ac_id"]]
+        tests_by_feature[ac["feature_id"]].append({
+            "test_name": item["test_name"],
+            "method": item["method"],
+            "condition": ac["condition"],
+        })
+    groups = {
+        fid: {"behavior": behaviors.get(fid, ""), "tests": tests}
+        for fid, tests in tests_by_feature.items()
+    }
+    payload = json.dumps(groups, ensure_ascii=False, separators=(",", ":"))
+    prompt = (
+        f"{path}에 저장할 pytest 파일 하나를 작성하세요. 지정한 함수를 각각 한 번 정의하고 "
+        "각 조건의 결과를 검증하세요. 마크다운 없이 전체 코드만 반환하세요.\n"
+        f"기술 명세\n{tech_spec}\n관련 구현\n{repo_context}\n테스트 계획\n{payload}"
+    )
+    code = generate_code(prompt).strip()
+    validate_test_functions(code, path, [item["test_name"] for item in items])
+    return NewTestFile(code + "\n", tuple(item["ac_id"] for item in items))
 
 
 def generate_test_draft(
@@ -62,27 +117,7 @@ def generate_test_draft(
     if not code:
         raise ValueError(f"{item['test_name']}의 테스트 코드가 비어 있습니다.")
 
-    tree = ast.parse(code, filename=item["test_file"])
-    compile(tree, item["test_file"], "exec")
-
-    matches = [
-        node for node in tree.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == item["test_name"]
-    ]
-
-    if len(matches) != 1:
-        raise ValueError(
-            f"{item['test_name']} 함수가 파일 최상위에 정확히 한 번 있어야 합니다."
-        )
-
-    if all(
-        isinstance(statement, ast.Pass)
-        or (
-            isinstance(statement, ast.Expr)
-            and isinstance(statement.value, ast.Constant)
-        )
-        for statement in matches[0].body
-    ):
-        raise ValueError(f"{item['test_name']} 함수에 실행할 내용이 없습니다.")
+    validate_test_functions(code, item["test_file"], [item["test_name"]])
 
     return {
         "ac_id": item["ac_id"],
@@ -99,10 +134,12 @@ def generate_test_drafts(
     repo_context: str,
     generate_code: Callable[[str], str],
     *,
-    feature_behaviors: dict[str, str] | None = None
+    feature_behaviors: dict[str, str] | None = None,
+    repo_context_by_feature: dict[str, str] | None = None,
 ) -> list[TestDraft]:
     """테스트 계획의 각 항목에 완료 조건과 기능 설명을 연결해 테스트 초안 목록을 만든다."""
     behavior_by_feature = feature_behaviors or {}
+    contexts = repo_context_by_feature or {}
     criteria_by_id = {criterion["id"]: criterion for criterion in criteria}
     drafts: list[TestDraft] = []
 
@@ -112,7 +149,7 @@ def generate_test_drafts(
             item=item,
             criterion=criterion,
             tech_spec=tech_spec,
-            repo_context=repo_context,
+            repo_context=contexts.get(criterion["feature_id"], repo_context),
             generate_code=generate_code,
             feature_behavior=behavior_by_feature.get(criterion["feature_id"], "")
         )
@@ -145,7 +182,11 @@ def merge_test_file(
     if len(target_names) != len(drafts):
         raise ValueError("같은 파일에 이름이 중복된 테스트 초안이 있습니다.")
 
-    drafts_json = json.dumps(drafts, ensure_ascii=False, indent=2)
+    drafts_json = json.dumps(
+        drafts,
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
 
     prompt = f"""
 기존 Python 테스트 파일에 아래 초안을 모두 반영하세요.
@@ -161,7 +202,11 @@ def merge_test_file(
 {drafts_json}
 """.strip()
 
-    merged_code = generate_code(prompt).strip()
+    if not existing_code and len(drafts) == 1:
+        merged_code = drafts[0]["code"].rstrip()
+    else:
+        merged_code = generate_code(prompt).strip()
+
     merged_tree = ast.parse(merged_code)
     function_types = (ast.FunctionDef, ast.AsyncFunctionDef)
 
@@ -234,38 +279,75 @@ def check_existing_code(
         )
 
 
+# 검증된 최종 파일과 입력 초안의 지문만 보관한다. 재시작하면 다시 검증한다.
+_verified_merges: deque[bytes] = deque(maxlen=128)
+_verified_merges_lock = Lock()
+
+
+def _merge_fingerprint(content: str, drafts: list[TestDraft]) -> bytes:
+    payload = json.dumps([content, drafts], ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).digest()
+
+
 async def commit_test_drafts(
     client,
     candidate_sha: str,
     criteria: list[AcceptanceCriterion],
     drafts: list[TestDraft],
-    generate_code: Callable[[str], str]
+    generate_code: Callable[[str], str],
+    *,
+    new_files: dict[str, NewTestFile] | None = None,
 ) -> str:
     """테스트 초안을 파일별로 병합해 Workspace에 기록하고, 검사에 사용할 커밋 SHA를 반환한다."""
     drafts_by_file = group_drafts_by_file(drafts)
-    if not drafts_by_file: 
+    new_files = new_files or {}
+    paths = [*drafts_by_file, *new_files]
+    if not paths:
         return candidate_sha
 
-    feature_by_ac = {
-        criterion["id"]: criterion["feature_id"] for criterion in criteria
-    }
-    feature_ids = sorted({feature_by_ac[draft["ac_id"]] for draft in drafts})
+    feature_by_ac = {criterion["id"]: criterion["feature_id"] for criterion in criteria}
+    ac_ids = {draft["ac_id"] for draft in drafts}
+    for file in new_files.values():
+        ac_ids.update(file.ac_ids)
+    feature_ids = sorted({feature_by_ac[ac_id] for ac_id in ac_ids})
 
     listing = await call_workspace(client, "list_files", {"directory": "."})
     existing_paths = set(listing["files"])
-
-    if listing["truncated"] and drafts_by_file.keys() - existing_paths:
+    if listing["truncated"] and set(paths) - existing_paths:
         raise RuntimeError("파일 목록이 잘려 일부 테스트 파일의 존재 여부를 확인할 수 없습니다.")
 
     updates: dict[str, str] = {}
+    for path, file in new_files.items():
+        if path in existing_paths:
+            current = await call_workspace(client, "read_file", {"path": path})
+            if current["content"] != file.code:
+                raise RuntimeError(f"생성 중 대상 파일이 변경되었습니다. {path}")
+        else:
+            updates[path] = file.code
+
     for path, file_drafts in drafts_by_file.items():
         old_code = ""
         if path in existing_paths:
             result = await call_workspace(client, "read_file", {"path": path})
             old_code = result["content"]
 
+        if (
+            len(file_drafts) == 1
+            and old_code == file_drafts[0]["code"].rstrip() + "\n"
+        ):
+            continue
+
+        if old_code:
+            fingerprint = _merge_fingerprint(old_code, file_drafts)
+            with _verified_merges_lock:
+                if fingerprint in _verified_merges:
+                    continue
+
         merged_code = merge_test_file(old_code, file_drafts, generate_code)
         check_existing_code(old_code, merged_code, file_drafts)
+        fingerprint = _merge_fingerprint(merged_code, file_drafts)
+        with _verified_merges_lock:
+            _verified_merges.append(fingerprint)
 
         if merged_code != old_code:
             updates[path] = merged_code
@@ -284,7 +366,7 @@ async def commit_test_drafts(
         {
             "message": "Add or update A04 acceptance tests",
             "feature_ids": feature_ids,
-            "paths": list(drafts_by_file)
+            "paths": paths
         }
     )
     return result["sha"]
@@ -370,9 +452,10 @@ async def execute_test_plan(
     plan: TestPlan,
     drafts: list[TestDraft],
     generate_code: Callable[[str], str],
-    generate_analysis: Callable[[str], str],
+    generate_analysis: Callable[[str], str] | None,
     *,
-    candidate_repo: Path
+    candidate_repo: Path,
+    new_files: dict[str, NewTestFile] | None = None,
 ):
     """테스트를 커밋하고 실행한 뒤, 커밋 SHA와 실행 정보·조건별 결과·실패 분석을 반환한다."""
     test_commit_sha = await commit_test_drafts(
@@ -380,7 +463,8 @@ async def execute_test_plan(
         candidate_sha,
         criteria,
         drafts,
-        generate_code
+        generate_code,
+        new_files=new_files,
     )
     run_result, report_xml = await asyncio.to_thread(
         run_candidate_tests, candidate_repo, test_commit_sha
@@ -452,7 +536,7 @@ def analyze_test_failures(
     results_by_ac: dict[str, TestStatus],
     run_result: dict,
     report_xml: str | None,
-    generate_analysis: Callable[[str], str]
+    generate_analysis: Callable[[str], str] | None
 ) -> dict[str, object] | None:
     """실패한 완료 조건과 pytest 실행 로그를 모아 A03가 확인할 실패 분석을 작성한다."""
     failed_ac_ids = {
@@ -467,8 +551,11 @@ def analyze_test_failures(
         return None
 
     errors_by_test: dict[tuple[str, str], list[dict[str, str]]] = defaultdict(list)
+    reported_errors = 0
     if report_xml:
-        for case in ET.fromstring(report_xml).iter("testcase"):
+        root = ET.fromstring(report_xml)
+        reported_errors = sum(node.tag in {"failure", "error"} for node in root.iter())
+        for case in root.iter("testcase"):
             module = case.get("classname", "")
             full_name = case.get("name", "")
             function_name = full_name.partition("[")[0]
@@ -483,6 +570,8 @@ def analyze_test_failures(
 
     condition_by_id = {criterion["id"]: criterion["condition"] for criterion in criteria}
     failed_tests: list[dict[str, object]] = []
+    summaries = []
+    described_errors = 0
 
     for item in plan["items"]:
         ac_id = item["ac_id"]
@@ -500,6 +589,24 @@ def analyze_test_failures(
                 "errors": errors
             })
 
+            if generate_analysis is not None:
+                cases = []
+                for error in errors:
+                    message, details = error["message"], error["details"]
+                    if message in details:
+                        text = details
+                    elif details in message:
+                        text = message
+                    else:
+                        text = message + "\n" + details
+                    if text:
+                        described_errors += 1
+                    cases.append({"case": error["case"], "error": text})
+                summaries.append({
+                    "ac_id": ac_id, "condition": condition_by_id[ac_id],
+                    "test_file": item["test_file"], "errors": cases,
+                })
+
     evidence = {
         "sha": run_result["sha"],
         "status": run_result["status"],
@@ -509,11 +616,23 @@ def analyze_test_failures(
         "failed_tests": failed_tests,
         "log": run_result["log"]
     }
+    if generate_analysis is None:
+        return {**evidence, "analysis": None}
+
+    model_evidence = {
+        "status": run_result["status"], "exit_code": run_result["exit_code"],
+        "failed_tests": summaries,
+    }
+    if run_result["message"]:
+        model_evidence["message"] = run_result["message"]
+    if (run_result["status"] != "exited" or run_result["exit_code"] not in {0, 1}
+            or not described_errors or described_errors != reported_errors):
+        model_evidence["log"] = run_result["log"]
     prompt = (
         "A03가 확인할 수 있도록 테스트 실패를 정리하세요."
         "실제 오류 메세지와 가능한 원인을 구분하고,"
         "근거가 부족하면 추가 확인 항목을 적으세요 \n\n"
-        + json.dumps(evidence, ensure_ascii=False, indent=2)
+        + json.dumps(model_evidence, ensure_ascii=False, separators=(",", ":"))
     )
 
     return {**evidence, "analysis": generate_analysis(prompt).strip()}

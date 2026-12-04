@@ -7,16 +7,16 @@ from pathlib import Path, PurePosixPath
 from typing import Callable, cast
 
 if __package__:
-    from .generation import generate_test_draft, call_workspace, generate_test_drafts, execute_test_plan
+    from .generation import generate_test_draft, call_workspace, generate_test_drafts, generate_new_test_file, execute_test_plan
     from .schemas import AcceptanceCriterion, TestPlan, TestPlanItem, parse_acceptance_criteria
 else:
-    from generation import generate_test_draft, call_workspace, generate_test_drafts, execute_test_plan
+    from generation import generate_test_draft, call_workspace, generate_test_drafts, generate_new_test_file, execute_test_plan
     from schemas import AcceptanceCriterion, TestPlan, TestPlanItem, parse_acceptance_criteria
 
 A04_DIR = Path(__file__).resolve().parent
 
 # 사용할 제공자를 anthropic, openai, google_genai 중 선택하세요.
-MODEL_PROVIDER = "anthropic"
+MODEL_PROVIDER = "google_genai"
 MODEL_ENV_VARS = {
     "anthropic": ("ANTHROPIC_MODEL", "ANTHROPIC_API_KEY"),
     "openai": ("OPENAI_MODEL", "OPENAI_API_KEY"),
@@ -49,6 +49,7 @@ CANDIDATE_SHA = ""
 WORKSPACE_RUN_ID: int | None = None
 WORKSPACE_POLICY_PATH: Path | None = None
 WORKSPACE_CONTEXT_PATHS: tuple[str, ...] = ()
+EXPLAIN_FAILURES = True
 
 def build_test_plan(
     criteria: list[AcceptanceCriterion],
@@ -69,17 +70,42 @@ def build_test_plan(
     if not plannable:
         return {"items": [], "pending_ac_ids": pending_ac_ids}
 
-    criteria_json = json.dumps(list(plannable.values()), ensure_ascii=False)
-    feature_details_json = json.dumps(feature_behaviors or {}, ensure_ascii=False)
+    prompt_criteria = [
+        {key: value for key, value in criterion.items() if key != "source"}
+        for criterion in plannable.values()
+    ]
 
-    prompt = f"""
+    prompt = _plan_prompt(prompt_criteria, tech_spec, feature_behaviors, classify=False)
+    return _validate_plan_items(json.loads(generate_json(prompt)), plannable, pending_ac_ids)
+
+
+def _plan_prompt(
+    prompt_criteria: list[dict], tech_spec: str,
+    feature_behaviors: dict[str, str] | None, *, classify: bool,
+) -> str:
+    criteria_json = json.dumps(
+        prompt_criteria,
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    feature_details_json = json.dumps(
+        feature_behaviors or {},
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+
+    output_rule = (
+        "JSON 객체의 kinds에 모든 조건 ID별 분류(정상·실패·경계)를, items에 테스트 계획 배열을 넣으세요."
+        if classify else "테스트 계획을 JSON 배열로 반환하세요."
+    )
+    return f"""
 아래 완료 조건을 검증할 테스트 계획을 작성하세요.
 - required가 true인 완료 조건마다 최소 한 건을 계획하세요.
 - 완료 조건을 충분히 검증하는데 필요한 만큼만 항목을 만드세요.
 - ac_id는 입력에 있는 완료 조건 ID를 그대로 사용하세요.
 - 기술 명세를 참고해 method를 'API', '화면', '명령' 중 하나로 정하세요.
 - 각 항목에는 ac_id, method, test_file, test_name을 넣으세요.
-- 테스트 코드 작성은 다음 단계에서 하므로 JSON 배열만 반환하세요.
+- {output_rule}
 - API,화면,명령 테스트 모두가 pytest가 수집할 수 있는 test_*.py 파일로 계획하세요.
 - 테스트 함수명은 test_AC_001_03_account_lockout처럼 완료 조건 ID를 포함하세요. ID의 하이픈은 밑줄로 바꾸세요.
 
@@ -95,7 +121,10 @@ def build_test_plan(
 인증 방식과 HTTP 상태 코드는 완료 조건, 기능 상세 설명, 기술 명세에 근거가 있을 때만 구체적으로 적으세요.
 """.strip()
 
-    raw_items = json.loads(generate_json(prompt))
+
+def _validate_plan_items(
+    raw_items: object, plannable: dict[str, AcceptanceCriterion], pending_ac_ids: list[str],
+) -> TestPlan:
     if not isinstance(raw_items, list):
         raise ValueError("테스트 계획은 JSON 배열이어야 합니다.")
 
@@ -160,15 +189,50 @@ def build_test_plan(
 
 
 def create_model_call(model_id: str) -> Callable[[str], str]:
-    """지정한 모델 ID로 LangChain 모델을 만들고, 프롬프트를 받아 텍스트를 반환하는 호출 함수를 만든다."""
+    """모델 호출 함수를 만들고 요청별 토큰 사용량을 기록한다."""
+    from datetime import datetime, timezone
+    from uuid import uuid4
+    
     from langchain.chat_models import init_chat_model
 
     model = init_chat_model(model_id)
+    log_path = A04_DIR / "llm_usage.jsonl"
+    trace_id = uuid4().hex
+    call_no = 0
 
     def call_model(prompt: str) -> str:
-        """프롬프트를 모델에 보내고, 응답을 감싼 코드 블록을 제거한 뒤 텍스트를 반환한다."""
-        text = model.invoke(prompt).text.strip()
+        nonlocal call_no
+        call_no += 1
 
+        record = {
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "trace_id": trace_id,
+            "call_no": call_no,
+            "stage": sys._getframe(1).f_code.co_name,
+            "model_id": model_id,
+            "prompt_chars": len(prompt),
+        }
+
+        try:
+            response = model.invoke(prompt)
+        except Exception as error:
+            record["status"] = "error"
+            record["error_type"] = type(error).__name__
+            raise
+        else:
+            record["status"] = "ok"
+            record["usage"] = response.usage_metadata
+        finally:
+            try:
+                with log_path.open("a", encoding="utf-8") as log_file:
+                    log_file.write(json.dumps(record, ensure_ascii=False) + "\n")
+            except OSError as error:
+                print(
+                    f"LLM 사용량 로그를 저장하지 못했습니다. {error}",
+                    file=sys.stderr,
+                )
+
+        text = response.text.strip()
         lines = text.splitlines()
         if len(lines) >= 2 and lines[0].startswith("```") and lines[-1] == "```":
             text = "\n".join(lines[1:-1]).strip()
@@ -179,7 +243,6 @@ def create_model_call(model_id: str) -> Callable[[str], str]:
         return text
 
     return call_model
-
 
 def create_configured_model_call() -> Callable[[str], str]:
     """A04 폴더의 .env에서 선택한 공급자의 모델과 API 키를 확인해 모델 호출 함수를 만든다."""
@@ -212,6 +275,18 @@ def load_criteria_for_planning(
     if not isinstance(data, dict):
         raise ValueError("완료 조건 배열 또는 기획 JSON 객체가 필요합니다.")
 
+    criteria_by_id = _extract_requirement_rows(data, required_by_default)
+    conditions = {ac_id: row["condition"] for ac_id, row in criteria_by_id.items()}
+    prompt = (
+        "각 완료 조건을 정상, 실패, 경계 중 하나로 분류하세요."
+        "완료 조건 ID를 키로, 분류값을 값으로 하는 JSON 객체만 반환하세요. \n\n"
+        + json.dumps(conditions, ensure_ascii=False)
+    )
+    kinds = json.loads(classify(prompt))
+    return _apply_kinds(criteria_by_id, kinds)
+
+
+def _extract_requirement_rows(data: dict, required_by_default: bool) -> dict[str, dict[str, object]]:
     scope = data.get("release_scope")
     if not isinstance(scope, dict) or not isinstance(scope.get("features"), list):
         raise ValueError("기획 JSON에 release_scope.features 배열이 필요합니다.")
@@ -251,13 +326,10 @@ def load_criteria_for_planning(
     if not criteria_by_id:
         raise ValueError("출시 대상 기능의 done_criteria가 비어 있습니다.")
 
-    conditions = {ac_id: row["condition"] for ac_id, row in criteria_by_id.items()}
-    prompt = (
-        "각 완료 조건을 정상, 실패, 경계 중 하나로 분류하세요."
-        "완료 조건 ID를 키로, 분류값을 값으로 하는 JSON 객체만 반환하세요. \n\n"
-        + json.dumps(conditions, ensure_ascii=False)
-    )
-    kinds = json.loads(classify(prompt))
+    return criteria_by_id
+
+
+def _apply_kinds(criteria_by_id: dict[str, dict[str, object]], kinds: object) -> list[AcceptanceCriterion]:
     if not isinstance(kinds, dict) or kinds.keys() != criteria_by_id.keys():
         raise ValueError("분류 응답의 완료 조건 ID가 입력과 일치해야 합니다.")
 
@@ -286,8 +358,7 @@ def extract_tech_spec(data: object) -> str:
     if not context:
         raise ValueError("release_scope에 기술 관련 정보가 비어 있습니다.")
 
-    return json.dumps(context, ensure_ascii=False, indent=2)
-
+    return json.dumps(context, ensure_ascii=False, separators=(",", ":"))
 
 async def run_workspace_plan(
     criteria: list[AcceptanceCriterion],
@@ -301,7 +372,9 @@ async def run_workspace_plan(
     run_id: int | None,
     policy_path: Path | None,
     context_paths: tuple[str, ...],
-    workspace_server_path: Path
+    workspace_server_path: Path,
+    context_paths_by_feature: dict[str, tuple[str, ...]] | None = None,
+    explain_failures: bool = True,
 ) -> dict[str, object]:
     """후보 저장소의 참고 코드를 Workspace에서 읽고, 테스트 초안을 작성해 실행한 뒤 결과를 반환한다."""
     from importlib.util import find_spec
@@ -331,21 +404,66 @@ async def run_workspace_plan(
     )
 
     async with Client(server) as client:
-        parts = []
-        for path in context_paths:
+        source_by_path = {}
+        for path in dict.fromkeys(context_paths):
             file = await call_workspace(client, "read_file", {"path": path})
-            parts.append(f"파일 {path}\n{file['content']}")
+            source_by_path[path] = f"파일 {path}\n{file['content']}"
 
+        contexts = {
+            feature_id: "\n\n".join(source_by_path[path] for path in paths)
+            for feature_id, paths in (context_paths_by_feature or {}).items()
+            if paths
+        }
+
+        items_by_path: dict[str, list[TestPlanItem]] = {}
+        for item in plan["items"]:
+            items_by_path.setdefault(item["test_file"], []).append(item)
+
+        batch_paths = {path for path, items in items_by_path.items() if len(items) > 1}
+        if batch_paths:
+            listing = await call_workspace(client, "list_files", {"directory": "."})
+            batch_paths.difference_update(listing["files"])
+            if batch_paths and listing["truncated"]:
+                raise RuntimeError("파일 목록이 잘려 새 테스트 파일인지 확인할 수 없습니다.")
+
+        criteria_by_id = {ac["id"]: ac for ac in criteria}
+        paths_by_feature = context_paths_by_feature or {}
+        new_files = {}
+        for path, items in items_by_path.items():
+            if path not in batch_paths:
+                continue
+            source_paths = dict.fromkeys(
+                source_path
+                for item in items
+                for source_path in (
+                    paths_by_feature.get(criteria_by_id[item["ac_id"]]["feature_id"]) or context_paths
+                )
+            )
+            file_context = "\n\n".join(source_by_path[p] for p in source_paths)
+            new_files[path] = generate_new_test_file(
+                items, criteria_by_id, tech_spec, file_context, feature_behaviors, call_model,
+            )
+
+        remaining_plan: TestPlan = {
+            "items": [item for item in plan["items"] if item["test_file"] not in new_files],
+            "pending_ac_ids": plan["pending_ac_ids"],
+        }
         drafts = generate_test_drafts(
-            plan, criteria, tech_spec, "\n\n".join(parts), call_model,
+            remaining_plan,
+            criteria,
+            tech_spec,
+            "\n\n".join(source_by_path.values()),
+            call_model,
             feature_behaviors=feature_behaviors,
+            repo_context_by_feature=contexts
         )
 
         sha, execution, results, analysis = await execute_test_plan(
             client, candidate_sha, criteria, plan, drafts,
             generate_code=call_model,
-            generate_analysis=call_model,
+            generate_analysis=call_model if explain_failures else None,
             candidate_repo=candidate_repo,
+            new_files=new_files,
         )
 
     return {
@@ -359,16 +477,13 @@ async def run_workspace_plan(
 def build_plan_from_requirements(
     requirements: dict,
     call_model: Callable[[str], str],
+    *,
+    tech_spec: str | None = None,
 ) -> tuple[list[AcceptanceCriterion], TestPlan, str, dict[str, str]]:
-    """전달받은 요구사항으로 완료 조건, 테스트 계획, 기술 명세, 기능 설명을 준비해 반환한다."""
-    tech_spec = extract_tech_spec(requirements)
-
-    criteria = load_criteria_for_planning(
-        requirements,
-        classify=call_model,
-        required_by_default=True,
-    )
-
+    """요구사항의 조건 분류와 테스트 계획을 한 번에 생성하고 각각 검증한다."""
+    if tech_spec is None:
+        tech_spec = extract_tech_spec(requirements)
+    rows = _extract_requirement_rows(requirements, required_by_default=True)
     feature_behaviors = {
         feature["id"]: feature["behavior_and_value"]
         for feature in requirements["release_scope"]["features"]
@@ -376,13 +491,13 @@ def build_plan_from_requirements(
         and isinstance(feature.get("behavior_and_value"), str)
     }
 
-    plan = build_test_plan(
-        criteria,
-        tech_spec,
-        generate_json=call_model,
-        feature_behaviors=feature_behaviors,
-    )
-
+    prompt_rows = [{k: v for k, v in row.items() if k != "source"} for row in rows.values()]
+    prompt = _plan_prompt(prompt_rows, tech_spec, feature_behaviors, classify=True)
+    result = json.loads(call_model(prompt))
+    if not isinstance(result, dict):
+        raise ValueError("분류와 테스트 계획 응답은 JSON 객체여야 합니다.")
+    criteria = _apply_kinds(rows, result.get("kinds"))
+    plan = _validate_plan_items(result.get("items"), {ac["id"]: ac for ac in criteria}, [])
     return criteria, plan, tech_spec, feature_behaviors
 
 
@@ -396,6 +511,8 @@ async def run_a04(
     context_paths: tuple[str, ...],
     workspace_server_path: Path,
     call_model: Callable[[str], str],
+    context_paths_by_feature: dict[str, tuple[str, ...]] | None = None,
+    explain_failures: bool = True,
 ) -> dict[str, object]:
     """전달받은 요구사항과 후보 실행 정보로 T01부터 T04까지 수행하고 실행 ID와 테스트 결과를 반환한다."""
     criteria, plan, tech_spec, feature_behaviors = build_plan_from_requirements(
@@ -409,6 +526,8 @@ async def run_a04(
         run_id=run_id,
         policy_path=policy_path,
         context_paths=context_paths,
+        context_paths_by_feature=context_paths_by_feature,
+        explain_failures=explain_failures,
         workspace_server_path=workspace_server_path,
     )
 
@@ -432,29 +551,14 @@ def main() -> None:
     )
     call_model = create_configured_model_call()
 
-    criteria = load_criteria_for_planning(
-        data,
-        classify=call_model,
-        required_by_default=True
-    )
-
-    feature_behaviors = (
-        {
-            feature["id"]: feature["behavior_and_value"]
-            for feature in data["release_scope"]["features"]
-            if feature["included_in_release"] is True
-            and isinstance(feature.get("behavior_and_value"), str)
-        }
-        if isinstance(data, dict)
-        else {}
-    )
-
-    plan = build_test_plan(
-        criteria,
-        tech_spec,
-        generate_json=call_model,
-        feature_behaviors=feature_behaviors
-    )
+    if isinstance(data, dict):
+        criteria, plan, tech_spec, feature_behaviors = build_plan_from_requirements(
+            data, call_model, tech_spec=tech_spec,
+        )
+    else:
+        criteria = load_criteria_for_planning(data, call_model, required_by_default=True)
+        feature_behaviors = {}
+        plan = build_test_plan(criteria, tech_spec, call_model)
 
     if CANDIDATE_REPO is not None:
         run_criteria = criteria
@@ -480,6 +584,7 @@ def main() -> None:
                 run_id=WORKSPACE_RUN_ID,
                 policy_path=WORKSPACE_POLICY_PATH,
                 context_paths=WORKSPACE_CONTEXT_PATHS,
+                explain_failures=EXPLAIN_FAILURES,
                 workspace_server_path=(
                     A04_DIR.parents[1] / "workspace-server" / "workspace_server.py"
                 ),
