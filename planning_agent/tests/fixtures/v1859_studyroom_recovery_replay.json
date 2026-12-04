@@ -1,0 +1,963 @@
+{
+  "source_text": "대학교 학생들을 위한 스터디룸 예약 웹서비스를 만들고 싶어. 현재 학생들은 직접 방문해서 스터디룸 이용 가능 여부를 확인해야 해서 불편해.\n\n학생은 학번과 비밀번호로 로그인하고 날짜, 시간, 이용 인원으로 스터디룸을 검색할 수 있어. 예약은 한 번에 최대 2시간까지 가능하고 동일 학생은 하루 최대 2건까지만 예약할 수 있어. 같은 스터디룸의 예약 시간이 겹치면 신청을 차단해.\n\n학생은 이용 시작 30분 전까지 본인 예약을 취소할 수 있어. 취소된 예약 시간은 다시 예약할 수 있어야 해.\n\n관리자는 스터디룸을 점검 상태로 변경할 수 있고 점검 중인 스터디룸에는 신규 예약이 불가능해.\n\n예약 시작 후 15분 이내에 이용 확인을 하지 않으면 자동 취소해. 두 학생이 같은 시간에 동일한 스터디룸을 동시에 예약하면 한 명의 예약만 성공해야 해.\n\n이번 출시에는 로그인, 검색, 예약, 취소, 관리자 점검 관리, 이용 확인 기능을 포함하고 결제, 모바일 앱, 이용 후기 기능은 제외해.\n\n예약 이력은 이용 완료일 또는 취소일로부터 90일 후 삭제하되 진행 중인 예약은 삭제하지 않아. PC와 모바일 브라우저에서 사용할 수 있어야 해.",
+  "source_digest": "d4d9bae7cd70866b9e45d48f1b74e8d54039e9e3f0c66d0e84a5286babd8e76e",
+  "extracted_draft": {
+    "fields": [
+      {
+        "path": "data_rules.error_and_integrity_handling",
+        "mode": "set",
+        "local_key": null,
+        "value": "두 학생이 같은 시간에 동일한 스터디룸을 동시에 예약하면 한 명의 예약만 성공해야 한다.\n같은 스터디룸의 예약 시간이 겹치면 신청을 차단한다.",
+        "quotes": [
+          "같은 스터디룸의 예약 시간이 겹치면 신청을 차단해.",
+          "두 학생이 같은 시간에 동일한 스터디룸을 동시에 예약하면 한 명의 예약만 성공해야 해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.input_validation",
+        "mode": "set",
+        "local_key": null,
+        "value": "예약은 한 번에 최대 2시간까지 가능하다.\n동일 학생은 하루 최대 2건까지만 예약할 수 있다.",
+        "quotes": [
+          "예약은 한 번에 최대 2시간까지 가능하고 동일 학생은 하루 최대 2건까지만 예약할 수 있어."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.storage_and_management",
+        "mode": "set",
+        "local_key": null,
+        "value": "예약 이력은 이용 완료일 또는 취소일로부터 90일 후 삭제한다. 진행 중인 예약은 삭제하지 않는다.",
+        "quotes": [
+          "예약 이력은 이용 완료일 또는 취소일로부터 90일 후 삭제하되 진행 중인 예약은 삭제하지 않아."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "overview.summary",
+        "mode": "set",
+        "local_key": null,
+        "value": "대학교 학생들을 위한 스터디룸 예약 웹서비스. 학생은 학번과 비밀번호로 로그인하여 날짜, 시간, 이용 인원으로 스터디룸을 검색하고 예약·취소하며, 관리자는 스터디룸을 점검 상태로 관리하고, 예약 후 이용 확인 기능을 제공한다.",
+        "quotes": [
+          "대학교 학생들을 위한 스터디룸 예약 웹서비스를 만들고 싶어.",
+          "학생은 학번과 비밀번호로 로그인하고 날짜, 시간, 이용 인원으로 스터디룸을 검색할 수 있어.",
+          "학생은 이용 시작 30분 전까지 본인 예약을 취소할 수 있어.",
+          "관리자는 스터디룸을 점검 상태로 변경할 수 있고 점검 중인 스터디룸에는 신규 예약이 불가능해.",
+          "예약 시작 후 15분 이내에 이용 확인을 하지 않으면 자동 취소해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "policies.behavior_and_state_changes",
+        "mode": "set",
+        "local_key": null,
+        "value": "취소된 예약 시간은 다시 예약할 수 있어야 한다.\n관리자가 스터디룸을 점검 상태로 변경하면 점검 중인 스터디룸에는 신규 예약이 불가능하다.\n예약 시작 후 15분 이내에 이용 확인을 하지 않으면 자동 취소한다.",
+        "quotes": [
+          "취소된 예약 시간은 다시 예약할 수 있어야 해.",
+          "관리자는 스터디룸을 점검 상태로 변경할 수 있고 점검 중인 스터디룸에는 신규 예약이 불가능해.",
+          "예약 시작 후 15분 이내에 이용 확인을 하지 않으면 자동 취소해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "policies.eligibility_and_permissions",
+        "mode": "set",
+        "local_key": null,
+        "value": "학생은 학번과 비밀번호로 로그인한다.\n학생은 이용 시작 30분 전까지 본인 예약을 취소할 수 있다.\n관리자는 스터디룸을 점검 상태로 변경할 수 있다.",
+        "quotes": [
+          "학생은 학번과 비밀번호로 로그인하고 날짜, 시간, 이용 인원으로 스터디룸을 검색할 수 있어.",
+          "학생은 이용 시작 30분 전까지 본인 예약을 취소할 수 있어.",
+          "관리자는 스터디룸을 점검 상태로 변경할 수 있고 점검 중인 스터디룸에는 신규 예약이 불가능해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "release_scope.access_install_and_run",
+        "mode": "set",
+        "local_key": null,
+        "value": "PC와 모바일 브라우저에서 사용할 수 있어야 한다.",
+        "quotes": [
+          "PC와 모바일 브라우저에서 사용할 수 있어야 해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "release_scope.out_of_scope",
+        "mode": "set",
+        "local_key": null,
+        "value": [
+          "결제",
+          "모바일 앱",
+          "이용 후기 기능"
+        ],
+        "quotes": [
+          "이번 출시에는 로그인, 검색, 예약, 취소, 관리자 점검 관리, 이용 확인 기능을 포함하고 결제, 모바일 앱, 이용 후기 기능은 제외해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "release_scope.project_type",
+        "mode": "set",
+        "local_key": null,
+        "value": "웹서비스",
+        "quotes": [
+          "대학교 학생들을 위한 스터디룸 예약 웹서비스를 만들고 싶어."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "release_scope.supported_platforms",
+        "mode": "set",
+        "local_key": null,
+        "value": [
+          "PC 브라우저",
+          "모바일 브라우저"
+        ],
+        "quotes": [
+          "PC와 모바일 브라우저에서 사용할 수 있어야 해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "user_problem.current_method",
+        "mode": "set",
+        "local_key": null,
+        "value": "학생들이 직접 방문해서 스터디룸 이용 가능 여부를 확인한다.",
+        "quotes": [
+          "현재 학생들은 직접 방문해서 스터디룸 이용 가능 여부를 확인해야 해서 불편해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "user_problem.pain_points",
+        "mode": "set",
+        "local_key": null,
+        "value": "직접 방문해서 스터디룸 이용 가능 여부를 확인해야 해서 불편하다.",
+        "quotes": [
+          "현재 학생들은 직접 방문해서 스터디룸 이용 가능 여부를 확인해야 해서 불편해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "user_problem.target_users",
+        "mode": "set",
+        "local_key": null,
+        "value": "대학교 학생",
+        "quotes": [
+          "대학교 학생들을 위한 스터디룸 예약 웹서비스를 만들고 싶어."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "release_scope.features.behavior_and_value",
+        "mode": "set",
+        "local_key": "로그인",
+        "value": "학생은 학번과 비밀번호로 로그인한다.",
+        "quotes": [
+          "학생은 학번과 비밀번호로 로그인하고 날짜, 시간, 이용 인원으로 스터디룸을 검색할 수 있어."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "release_scope.features.included_in_release",
+        "mode": "set",
+        "local_key": "로그인",
+        "value": true,
+        "quotes": [
+          "이번 출시에는 로그인, 검색, 예약, 취소, 관리자 점검 관리, 이용 확인 기능을 포함하고 결제, 모바일 앱, 이용 후기 기능은 제외해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "release_scope.features.name",
+        "mode": "set",
+        "local_key": "로그인",
+        "value": "로그인",
+        "quotes": [
+          "학생은 학번과 비밀번호로 로그인하고 날짜, 시간, 이용 인원으로 스터디룸을 검색할 수 있어."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "release_scope.features.behavior_and_value",
+        "mode": "set",
+        "local_key": "스터디룸 검색",
+        "value": "학생은 날짜, 시간, 이용 인원으로 스터디룸을 검색할 수 있다.",
+        "quotes": [
+          "학생은 학번과 비밀번호로 로그인하고 날짜, 시간, 이용 인원으로 스터디룸을 검색할 수 있어."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "release_scope.features.included_in_release",
+        "mode": "set",
+        "local_key": "스터디룸 검색",
+        "value": true,
+        "quotes": [
+          "이번 출시에는 로그인, 검색, 예약, 취소, 관리자 점검 관리, 이용 확인 기능을 포함하고 결제, 모바일 앱, 이용 후기 기능은 제외해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "release_scope.features.name",
+        "mode": "set",
+        "local_key": "스터디룸 검색",
+        "value": "스터디룸 검색",
+        "quotes": [
+          "학생은 학번과 비밀번호로 로그인하고 날짜, 시간, 이용 인원으로 스터디룸을 검색할 수 있어."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "release_scope.features.behavior_and_value",
+        "mode": "set",
+        "local_key": "예약",
+        "value": "학생이 스터디룸을 예약한다. 한 번에 최대 2시간까지 가능하고 동일 학생은 하루 최대 2건까지만 예약할 수 있다. 같은 스터디룸의 예약 시간이 겹치면 신청을 차단하고, 점검 중인 스터디룸에는 신규 예약이 불가능하다. 두 학생이 같은 시간에 동일한 스터디룸을 동시에 예약하면 한 명의 예약만 성공해야 한다.",
+        "quotes": [
+          "예약은 한 번에 최대 2시간까지 가능하고 동일 학생은 하루 최대 2건까지만 예약할 수 있어.",
+          "같은 스터디룸의 예약 시간이 겹치면 신청을 차단해.",
+          "관리자는 스터디룸을 점검 상태로 변경할 수 있고 점검 중인 스터디룸에는 신규 예약이 불가능해.",
+          "두 학생이 같은 시간에 동일한 스터디룸을 동시에 예약하면 한 명의 예약만 성공해야 해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "release_scope.features.included_in_release",
+        "mode": "set",
+        "local_key": "예약",
+        "value": true,
+        "quotes": [
+          "이번 출시에는 로그인, 검색, 예약, 취소, 관리자 점검 관리, 이용 확인 기능을 포함하고 결제, 모바일 앱, 이용 후기 기능은 제외해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "release_scope.features.name",
+        "mode": "set",
+        "local_key": "예약",
+        "value": "예약",
+        "quotes": [
+          "예약은 한 번에 최대 2시간까지 가능하고 동일 학생은 하루 최대 2건까지만 예약할 수 있어."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "release_scope.features.behavior_and_value",
+        "mode": "set",
+        "local_key": "예약 취소",
+        "value": "학생은 이용 시작 30분 전까지 본인 예약을 취소할 수 있다. 취소된 예약 시간은 다시 예약할 수 있어야 한다.",
+        "quotes": [
+          "학생은 이용 시작 30분 전까지 본인 예약을 취소할 수 있어.",
+          "취소된 예약 시간은 다시 예약할 수 있어야 해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "release_scope.features.included_in_release",
+        "mode": "set",
+        "local_key": "예약 취소",
+        "value": true,
+        "quotes": [
+          "이번 출시에는 로그인, 검색, 예약, 취소, 관리자 점검 관리, 이용 확인 기능을 포함하고 결제, 모바일 앱, 이용 후기 기능은 제외해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "release_scope.features.name",
+        "mode": "set",
+        "local_key": "예약 취소",
+        "value": "예약 취소",
+        "quotes": [
+          "학생은 이용 시작 30분 전까지 본인 예약을 취소할 수 있어."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "release_scope.features.behavior_and_value",
+        "mode": "set",
+        "local_key": "관리자 점검 관리",
+        "value": "관리자는 스터디룸을 점검 상태로 변경할 수 있고, 점검 중인 스터디룸에는 신규 예약이 불가능하다.",
+        "quotes": [
+          "관리자는 스터디룸을 점검 상태로 변경할 수 있고 점검 중인 스터디룸에는 신규 예약이 불가능해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "release_scope.features.included_in_release",
+        "mode": "set",
+        "local_key": "관리자 점검 관리",
+        "value": true,
+        "quotes": [
+          "이번 출시에는 로그인, 검색, 예약, 취소, 관리자 점검 관리, 이용 확인 기능을 포함하고 결제, 모바일 앱, 이용 후기 기능은 제외해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "release_scope.features.name",
+        "mode": "set",
+        "local_key": "관리자 점검 관리",
+        "value": "관리자 점검 관리",
+        "quotes": [
+          "관리자는 스터디룸을 점검 상태로 변경할 수 있고 점검 중인 스터디룸에는 신규 예약이 불가능해.",
+          "이번 출시에는 로그인, 검색, 예약, 취소, 관리자 점검 관리, 이용 확인 기능을 포함하고 결제, 모바일 앱, 이용 후기 기능은 제외해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "release_scope.features.behavior_and_value",
+        "mode": "set",
+        "local_key": "이용 확인",
+        "value": "예약 시작 후 15분 이내에 이용 확인을 하지 않으면 예약을 자동 취소한다.",
+        "quotes": [
+          "예약 시작 후 15분 이내에 이용 확인을 하지 않으면 자동 취소해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "release_scope.features.included_in_release",
+        "mode": "set",
+        "local_key": "이용 확인",
+        "value": true,
+        "quotes": [
+          "이번 출시에는 로그인, 검색, 예약, 취소, 관리자 점검 관리, 이용 확인 기능을 포함하고 결제, 모바일 앱, 이용 후기 기능은 제외해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "release_scope.features.name",
+        "mode": "set",
+        "local_key": "이용 확인",
+        "value": "이용 확인",
+        "quotes": [
+          "예약 시작 후 15분 이내에 이용 확인을 하지 않으면 자동 취소해.",
+          "이번 출시에는 로그인, 검색, 예약, 취소, 관리자 점검 관리, 이용 확인 기능을 포함하고 결제, 모바일 앱, 이용 후기 기능은 제외해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "policies.exceptions.condition",
+        "mode": "set",
+        "local_key": "예약 시간 중복",
+        "value": "같은 스터디룸의 예약 시간이 겹치는 경우",
+        "quotes": [
+          "같은 스터디룸의 예약 시간이 겹치면 신청을 차단해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "policies.exceptions.related_features",
+        "mode": "set",
+        "local_key": "예약 시간 중복",
+        "value": [
+          "예약"
+        ],
+        "quotes": [
+          "같은 스터디룸의 예약 시간이 겹치면 신청을 차단해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "policies.exceptions.system_response",
+        "mode": "set",
+        "local_key": "예약 시간 중복",
+        "value": "신청을 차단한다.",
+        "quotes": [
+          "같은 스터디룸의 예약 시간이 겹치면 신청을 차단해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "policies.exceptions.condition",
+        "mode": "set",
+        "local_key": "동시 예약",
+        "value": "두 학생이 같은 시간에 동일한 스터디룸을 동시에 예약하는 경우",
+        "quotes": [
+          "두 학생이 같은 시간에 동일한 스터디룸을 동시에 예약하면 한 명의 예약만 성공해야 해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "policies.exceptions.related_features",
+        "mode": "set",
+        "local_key": "동시 예약",
+        "value": [
+          "예약"
+        ],
+        "quotes": [
+          "두 학생이 같은 시간에 동일한 스터디룸을 동시에 예약하면 한 명의 예약만 성공해야 해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "policies.exceptions.system_response",
+        "mode": "set",
+        "local_key": "동시 예약",
+        "value": "한 명의 예약만 성공 처리한다.",
+        "quotes": [
+          "두 학생이 같은 시간에 동일한 스터디룸을 동시에 예약하면 한 명의 예약만 성공해야 해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "policies.exceptions.condition",
+        "mode": "set",
+        "local_key": "점검 중 스터디룸 예약",
+        "value": "점검 중인 스터디룸에 신규 예약을 시도하는 경우",
+        "quotes": [
+          "관리자는 스터디룸을 점검 상태로 변경할 수 있고 점검 중인 스터디룸에는 신규 예약이 불가능해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "policies.exceptions.related_features",
+        "mode": "set",
+        "local_key": "점검 중 스터디룸 예약",
+        "value": [
+          "예약",
+          "관리자 점검 관리"
+        ],
+        "quotes": [
+          "관리자는 스터디룸을 점검 상태로 변경할 수 있고 점검 중인 스터디룸에는 신규 예약이 불가능해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "policies.exceptions.system_response",
+        "mode": "set",
+        "local_key": "점검 중 스터디룸 예약",
+        "value": "신규 예약이 불가능하다.",
+        "quotes": [
+          "관리자는 스터디룸을 점검 상태로 변경할 수 있고 점검 중인 스터디룸에는 신규 예약이 불가능해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "policies.exceptions.condition",
+        "mode": "set",
+        "local_key": "이용 확인 미이행",
+        "value": "예약 시작 후 15분 이내에 이용 확인을 하지 않는 경우",
+        "quotes": [
+          "예약 시작 후 15분 이내에 이용 확인을 하지 않으면 자동 취소해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "policies.exceptions.related_features",
+        "mode": "set",
+        "local_key": "이용 확인 미이행",
+        "value": [
+          "이용 확인"
+        ],
+        "quotes": [
+          "예약 시작 후 15분 이내에 이용 확인을 하지 않으면 자동 취소해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "policies.exceptions.system_response",
+        "mode": "set",
+        "local_key": "이용 확인 미이행",
+        "value": "예약을 자동 취소한다.",
+        "quotes": [
+          "예약 시작 후 15분 이내에 이용 확인을 하지 않으면 자동 취소해."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.name",
+        "mode": "set",
+        "local_key": "학번",
+        "value": "학번",
+        "quotes": [
+          "학생은 학번과 비밀번호로 로그인하고 날짜, 시간, 이용 인원으로 스터디룸을 검색할 수 있어."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.purpose",
+        "mode": "set",
+        "local_key": "학번",
+        "value": "학생 로그인에 사용한다.",
+        "quotes": [
+          "학생은 학번과 비밀번호로 로그인하고 날짜, 시간, 이용 인원으로 스터디룸을 검색할 수 있어."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.related_features",
+        "mode": "set",
+        "local_key": "학번",
+        "value": [
+          "로그인"
+        ],
+        "quotes": [
+          "학생은 학번과 비밀번호로 로그인하고 날짜, 시간, 이용 인원으로 스터디룸을 검색할 수 있어."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.name",
+        "mode": "set",
+        "local_key": "비밀번호",
+        "value": "비밀번호",
+        "quotes": [
+          "학생은 학번과 비밀번호로 로그인하고 날짜, 시간, 이용 인원으로 스터디룸을 검색할 수 있어."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.purpose",
+        "mode": "set",
+        "local_key": "비밀번호",
+        "value": "학생 로그인에 사용한다.",
+        "quotes": [
+          "학생은 학번과 비밀번호로 로그인하고 날짜, 시간, 이용 인원으로 스터디룸을 검색할 수 있어."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.related_features",
+        "mode": "set",
+        "local_key": "비밀번호",
+        "value": [
+          "로그인"
+        ],
+        "quotes": [
+          "학생은 학번과 비밀번호로 로그인하고 날짜, 시간, 이용 인원으로 스터디룸을 검색할 수 있어."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.name",
+        "mode": "set",
+        "local_key": "검색 날짜",
+        "value": "검색 날짜",
+        "quotes": [
+          "학생은 학번과 비밀번호로 로그인하고 날짜, 시간, 이용 인원으로 스터디룸을 검색할 수 있어."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.purpose",
+        "mode": "set",
+        "local_key": "검색 날짜",
+        "value": "스터디룸 검색 조건으로 사용한다.",
+        "quotes": [
+          "학생은 학번과 비밀번호로 로그인하고 날짜, 시간, 이용 인원으로 스터디룸을 검색할 수 있어."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.related_features",
+        "mode": "set",
+        "local_key": "검색 날짜",
+        "value": [
+          "스터디룸 검색"
+        ],
+        "quotes": [
+          "학생은 학번과 비밀번호로 로그인하고 날짜, 시간, 이용 인원으로 스터디룸을 검색할 수 있어."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.name",
+        "mode": "set",
+        "local_key": "검색 시간",
+        "value": "검색 시간",
+        "quotes": [
+          "학생은 학번과 비밀번호로 로그인하고 날짜, 시간, 이용 인원으로 스터디룸을 검색할 수 있어."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.purpose",
+        "mode": "set",
+        "local_key": "검색 시간",
+        "value": "스터디룸 검색 조건으로 사용한다.",
+        "quotes": [
+          "학생은 학번과 비밀번호로 로그인하고 날짜, 시간, 이용 인원으로 스터디룸을 검색할 수 있어."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.related_features",
+        "mode": "set",
+        "local_key": "검색 시간",
+        "value": [
+          "스터디룸 검색"
+        ],
+        "quotes": [
+          "학생은 학번과 비밀번호로 로그인하고 날짜, 시간, 이용 인원으로 스터디룸을 검색할 수 있어."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.name",
+        "mode": "set",
+        "local_key": "이용 인원",
+        "value": "이용 인원",
+        "quotes": [
+          "학생은 학번과 비밀번호로 로그인하고 날짜, 시간, 이용 인원으로 스터디룸을 검색할 수 있어."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.purpose",
+        "mode": "set",
+        "local_key": "이용 인원",
+        "value": "스터디룸 검색 조건으로 사용한다.",
+        "quotes": [
+          "학생은 학번과 비밀번호로 로그인하고 날짜, 시간, 이용 인원으로 스터디룸을 검색할 수 있어."
+        ],
+        "feature_keys": []
+      },
+      {
+        "path": "data_rules.fields.related_features",
+        "mode": "set",
+        "local_key": "이용 인원",
+        "value": [
+          "스터디룸 검색"
+        ],
+        "quotes": [
+          "학생은 학번과 비밀번호로 로그인하고 날짜, 시간, 이용 인원으로 스터디룸을 검색할 수 있어."
+        ],
+        "feature_keys": []
+      }
+    ]
+  },
+  "requirements": {
+    "overview": {
+      "project_name": null,
+      "team_name": null,
+      "team_members": [],
+      "written_on": null,
+      "summary": "대학교 학생들을 위한 스터디룸 예약 웹서비스. 학생은 학번과 비밀번호로 로그인하여 날짜, 시간, 이용 인원으로 스터디룸을 검색하고 예약·취소하며, 관리자는 스터디룸을 점검 상태로 관리하고, 예약 후 이용 확인 기능을 제공한다."
+    },
+    "user_problem": {
+      "target_users": "대학교 학생",
+      "usage_context": null,
+      "current_method": "학생들이 직접 방문해서 스터디룸 이용 가능 여부를 확인한다.",
+      "pain_points": "직접 방문해서 스터디룸 이용 가능 여부를 확인해야 해서 불편하다.",
+      "evidence": []
+    },
+    "goals": {
+      "expected_change": null,
+      "metrics": []
+    },
+    "release_scope": {
+      "features": [
+        {
+          "id": "FEAT-001",
+          "name": "로그인",
+          "behavior_and_value": "학생은 학번과 비밀번호로 로그인한다.",
+          "priority": null,
+          "included_in_release": true,
+          "done_criteria": []
+        },
+        {
+          "id": "FEAT-002",
+          "name": "스터디룸 검색",
+          "behavior_and_value": "학생은 날짜, 시간, 이용 인원으로 스터디룸을 검색할 수 있다.",
+          "priority": null,
+          "included_in_release": true,
+          "done_criteria": []
+        },
+        {
+          "id": "FEAT-003",
+          "name": "예약",
+          "behavior_and_value": "학생이 스터디룸을 예약한다. 한 번에 최대 2시간까지 가능하고 동일 학생은 하루 최대 2건까지만 예약할 수 있다. 같은 스터디룸의 예약 시간이 겹치면 신청을 차단하고, 점검 중인 스터디룸에는 신규 예약이 불가능하다. 두 학생이 같은 시간에 동일한 스터디룸을 동시에 예약하면 한 명의 예약만 성공해야 한다.",
+          "priority": null,
+          "included_in_release": true,
+          "done_criteria": []
+        },
+        {
+          "id": "FEAT-004",
+          "name": "예약 취소",
+          "behavior_and_value": "학생은 이용 시작 30분 전까지 본인 예약을 취소할 수 있다. 취소된 예약 시간은 다시 예약할 수 있어야 한다.",
+          "priority": null,
+          "included_in_release": true,
+          "done_criteria": []
+        },
+        {
+          "id": "FEAT-005",
+          "name": "관리자 점검 관리",
+          "behavior_and_value": "관리자는 스터디룸을 점검 상태로 변경할 수 있고, 점검 중인 스터디룸에는 신규 예약이 불가능하다.",
+          "priority": null,
+          "included_in_release": true,
+          "done_criteria": []
+        },
+        {
+          "id": "FEAT-006",
+          "name": "이용 확인",
+          "behavior_and_value": "예약 시작 후 15분 이내에 이용 확인을 하지 않으면 예약을 자동 취소한다.",
+          "priority": null,
+          "included_in_release": true,
+          "done_criteria": []
+        }
+      ],
+      "out_of_scope": [
+        "결제",
+        "모바일 앱",
+        "이용 후기 기능"
+      ],
+      "supported_platforms": [
+        "PC 브라우저",
+        "모바일 브라우저"
+      ],
+      "project_type": "웹서비스",
+      "tech_stack": [],
+      "service_components_and_integrations": null,
+      "access_install_and_run": "PC와 모바일 브라우저에서 사용할 수 있어야 한다."
+    },
+    "user_experience": {
+      "flow": null,
+      "screens": [],
+      "design_links": []
+    },
+    "policies": {
+      "eligibility_and_permissions": "학생은 학번과 비밀번호로 로그인한다.\n학생은 이용 시작 30분 전까지 본인 예약을 취소할 수 있다.\n관리자는 스터디룸을 점검 상태로 변경할 수 있다.",
+      "behavior_and_state_changes": "취소된 예약 시간은 다시 예약할 수 있어야 한다.\n관리자가 스터디룸을 점검 상태로 변경하면 점검 중인 스터디룸에는 신규 예약이 불가능하다.\n예약 시작 후 15분 이내에 이용 확인을 하지 않으면 자동 취소한다.",
+      "exceptions": [
+        {
+          "condition": "같은 스터디룸의 예약 시간이 겹치는 경우",
+          "system_response": "신청을 차단한다.",
+          "user_guidance": null,
+          "recovery": null,
+          "related_features": [
+            "FEAT-003"
+          ]
+        },
+        {
+          "condition": "두 학생이 같은 시간에 동일한 스터디룸을 동시에 예약하는 경우",
+          "system_response": "한 명의 예약만 성공 처리한다.",
+          "user_guidance": null,
+          "recovery": null,
+          "related_features": [
+            "FEAT-003"
+          ]
+        },
+        {
+          "condition": "점검 중인 스터디룸에 신규 예약을 시도하는 경우",
+          "system_response": "신규 예약이 불가능하다.",
+          "user_guidance": null,
+          "recovery": null,
+          "related_features": [
+            "FEAT-003",
+            "FEAT-005"
+          ]
+        },
+        {
+          "condition": "예약 시작 후 15분 이내에 이용 확인을 하지 않는 경우",
+          "system_response": "예약을 자동 취소한다.",
+          "user_guidance": null,
+          "recovery": null,
+          "related_features": [
+            "FEAT-006"
+          ]
+        }
+      ],
+      "open_considerations": []
+    },
+    "data_rules": {
+      "fields": [
+        {
+          "name": "학번",
+          "purpose": "학생 로그인에 사용한다.",
+          "source": null,
+          "format_and_structure": null,
+          "required": null,
+          "related_features": [
+            "FEAT-001"
+          ]
+        },
+        {
+          "name": "비밀번호",
+          "purpose": "학생 로그인에 사용한다.",
+          "source": null,
+          "format_and_structure": null,
+          "required": null,
+          "related_features": [
+            "FEAT-001"
+          ]
+        },
+        {
+          "name": "검색 날짜",
+          "purpose": "스터디룸 검색 조건으로 사용한다.",
+          "source": null,
+          "format_and_structure": null,
+          "required": null,
+          "related_features": [
+            "FEAT-002"
+          ]
+        },
+        {
+          "name": "검색 시간",
+          "purpose": "스터디룸 검색 조건으로 사용한다.",
+          "source": null,
+          "format_and_structure": null,
+          "required": null,
+          "related_features": [
+            "FEAT-002"
+          ]
+        },
+        {
+          "name": "이용 인원",
+          "purpose": "스터디룸 검색 조건으로 사용한다.",
+          "source": null,
+          "format_and_structure": null,
+          "required": null,
+          "related_features": [
+            "FEAT-002"
+          ]
+        }
+      ],
+      "storage_and_management": "예약 이력은 이용 완료일 또는 취소일로부터 90일 후 삭제한다. 진행 중인 예약은 삭제하지 않는다.",
+      "input_validation": "예약은 한 번에 최대 2시간까지 가능하다.\n동일 학생은 하루 최대 2건까지만 예약할 수 있다.",
+      "error_and_integrity_handling": "두 학생이 같은 시간에 동일한 스터디룸을 동시에 예약하면 한 명의 예약만 성공해야 한다.\n같은 스터디룸의 예약 시간이 겹치면 신청을 차단한다."
+    },
+    "release_plan": {
+      "milestones": [],
+      "pre_launch_checks": [],
+      "post_launch_checks": [],
+      "glossary_and_references": []
+    }
+  },
+  "candidate": {
+    "completion": [
+      {
+        "feature_id": "FEAT-001",
+        "criteria": [
+          "등록된 학번과 그에 맞는 비밀번호를 입력하면 로그인에 성공하고 학생으로 인증된 상태가 된다.",
+          "학번 또는 비밀번호가 일치하지 않으면 로그인에 실패하고 인증된 상태가 되지 않는다.",
+          "로그인하지 않은 사용자는 검색, 예약, 취소 등 학생 기능을 이용할 수 없다."
+        ]
+      },
+      {
+        "feature_id": "FEAT-002",
+        "criteria": [
+          "학생이 날짜, 시간, 이용 인원을 입력해 검색하면 입력한 조건에 맞는 스터디룸만 결과에 표시된다.",
+          "날짜, 시간, 이용 인원 중 하나라도 조건이 바뀌면 바뀐 조건이 결과에 반영된다.",
+          "조건에 맞는 스터디룸이 없으면 빈 결과임을 구분해 표시한다.",
+          "PC 브라우저와 모바일 브라우저 모두에서 검색 조건 입력과 결과 확인이 가능하다."
+        ]
+      },
+      {
+        "feature_id": "FEAT-003",
+        "criteria": [
+          "이용 시간이 2시간 이하(정확히 2시간 포함)이고 하루 예약이 2건 미만이며 같은 스터디룸의 다른 예약과 시간이 겹치지 않고 점검 중이 아닌 스터디룸이면 예약에 성공한다.",
+          "이용 시간이 2시간을 초과하면 예약 신청이 차단된다.",
+          "동일 학생이 같은 날 이미 2건을 예약한 상태에서 추가로 신청하면 차단되고, 2건 이내에서는 차단되지 않는다.",
+          "같은 스터디룸에서 기존 예약과 시간이 겹치는 신청은 차단된다.",
+          "점검 중인 스터디룸에 대한 신규 예약 신청은 차단된다.",
+          "두 학생이 같은 시간에 동일한 스터디룸을 동시에 신청하면 한 명의 예약만 성공하고 다른 신청은 성공 처리되지 않는다.",
+          "차단되거나 실패한 신청은 예약으로 저장되지 않으며 학생의 하루 예약 건수에 포함되지 않는다."
+        ]
+      },
+      {
+        "feature_id": "FEAT-004",
+        "criteria": [
+          "학생은 이용 시작 30분 전까지(30분 전 시점 포함) 본인 예약을 취소할 수 있고 취소된 예약은 취소 상태가 된다.",
+          "이용 시작 30분 전이 지난 시점에는 예약 취소가 처리되지 않는다.",
+          "다른 학생의 예약은 취소할 수 없다.",
+          "예약이 취소되면 해당 스터디룸의 그 시간대에 다른 신규 예약이 가능해진다.",
+          "취소된 예약 이력은 취소일로부터 90일 후 삭제되며, 진행 중인 예약은 삭제되지 않는다."
+        ]
+      },
+      {
+        "feature_id": "FEAT-005",
+        "criteria": [
+          "관리자가 스터디룸을 점검 상태로 변경하면 해당 스터디룸의 상태가 점검 중으로 저장된다.",
+          "점검 중인 스터디룸에 대한 신규 예약 신청은 차단된다.",
+          "관리자 권한이 없는 사용자는 스터디룸을 점검 상태로 변경할 수 없다."
+        ]
+      },
+      {
+        "feature_id": "FEAT-006",
+        "criteria": [
+          "예약 시작 후 15분 이내에 이용 확인이 완료된 예약은 자동 취소되지 않고 유지된다.",
+          "예약 시작 후 15분 이내에 이용 확인이 없으면 해당 예약이 자동 취소 상태가 된다.",
+          "이용 확인이 15분 이내에 이루어진 경우와 이후에 이루어진 경우가 구분되어 처리된다.",
+          "자동 취소된 예약 이력은 취소일로부터 90일 후 삭제되며, 진행 중인 예약은 삭제되지 않는다."
+        ]
+      }
+    ],
+    "technology": [
+      {
+        "choice": "React",
+        "area": "frontend",
+        "reason": "PC와 모바일 브라우저 모두에서 쓸 수 있는 반응형 웹 화면(로그인, 검색, 예약, 취소, 이용 확인, 관리자 점검 화면)을 구현하기에 적합하다."
+      },
+      {
+        "choice": "Spring Boot",
+        "area": "backend",
+        "reason": "예약 중복 차단, 하루 2건 제한, 동시 예약 시 한 명만 성공 처리, 이용 확인 미이행 시 자동 취소 같은 서버 측 규칙과 트랜잭션 처리를 구현하기에 적합하다."
+      },
+      {
+        "choice": "Spring Security 기반 세션 인증과 역할 기반 접근 제어(학생/관리자)",
+        "area": "authentication",
+        "reason": "학번과 비밀번호 로그인을 처리하고, 본인 예약 취소와 관리자 전용 점검 상태 변경 같은 권한 구분을 적용하기에 적합하다."
+      }
+    ],
+    "project_type": null,
+    "flow": null,
+    "exceptions": [],
+    "exception_links": [],
+    "patches": [],
+    "delivery_details": []
+  },
+  "verdict": {
+    "conflicts": [
+      {
+        "feature_id": "FEAT-001",
+        "criterion_index": 2,
+        "reason": "원문은 '학생은 학번과 비밀번호로 로그인한다', '학생은 날짜, 시간, 이용 인원으로 스터디룸을 검색할 수 있다'고만 정한다. 비로그인 사용자의 검색 이용을 금지한다는 확정 근거는 없다. 이 기준은 검색까지 로그인 필수로 묶어 접근 권한 범위를 새로 확정한다. 근거가 있는 기능(본인 예약 취소 등)으로 범위를 좁히거나, 검색의 로그인 필요 여부를 확인 사항으로 남겨야 한다."
+      },
+      {
+        "feature_id": "FEAT-003",
+        "criterion_index": 2,
+        "reason": "'2건 이내에서는 차단되지 않는다'는 이미 2건을 보유한 경우도 포함하는 것으로 읽힌다. 따라서 같은 문장 앞부분의 '이미 2건을 예약한 상태에서 추가 신청은 차단'과 모순된다. 기준 0의 '하루 예약이 2건 미만'과도 경계가 어긋난다. '같은 날 보유 예약이 2건 미만이면 차단되지 않는다'처럼 경계를 명확히 해야 한다."
+      },
+      {
+        "feature_id": "FEAT-006",
+        "criterion_index": 2,
+        "reason": "'15분 이내와 이후에 이루어진 경우가 구분되어 처리된다'는 각 경우의 결과를 정하지 않아 객관적으로 검증할 수 없다. 15분이 지나면 기준 1에 따라 예약이 이미 자동 취소된다. 따라서 '이후 이용 확인'의 처리 방식이 원문에 없는 미정 동작이 된다. 15분 경과 후 이용 확인 시 처리는 확인 사항으로 남기고, 검증 가능한 결과만 기준으로 두어야 한다."
+      }
+    ],
+    "issues": [],
+    "delivery_updates": [],
+    "rejected_delivery_ids": [],
+    "reviewed_patch_ids": []
+  },
+  "failures": [
+    {
+      "stage": "advisory_proposal",
+      "failed_stage": "advisory_proposal",
+      "attempt": 1,
+      "kind": "provider_schema_complexity",
+      "issues": [
+        "provider_schema_complexity"
+      ]
+    },
+    {
+      "stage": "advisory_proposal",
+      "failed_stage": "advisory_proposal",
+      "attempt": 2,
+      "kind": "candidate_validation",
+      "issues": [
+        "completion[FEAT-001].criteria[2]: 원문은 '학생은 학번과 비밀번호로 로그인한다', '학생은 날짜, 시간, 이용 인원으로 스터디룸을 검색할 수 있다'고만 정한다. 비로그인 사용자의 검색 이용을 금지한다는 확정 근거는 없다. 이 기준은 검색까지 로그인 필수로 묶어 접근 권한 범위를 새로 확정한다. 근거가 있는 기능(본인 예약 취소 등)으로 범위를 좁히거나, 검색의 로그인 필요 여부를 확인 사항으로 남겨야 한다.",
+        "completion[FEAT-003].criteria[2]: '2건 이내에서는 차단되지 않는다'는 이미 2건을 보유한 경우도 포함하는 것으로 읽힌다. 따라서 같은 문장 앞부분의 '이미 2건을 예약한 상태에서 추가 신청은 차단'과 모순된다. 기준 0의 '하루 예약이 2건 미만'과도 경계가 어긋난다. '같은 날 보유 예약이 2건 미만이면 차단되지 않는다'처럼 경계를 명확히 해야 한다.",
+        "completion[FEAT-006].criteria[2]: '15분 이내와 이후에 이루어진 경우가 구분되어 처리된다'는 각 경우의 결과를 정하지 않아 객관적으로 검증할 수 없다. 15분이 지나면 기준 1에 따라 예약이 이미 자동 취소된다. 따라서 '이후 이용 확인'의 처리 방식이 원문에 없는 미정 동작이 된다. 15분 경과 후 이용 확인 시 처리는 확인 사항으로 남기고, 검증 가능한 결과만 기준으로 두어야 한다."
+      ]
+    },
+    {
+      "stage": "advisory_proposal",
+      "failed_stage": "advisory_proposal",
+      "attempt": 3,
+      "kind": "provider_schema_complexity",
+      "issues": [
+        "provider_schema_complexity"
+      ]
+    }
+  ]
+}

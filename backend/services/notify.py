@@ -42,15 +42,20 @@ def slack_ids(conn, project_id: int, roles: tuple[str, ...]) -> list[str]:
 
 
 def enqueue(conn, project_id: int, event: str, key: str, text: str, *,
-            run_id: int | None = None, roles: tuple[str, ...] = (), to_channel: bool = False) -> int:
+            run_id: int | None = None, roles: tuple[str, ...] = (), to_channel: bool = False, user_ids: tuple[int, ...] = ()) -> int:
     """알림을 쌓는다. 쌓은 수를 돌려준다.
 
     key       : 이 이벤트를 구분하는 값. 받는 사람마다 뒤에 ID를 붙여 dedupe_key가 된다.
                 같은 dedupe_key는 한 번만 쌓인다 (서버를 다시 켜서 같은 단계를 또 지나가도 두 번 안 간다)
     roles     : 이 역할을 가진 멤버 모두에게 개인 메시지 (Slack ID가 있는 멤버만)
     to_channel: 프로젝트 알림 채널(SLACK_CHANNEL_ID)에도 보낼지
+    user_ids  : 역할과 상관없이 이 사용자들에게 개인 메시지 (Slack ID가 있는 사람만)
     """
     recipients = slack_ids(conn, project_id, roles)
+    for uid in user_ids:
+        row = fetch_one(conn, "select slack_user_id from users where id = ?", (uid,))
+        if row and row["slack_user_id"] and row["slack_user_id"] not in recipients:
+            recipients.append(row["slack_user_id"])
     if to_channel and config.SLACK_CHANNEL_ID:
         recipients.append(config.SLACK_CHANNEL_ID)
 
@@ -121,7 +126,7 @@ def _short(text: str | None, limit: int = 200) -> str:
 
 
 def a01_done(conn, project_id: int, version: dict, bundle: dict, open_questions: int, g1_request: dict) -> None:
-    """A01 기획 초안 완료 → 기획 담당."""
+    """A01 기획 초안 완료 → 기획 담당 (첫 초안만) + Notion 기획서."""
     p = _project(conn, project_id)
     features = bundle["planning"].get("release_scope", {}).get("features", [])
     text = (
@@ -129,7 +134,8 @@ def a01_done(conn, project_id: int, version: dict, bundle: dict, open_questions:
         f"기능 {len(features)}개, 완료 조건 {len(bundle['criteria'])}개, 남은 질문 {open_questions}개\n"
         f"G1 확인: {link('/projects/' + str(project_id) + '/planning')}"
     )
-    enqueue(conn, project_id, "a01_done", f"p{project_id}-g1-{g1_request['id']}", text, roles=("planner",))
+    if version["version"] == 1:  # 채팅으로 고칠 때마다 새 버전이 나오므로 첫 초안만 알린다
+        enqueue(conn, project_id, "a01_done", f"p{project_id}-g1-{g1_request['id']}", text, roles=("planner",))
     page = link("/projects/" + str(project_id) + "/planning")
     publish(conn, project_id, "a01_done", f"p{project_id}-planning-v{version['version']}-draft", "planning",
             notion_docs.planning(version, bundle, page), version_id=version["id"])
@@ -155,15 +161,9 @@ def scope_waiting(conn, run: dict, waiting: dict) -> None:
 
 
 def a03_done(conn, run: dict, out: dict) -> None:
-    """A03 개발 완료 → 개발 담당 (계획 밖 변경이 있으면 G3 알림이 따로 간다)."""
+    """A03 개발 완료 → Notion 기술 명세 페이지 (Slack은 보내지 않는다)."""
     p = _project(conn, run["project_id"])
     sha = (out.get("candidate_sha") or "")[:12]
-    text = (
-        f"[{p['name']}] 개발이 끝났습니다. 후보 버전 {sha}\n"
-        f"{_short(out.get('summary'))}\n"
-        f"기술 명세와 실행 상태: {run_page(p)}"
-    )
-    enqueue(conn, p["id"], "a03_done", f"run{run['id']}-a03-{sha}", text, run_id=run["id"], roles=("developer",))
     ts = artifacts.latest(conn, p["id"], "tech_spec")
     if ts is not None:
         publish(conn, p["id"], "a03_done", f"run{run['id']}-tech-{sha}", "tech_spec",
@@ -178,9 +178,9 @@ def checks_ready(conn, run: dict, sha: str, results: list[dict]) -> None:
 
 
 def gate_opened(conn, run: dict, gate: str, req: dict, summary: str) -> None:
-    """G2·G3·G4 승인 요청 → 그 승인 지점의 담당 (G4는 개발 담당에게도 검사 결과를 알린다)."""
+    """G2·G3·G4 승인 요청 → 그 승인 지점의 담당."""
     p = _project(conn, run["project_id"])
-    roles = (members.GATE_ROLE[gate], "developer") if gate == "G4" else (members.GATE_ROLE[gate],)
+    roles = (members.GATE_ROLE[gate],)
     text = (
         f"[{p['name']}] {gate} 승인 요청: {GATE_NAME[gate]}\n"
         f"{summary}\n"
@@ -209,9 +209,8 @@ def failed(conn, run: dict, failure: dict) -> None:
     n = fetch_one(conn, "select count(*) as n from run_steps where run_id = ?", (run["id"],))["n"]
     text = (
         f"[{p['name']}] 실행이 멈췄습니다 ({failure['step']})\n"
-        f"이유: {_short(failure['reason'])}\n"
-        f"다음에 할 일: 원인을 확인한 뒤 실행 상태 화면에서 [다시 시도]\n"
-        f"{run_page(p)}"
+        f"이유: {_short(failure['reason'], 100)}\n"
+        f"다시 시도: {run_page(p)}"
     )
     enqueue(conn, p["id"], "failed", f"run{run['id']}-fail-{n}", text, run_id=run["id"], roles=(failure["role"],))
 
@@ -231,6 +230,57 @@ def deployed(conn, run: dict, results: list[dict]) -> None:
     record = link("/projects/" + str(p["id"]) + "/runs/" + str(run["id"]))
     publish(conn, p["id"], "deployed", f"run{run['id']}-deploy", "deploy",
             notion_docs.deploy(run, results, _criteria(conn, p["id"]), record), run_id=run["id"])
+
+
+def _roles_line(conn, project_id: int, user_id: int) -> str:
+    roles = members.roles_of(conn, project_id, user_id)
+    return "맡은 역할: " + (", ".join(members.role_label(r) for r in roles) if roles else "아직 없음")
+
+
+def _github_line(project: dict, invite: dict | None) -> str:
+    """GitHub 협력자 초대를 보냈으면 수락 안내 한 줄 (초대 메일은 GitHub이 따로 보낸다)."""
+    if not invite:
+        return ""
+    return (f"\nGitHub 저장소 {project['repository']}에 협력자로 초대했습니다. "
+            f"7일 안에 수락해 주세요: {invite['url']}")
+
+
+def project_created(conn, project: dict, creator: dict, invite: dict | None = None) -> None:
+    """프로젝트를 만듦 → GitHub 초대를 받은 경우에만 만든 사람에게 Slack 개인 메시지.
+
+    저장소는 토큰 주인 계정에 생기므로, 다른 사람이 만들면 만든 사람도 협력자 초대(invite)를 받는다.
+    """
+    if not invite:
+        return
+    repo = f"\nGitHub 저장소: https://github.com/{project['repository']}" if project.get("repository") else ""
+    text = (
+        f"[{project['name']}] 프로젝트를 만들었습니다.\n"
+        f"{_roles_line(conn, project['id'], creator['id'])}{repo}\n"
+        f"대화에서 만들 서비스를 설명하면 기획이 시작됩니다: {link('/projects/' + str(project['id']) + '/chat')}"
+        f"{_github_line(project, invite)}"
+    )
+    enqueue(conn, project["id"], "project_created", f"p{project['id']}-created", text, user_ids=(creator["id"],))
+
+
+def member_joined(conn, project: dict, user: dict, by: dict, invite: dict | None = None) -> None:
+    """프로젝트 멤버로 초대됨 → 그 사람에게 Slack 개인 메시지. GitHub 협력자 초대도 했으면 한 메시지에 같이 쓴다."""
+    text = (
+        f"[{project['name']}] 프로젝트에 초대됐습니다 (초대한 사람: {by['name']}).\n"
+        f"{_roles_line(conn, project['id'], user['id'])}\n"
+        f"프로젝트 보기: {run_page(project)}"
+        f"{_github_line(project, invite)}"
+    )
+    enqueue(conn, project["id"], "member_joined", f"p{project['id']}-joined-{user['id']}", text, user_ids=(user["id"],))
+
+
+def github_invited(conn, project: dict, user: dict, invite: dict) -> None:
+    """GitHub 저장소 협력자로 초대함 → 그 사람에게 Slack 개인 메시지 (초대 메일은 GitHub이 따로 보낸다)."""
+    text = (
+        f"[{project['name']}] GitHub 저장소 {project['repository']}에 협력자로 초대했습니다.\n"
+        f"초대 수락: {invite['url']}\n"
+        f"7일 안에 수락해 주세요. GitHub 메일({user['github_login']} 계정)로도 초대가 갑니다."
+    )
+    enqueue(conn, project["id"], "github_invited", f"p{project['id']}-github-{user['id']}-{user['github_login']}", text, user_ids=(user["id"],))
 
 
 def change_registered(conn, cr: dict) -> None:
@@ -285,8 +335,14 @@ def _publish_notion(row: dict, notion) -> None:
         project = make("project", notion.page_id_of(config.NOTION_PARENT_PAGE), name, notion_docs.NOTICE)
     page = page_of(kind) or make(kind, project["page_id"], notion_docs.TITLES.get(kind, kind))
 
+    pdf = None
+    if kind == "planning":  # A01이 만든 기획서 PDF
+        pdf = (config.DATA_DIR / "planning_agent" / "outputs" / f"p{pid}_planning.pdf").read_bytes()
+
     try:
         notion.replace_markdown(page["page_id"], row["payload"]["markdown"])
+        if pdf:
+            notion.add_pdf(page["page_id"], "기획서.pdf", pdf)
     except Exception as e:
         if notion.is_missing(e):  # Notion에서 페이지를 지웠다 → 기록을 지워 다음 시도 때 새로 만든다
             with get_connection() as conn:

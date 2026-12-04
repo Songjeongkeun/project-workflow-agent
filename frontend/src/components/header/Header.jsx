@@ -3,7 +3,7 @@ import { rolesText } from "../../utils/labels";
 import styles from "./Header.module.css";
 
 // 위쪽 줄: 왼쪽은 지금 위치(경로), 오른쪽은 사용자 이름과 이 프로젝트에서의 역할
-// 프로젝트 밖(프로젝트 목록, 승인함)에서는 "팀 작업 공간"과 이름만 보인다.
+// 프로젝트 밖(프로젝트 목록, 결재 대기)에서는 "팀 작업 공간"과 이름만 보인다.
 export default function Header({ me, project }) {
   return (
     <header className={styles.header}>

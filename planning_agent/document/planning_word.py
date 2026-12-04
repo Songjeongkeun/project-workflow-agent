@@ -1,4 +1,5 @@
-"""V18.42 요구사항 JSON을 지정된 기획서 양식의 Word로 작성하고 PDF로 변환한다."""
+# 요구사항 JSON을 기획서 양식의 Word로 작성하고 LibreOffice를 이용해 PDF로 변환한다.
+
 
 from __future__ import annotations
 
@@ -19,8 +20,8 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Mm, Pt, RGBColor
 
-
-# 원본 8페이지 PDF의 목차와 하위 항목 순서를 유지한다.
+# 기획서 본문의 챕터 순서와 챕터마다 표시할 JSON 필드를 정한 설정
+# 원본 8페이지 PDF의 목차, 하위 항목 순서 유지
 SECTIONS = (
     ("user_problem", "01 대상 사용자 및 문제", (
         ("대상 사용자", ("target_users",)),
@@ -67,7 +68,7 @@ SECTIONS = (
     )),
 )
 
-# (열 제목, JSON 키, 열 너비 mm). 페이지의 표 너비는 170mm이다.
+# 표로 표현할 항목마다 열 제목, JSON 키, 열 너비를 정의함. 
 TABLES = {
     "metrics": (
         ("지표", ("name",), 36), ("현재값", ("current_value",), 22),
@@ -117,26 +118,33 @@ TABLES = {
     ),
 }
 
+# 표지의 각 JSON 필드에 붙일 한국어 제목
 COVER = {"project_name": "프로젝트명", "team_name": "팀명", "team_members": "팀원",
          "written_on": "작성일", "summary": "기획 개요 / 요약"}
+
+# 값이 문자열 하나가 아니라 문자열 목록이어야 하는 필드 모음
 LIST_FIELDS = {
     "team_members", "evidence", "out_of_scope", "supported_platforms", "input_fields",
     "design_links", "open_considerations", "pre_launch_checks", "post_launch_checks",
     "done_criteria", "related_features",
 }
+
+# true/false를 문서에서 보여 줄 한국어 표현으로 바꿀 때 사용
 BOOLEAN_LABELS = {"included_in_release": ("포함", "제외"), "required": ("필수", "선택")}
+# 여러 필드를 한 표 칸에 합칠 때 어떤 값인지 표시할 짧은 제목
 PART_LABELS = {"id": "ID", "screen_or_step": "화면", "related_features": "관련 기능"}
 INK = RGBColor(34, 57, 75)
 TEAL = RGBColor(29, 108, 112)
 MUTED = RGBColor(117, 133, 143)
 
-
+# 문서화할 수 없는 데이터나 PDF 변환 실패를 호출한 쪽에 알려 줄 전용 예외 종류
+# 기획서 입력 검증과 Word·PDF 변환 실패를 나타낸다.
 class PlanningDocumentError(ValueError):
-    """기획서 입력 검증 및 변환 실패를 나타낸다."""
+    pass
 
-
+# 입력값이 JSON 객체인지와 허용되지 않은 추가 필드가 있는지 확인
+# 문서 입력값이 필요한 구조화 객체인지 검사한다.
 def _check_object(record, keys, path):
-    """객체의 자료형과 허용된 JSON 키를 검사한다."""
     if not isinstance(record, Mapping):
         raise PlanningDocumentError(f"{path}: JSON 객체가 필요합니다.")
     unknown = record.keys() - set(keys)
@@ -144,9 +152,9 @@ def _check_object(record, keys, path):
         names = ", ".join(sorted(map(str, unknown)))
         raise PlanningDocumentError(f"{path}: 지원하지 않는 키 ({names})")
 
-
+# JSON 필드 하나의 값을 꺼내 문서에 인쇄할 문자열로 바꿈(자료형 확인 후 문자열로 변환)
+# 문서에 표시할 필드 값을 읽고 빈 값의 표기를 정리한다.
 def _value(record, key, path):
-    """문서 필드의 자료형을 확인하고 표시 문자열로 변환한다."""
     value = record.get(key)
     if value is None:
         return ""
@@ -163,9 +171,9 @@ def _value(record, key, path):
         raise PlanningDocumentError(f"{path}.{key}: 문자열 또는 null이 필요합니다.")
     return value.strip()
 
-
+# 여러 JSON 필드를 하나의 문단이나 표 칸으로 합치는 함수(JSON 값 + 라벨 + 줄바꿈)
+# 표시할 여러 값을 문서의 한 문자열로 결합한다.
 def _combine(record, keys, path):
-    """여러 JSON 값을 라벨과 줄바꿈으로 결합한다."""
     parts = []
     for key in keys:
         value = _value(record, key, path)
@@ -174,16 +182,16 @@ def _combine(record, keys, path):
             parts.append(f"{label}: {value}" if label else value)
     return "\n".join(parts)
 
-
+#  Word 표의 머리글 배경색을 XML 속성으로 지정
+# Word 표 셀의 배경색을 설정한다.
 def _shade(cell, color="E8F1F1"):
-    """표 셀 배경색을 설정한다."""
     fill = OxmlElement("w:shd")
     fill.set(qn("w:fill"), color)
     cell._tc.get_or_add_tcPr().append(fill)
 
-
+# 표 셀의 테두리 지정
+# Word 표 셀의 테두리를 설정한다.
 def _set_cell_border(cell):
-    """표 셀에 원본 양식과 유사한 얇은 테두리를 넣는다."""
     tc_pr = cell._tc.get_or_add_tcPr()
     borders = tc_pr.first_child_found_in("w:tcBorders")
     if borders is None:
@@ -196,9 +204,9 @@ def _set_cell_border(cell):
         line.set(qn("w:color"), "D3DEDE")
         borders.append(line)
 
-
+# Word 문서의 A4 페이지 크기/여백/한글 폰트/제목 스타일 설정
+# Word 문서의 용지·여백·기본 글꼴과 스타일을 설정한다.
 def _format_document(doc, font_name):
-    """A4, 한글 글꼴, 원본 양식의 제목·머리말·꼬리말 스타일을 설정한다."""
     page = doc.sections[0]
     page.page_width, page.page_height = Mm(210), Mm(297)
     page.left_margin = page.right_margin = Mm(20)
@@ -228,9 +236,9 @@ def _format_document(doc, font_name):
     field.set(qn("w:instr"), "PAGE")
     footer._p.append(field)
 
-
+# JSON의 행 목록을 Word 표로 그림(행/열을 검증 > 표 채우기)
+# 기획서 섹션에 맞는 표를 추가하고 제목과 셀 서식을 적용한다.
 def _add_table(doc, records, columns, path):
-    """JSON 객체 배열을 머리글 반복이 가능한 Word 표로 작성한다."""
     if records is None:
         records = []
     if not isinstance(records, list):
@@ -269,17 +277,17 @@ def _add_table(doc, records, columns, path):
                 _shade(cell)
                 paragraph.paragraph_format.keep_with_next = True
 
-
+# 소제목, 해당 내용(기획 내용)을 일반 문단으로 추가
+# 값이 있는 필드를 기획서 본문이나 표에 추가한다.
 def _add_field(doc, label, text):
-    """양식의 소제목과 해당 기획 내용을 출력한다."""
     doc.add_heading(label, level=2)
     paragraph = doc.add_paragraph(text or "—")
     paragraph.paragraph_format.keep_together = True
     paragraph.paragraph_format.space_after = Pt(5)
 
-
+# 기획서 본문 한 챕터 작성. 소제목별로 문단인지 표인지 선택해 출력(JSON 순서)
+# 템플릿 섹션 순서에 맞춰 제목과 세부 내용을 작성한다.
 def _add_section(doc, title, records, fields):
-    """한 영역의 제목과 문단·표를 JSON 양식 순서대로 출력한다."""
     doc.add_heading(title, level=1)
     for label, keys in fields:
         field = keys[0]
@@ -292,14 +300,26 @@ def _add_section(doc, title, records, fields):
         else:
             _add_field(doc, label, _combine(records, keys, title))
 
-
+# 다음 챕터를 새 페이지에서 시작할 때 페이지 나눔 추가
+# 기획서의 다음 장이 새 페이지에서 시작하도록 구분한다.
 def _page_break(doc):
-    """다음 양식 영역을 새로운 쪽에서 시작한다."""
     doc.add_page_break()
 
-
+# 최상위 문서 생성 함수(전체 JSON 검증 → Word 생성 → 표지 → 본문 → DOCX 바이트 반환)
+# 요구사항 구조를 정해진 기획서 양식에 맞춰 Word 바이트로 만든다.
 def render_planning_docx(data: Mapping, *, font_name: str = "Malgun Gothic") -> bytes:
-    """V18.42 JSON으로 양식 순서가 보존된 편집 가능한 Word 바이트를 만든다."""
+    from core.rule_catalog import compact_document_view
+    
+    def plain(value):
+        if isinstance(value, Mapping):
+            return {k: plain(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [plain(v) for v in value]
+        return value
+    try:
+        data = compact_document_view(plain(data))
+    except ValueError as exc:
+        raise PlanningDocumentError(str(exc)) from exc
     _check_object(data, ("overview", *(key for key, _, _ in SECTIONS)), "$")
     overview = data.get("overview") or {}
     _check_object(overview, COVER, "overview")
@@ -352,9 +372,9 @@ def render_planning_docx(data: Mapping, *, font_name: str = "Malgun Gothic") -> 
     doc.save(output)
     return output.getvalue()
 
-
+# LibreOffice 프로그램을 외부 프로세스로 실행해 DOCX 바이트를 PDF 바이트로 바꿈(LibreOffice 사용)
+# 임시 Word 파일을 LibreOffice로 변환하고 실제 PDF 바이트를 검증해 반환한다.
 def convert_docx_to_pdf(docx_bytes: bytes, *, soffice: str | Path | None = None) -> bytes:
-    """LibreOffice를 사용해 편집 가능한 Word 파일을 PDF로 변환한다."""
     if soffice is None:
         soffice = shutil.which("soffice.com") or shutil.which("soffice")
         if not soffice and os.name == "nt":
@@ -383,10 +403,11 @@ def convert_docx_to_pdf(docx_bytes: bytes, *, soffice: str | Path | None = None)
             raise PlanningDocumentError("변환 결과가 올바른 PDF 파일이 아닙니다.")
         return content
 
-
+#  이 파일을 Python 명령으로 직접 실행할 때 사용하는 진입 함수
+# 요구사항 JSON을 읽어 DOCX와 PDF를 함께 저장
+# 명령줄에서 요구사항 JSON을 읽어 Word와 PDF 파일을 생성한다.
 def main() -> None:
-    """명령줄 인수의 요구사항 JSON을 읽어 DOCX와 PDF를 함께 저장한다."""
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description='V18.42 요구사항 JSON을 지정된 기획서 양식의 Word로 작성하고 PDF로 변환한다.')
     parser.add_argument("json_file", type=Path)
     parser.add_argument("output_stem", type=Path, help="확장자를 제외한 출력 파일 경로")
     parser.add_argument("--soffice", help="LibreOffice 실행 파일 경로")

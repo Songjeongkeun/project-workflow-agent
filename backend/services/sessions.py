@@ -9,10 +9,10 @@ from db import fetch_one, insert, now, update
 from security import hash_password, new_token, token_hash, verify_password
 
 
-def create_user(conn, login_id: str, password: str, name: str, slack_user_id: str | None = None) -> int:
+def create_user(conn, login_id: str, password: str, name: str, slack_user_id: str | None = None, github_login: str | None = None) -> int:
     return insert(
         conn, "users",
-        login_id=login_id, password_hash=hash_password(password), name=name, slack_user_id=slack_user_id,
+        login_id=login_id, password_hash=hash_password(password), name=name, slack_user_id=slack_user_id, github_login=github_login
     )
 
 

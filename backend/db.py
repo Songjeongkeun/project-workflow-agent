@@ -127,6 +127,7 @@ create table if not exists users (
     password_hash varchar(255) not null,
     name varchar(100) not null,
     slack_user_id varchar(64),
+    github_login varchar(100),
     created_at varchar(40) not null
 );
 
@@ -145,6 +146,7 @@ create table if not exists projects (
     name varchar(200) not null,
     created_by integer not null references users(id),
     has_ui integer,
+    repository varchar(200),
     created_at varchar(40) not null
 );
 
@@ -379,3 +381,12 @@ def init_db() -> None:
         conn.execute("PRAGMA journal_mode = WAL")
         _upgrade_notifications(conn)
         conn.executescript(SCHEMA)
+        _add_column(conn, "users", "github_login", "varchar(100)")
+        _add_column(conn, "projects", "repository", "varchar(200)")  # 프로젝트마다 만든 GitHub 저장소 "owner/name"
+
+
+def _add_column(conn, table: str, column: str, kind: str) -> None:
+    """예전 DB에 없는 칸을 더한다 (create table if not exists는 이미 있는 표를 바꾸지 않는다)."""
+    names = {row[1] for row in conn.execute(f"pragma table_info({table})")}
+    if column not in names:
+        conn.execute(f"alter table {table} add column {column} {kind}")

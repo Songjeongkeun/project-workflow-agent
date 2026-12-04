@@ -79,10 +79,14 @@ def next_step(plan: dict, step: str) -> str | None:
 # ── 실행 만들기 ───────────────────────────────────────────
 
 
-def default_target(project_id: int) -> dict:
-    """실행 계획에 적을 게시·배포 대상. G4에서 배포 담당이 SHA와 함께 이것을 승인한다."""
+def default_target(project: dict) -> dict:
+    """실행 계획에 적을 게시·배포 대상. G4에서 배포 담당이 SHA와 함께 이것을 승인한다.
+
+    프로젝트를 만들 때 GitHub 저장소를 만들었으면 그 저장소에, 아니면 공용 테스트 저장소(ORBIT_DEPLOY_REPOSITORY)에 올린다.
+    """
+    project_id = project["id"]
     return {
-        "repository": config.DEPLOY_REPOSITORY,
+        "repository": project.get("repository") or config.DEPLOY_REPOSITORY,
         "branch": config.DEPLOY_BRANCH.format(project_id=project_id),
         "environment": config.DEPLOY_ENVIRONMENT,
         "url": f"http://{config.DEPLOY_HOST}:{config.DEPLOY_PORT_BASE + project_id}",
@@ -104,7 +108,7 @@ def start_run(conn, project: dict, planning: dict, steps: list[str] | None = Non
         conn, "run_plans",
         project_id=project["id"], version=prev["version"] + 1 if prev else 1, steps=steps,
         input_versions={"planning": {"id": planning["id"], "version": planning["version"], "hash": planning["content_hash"]}},
-        gates=gates, target=default_target(project["id"]), limits={"fix_retry": config.FIX_RETRY_LIMIT}, status="valid",
+        gates=gates, target=default_target(project), limits={"fix_retry": config.FIX_RETRY_LIMIT}, status="valid",
     )
     return insert(
         conn, "runs",
@@ -320,7 +324,9 @@ def _apply(conn, run: dict, step: str, out: dict) -> None:
             update(conn, "runs", run["id"], retry_count=count)
             _add_step(conn, run, "A04", "failed", f"검사 실패 ({count}/{limit})", out, error=out["summary"])
             if count >= limit:
-                failure = {"step": "A04", "reason": f"수정 반복 {limit}회 한도에 닿았습니다.", "role": "developer", "can_retry": True}
+                # kind: 다시 시도할 때 A03부터 다시 개발하라는 표시 (A04가 오류로 멈춘 것과 구분)
+                failure = {"step": "A04", "reason": f"수정 반복 {limit}회 한도에 닿았습니다.", "role": "developer",
+                           "can_retry": True, "kind": "fix_limit"}
                 update(conn, "runs", run["id"], status="failed", failure=failure)
                 notify.failed(conn, run, failure)
             else:
@@ -358,11 +364,13 @@ def _open_gate(conn, run: dict, gate: str) -> None:
     elif gate == "G3":
         ts = artifacts.latest(conn, pid, "tech_spec")
         # 1. A03이 만든 기술 명세에서 "바꿀 예정인 파일 폴더 목록을 꺼낸다"
-        planned = artifacts.read_json(ts, "tech_spec.json").get("planned_paths", []) if ts else []
+        spec = artifacts.read_json(ts, "tech_spec.json") if ts else {}
+        # planned = artifacts.read_json(ts, "tech_spec.json").get("planned_paths", []) if ts else []
+        planned = spec.get("planned_paths", [])
 
         if config.USE_WORKSPACE:
             # 2. 후보 커밋에서 실제로 바뀐 파일 목록 (처음부터 후보 커밋까지)
-            changed = gitops.changed_paths(workspace_dir(pid), run["candidate_sha"])
+            changed = gitops.changed_paths(workspace_dir(pid), run["candidate_sha"], spec.get("base_sha"))
 
             # 3. 바뀐 파일 중 계획 목록에 없는 것
             out_of_plan = [
@@ -371,7 +379,7 @@ def _open_gate(conn, run: dict, gate: str) -> None:
                 if not any(p == x or p.startswith(x.rstrip("/") + "/") for x in planned)
             ]
         else:
-            # workspace 서버를 안 쓸 때(임시 에이전트, 테스트): A03이 돌려준 out_of_plan을 쓴다.
+            # workspace 서버를 안 쓸 때(임시 에이전트, 테스트): A03이 돌려준 out_of _plan을 쓴다.
             # 임시 에이전트는 실제 커밋을 만들지 않아서 git으로 비교할 수 없다
             out_of_plan = artifacts.read_json(ts, "out_of_plan.json") if ts else []
 
@@ -551,9 +559,10 @@ def retry(conn, run: dict, user_id: int) -> None:
 
     step = run["current_step"] or "A04_post"
     retry_count = run["retry_count"]
-    if run["failure"].get("step") == "A04" and step == "A04":
+    if run["failure"].get("kind") == "fix_limit" and step == "A04":
         retry_count = 0  # 한도에 닿아 멈춘 수정 반복을 처음부터 다시 센다
         step = "A03"
+    # 그 밖의 실패(에이전트 오류 등)는 실패한 단계부터 다시 한다
     if not update_if(conn, "runs", run["id"], {"status": "failed"},
                      status="running", failure=None, current_step=step, retry_count=retry_count):
         raise HTTPException(status_code=409, detail="이미 다시 시도했거나 무효가 된 실행입니다.")

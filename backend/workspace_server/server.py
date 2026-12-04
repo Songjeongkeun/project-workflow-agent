@@ -10,6 +10,8 @@ A03, A04, A05가 요청한 파일 작업과 명령 실행을 검사한 뒤 대�
 이 순서를 guarded() 한 곳에 모으고, 각 도구 함수는 3. 실행 단계에서 할 일만 적는다.
 """
 
+import base64
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -163,6 +165,20 @@ def git_commit(run_id: int, agent: str, message: str) -> dict:
 
     return guarded("git_commit", run_id, agent, message[:100], work)
 
+def _push_env() -> dict:
+    """GitHub push 인증. 토큰은 명령줄 주소에 넣지 않고 환경 변수로 git 설정에만 준다."""
+    token = config.GITHUB_PUSH_TOKEN or config.GITHUB_TOKEN
+    if not token:
+        raise RuntimeError(".env에 GITHUB_TOKEN이 없습니다.")
+    basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+    return {
+        **os.environ,
+        "GIT_TERMINAL_PROMPT": "0",  # 인증 실패 시 입력을 기다리며 멈추지 않게
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
+        "GIT_CONFIG_VALUE_0": f"AUTHORIZATION: basic {basic}",
+    }
+
 @mcp.tool()
 def git_push(run_id: int, agent: str, sha: str) -> dict:
     """G4에서 승인한 커밋을 승인된 저장소 브랜치에 그대로 올린다. A05만 사용
@@ -176,7 +192,7 @@ def git_push(run_id: int, agent: str, sha: str) -> dict:
 
     def work(run, root):
         remote = f"https://github.com/{target['repository']}.git"
-        gitops.git(root, "push", remote, f"{sha}:refs/heads/{target['branch']}", timeout=120)
+        gitops.git(root, "push", remote, f"{sha}:refs/heads/{target['branch']}", timeout=120, env=_push_env())
         return {"pushed_sha": sha, "repository": target["repository"], "branch": target["branch"]}
 
     return guarded("git_push", run_id, agent, sha, work, extra_check=check)

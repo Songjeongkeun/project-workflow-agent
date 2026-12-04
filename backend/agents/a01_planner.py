@@ -8,6 +8,7 @@ Orbit은 매번 대화 전체를 넘기므로, 지난번까지 넘긴 메시지 
 import importlib.util
 import json
 import sys
+from hashlib import sha256
 from pathlib import Path
 
 import config
@@ -25,6 +26,34 @@ _spec.loader.exec_module(agent)
 TEMPLATE = agent.Template(AGENT_DIR / "templates" / "planning-template.json")
 
 
+def _pending(project) -> list:
+    """에이전트가 처리하지 못하고 보류해 둔 입력 목록"""
+    return [r for r in project.read().input_requests if r.status == "pending"]
+
+def _answer_text(project, body: str, question: str | None) -> str:
+    """답변에 질문을 붙인다. 답만 넘기면 에이전트가 "네" 같은 짧은 답을 자기 첫 질문에 대한 답으로 본다."""
+    if not question:
+        return body
+    state = project.read()
+    for q in [*state.questions, *state.deferred_questions]:
+        if agent.question_text(state, q) == question:
+            return f"{q.id}: {body}"  # 에이전트가 정한 답변 형식
+    return f"질문: {question}\n답변: {body}"
+
+# 화면이 있는 서비스로 보는 말 (제공 환경·프로젝트 유형·기술 스택에서 찾는다)
+UI_WORDS = ("웹", "앱", "모바일", "브라우저", "화면", "프론트", "web", "app", "mobile", "browser",
+            "frontend", "react", "vue", "angular", "svelte", "next", "flutter", "android", "ios")
+
+def _has_ui(planning: dict) -> bool:
+    """화면이 있는 서비스인지. 화면 목록이 비어도 제공 환경·유형·기술 스택으로 판단한다"""
+    if (planning.get("user_experience") or {}).get("screens"):
+        return True
+    rs = planning.get("release_scope") or {}
+    texts = [*(rs.get("supported_platforms") or []), rs.get("project_type") or ""]
+    texts += [f"{t.get('area') or ''} {t.get('choice') or ''}" for t in rs.get("tech_stack") or []]
+    joined = " ".join(str(t) for t in texts).lower()
+    return any(w in joined for w in UI_WORDS)
+
 def plan(inp: dict) -> dict:
     pid = inp["project_id"]
     project = agent.Project(STATE_ROOT, f"p{pid}", TEMPLATE, agent.build_processor(TEMPLATE))
@@ -33,17 +62,29 @@ def plan(inp: dict) -> dict:
     cursor = STATE_ROOT / "projects" / f"p{pid}.orbit.json"
     last = json.loads(cursor.read_text(encoding="utf-8"))["last"] if cursor.exists() else 0
     new = [m for m in inp["messages"] if m["sender"] == "user" and m["id"] > last]
-    texts = [m["body"] for m in new] + ([inp["change_request"]] if inp.get("change_request") else [])
-    if not texts:
+    if not new and not inp.get("change_request"):
         raise Exception("새로 반영할 메시지가 없습니다.")
 
+    # (메시지 id, 글, 답한 질문) 순서. 변경 요청은 id와 질문이 없다
+    items = [(m["id"], m["body"], m.get("answers_question")) for m in new]
+    if inp.get("change_request"):
+        items.append((None, inp["change_request"], None))
     reply = ""
-    for text in texts:
-        reply = project.turn(text)  # 실패하면 예외 → Orbit이 실패로 기록
-    if new:
-        cursor.write_text(json.dumps({"last": new[-1]["id"]}), encoding="utf-8")
+    for mid, body, question in items:
+        text = _answer_text(project, body, question)
+        before = _pending(project)
+        # user_facing=True: 개발자용 반말·명령어 안내 대신 사용자용 문장으로 답한다. 모델 오류는 예외 → Orbit이 실패로 기록
+        reply = project.turn(text, user_facing=True)
+        # 에이전트가 예외 없이 '처리 못 한 입력'으로만 남긴 경우도 실패로 본다 (같은 글이 이미 보류 중이면 새로 쌓이지 않는다)
+        digest = sha256(text.strip().encode("utf-8")).hexdigest()
+        failed = [r for r in _pending(project) if r.id not in {b.id for b in before} or r.digest == digest]
+        if failed:
+            raise Exception("기획서에 반영하지 못한 메시지가 있습니다: " + (failed[0].reason or "원인 미상"))
+        # 메시지 하나를 반영할 때마다 커서를 옮겨, 중간에 실패해도 앞 메시지를 다시 반영하지 않게 한다
+        if mid is not None:
+            cursor.write_text(json.dumps({"last": mid}), encoding="utf-8")
 
-    state = project.read()
+    state = project.read()  
     planning = TEMPLATE.export(state)
     return {
         "planning": planning,
@@ -51,7 +92,8 @@ def plan(inp: dict) -> dict:
         "criteria": [
             {"id": f"AC-{f['id'].split('-')[-1]}-{j:02d}", "feature_id": f["id"], "kind": "정상",
              "condition": str(c), "source": f"release_scope.features[{i}].done_criteria",
-             "origin": "명시", "required": True}
+             # 출시 범위 밖 기능의 조건은 필수가 아니다 (A04가 검사하지 않으므로 필수면 배포 전 검사를 통과할 수 없다)
+             "origin": "명시", "required": f.get("included_in_release", True) is not False}
             for i, f in enumerate(planning["release_scope"]["features"]) if f.get("id")
             for j, c in enumerate(f.get("done_criteria") or [], 1)
         ],
@@ -64,5 +106,5 @@ def plan(inp: dict) -> dict:
         "evidence": [],  # 나중에: 근거 → 메시지 번호 연결
         "brief_markdown": "```json\n" + json.dumps(planning, ensure_ascii=False, indent=2) + "\n```",  # 나중에: 기획서 본문
         "reply": reply,
-        "has_ui": bool(planning.get("user_experience", {}).get("screens")),
+        "has_ui": _has_ui(planning),
     }

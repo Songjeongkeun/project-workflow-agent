@@ -3,6 +3,7 @@
 from fastapi import APIRouter, Request
 from pydantic import BaseModel
 
+import config
 from db import get_connection
 from services import approvals, members, sessions
 
@@ -43,7 +44,18 @@ def me(request: Request):
             "slack_user_id": user["slack_user_id"],
             "projects": projects,
             "pending_approvals": len(approvals.inbox_pending(conn, user["id"])),
+            # 새 프로젝트 창에 GitHub 저장소 이름 칸을 보일지 (서버가 저장소를 만드는 설정일 때)
+            "create_repository": config.CREATE_REPOSITORY,
         }
+
+
+@router.get("/users")
+def list_users(request: Request):
+    """팀원 목록 (새 프로젝트에 초대할 사람 고르기). 로그인한 사람만, 이름과 아이디만 보여 준다."""
+    with get_connection() as conn:
+        sessions.get_login_user(conn, request)
+        rows = conn.execute("select id, login_id, name from users order by name").fetchall()
+        return {"users": [{"id": r["id"], "login_id": r["login_id"], "name": r["name"]} for r in rows]}
 
 
 @router.get("/health")

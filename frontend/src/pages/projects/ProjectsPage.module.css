@@ -9,7 +9,30 @@
 .field input { height: 48px; padding: 0 13px; border-radius: 8px; font-size: 14px; font-weight: 400; }
 .field input::placeholder { color: var(--muted); }
 .help { margin: 28px 0 0; color: var(--muted); font-size: 14px; line-height: 22px; }
-.buttons { display: grid; grid-template-columns: 160px 1fr; gap: 22px; margin-top: 60px; }
+.buttons { display: grid; grid-template-columns: 160px 1fr; gap: 22px; margin-top: 40px; }
+
+/* GitHub 저장소 이름 칸 */
+.repoField { margin-top: 24px; }
+.repoHint, .repoError { font-size: 12px; font-weight: 400; line-height: 18px; color: var(--muted); }
+.repoError { color: var(--danger, #c0392b); }
+
+/* 팀원 초대: 사람 고르기 + 사람마다 역할 칩 */
+.inviteHead { margin-top: 28px; font-size: 13px; font-weight: 700; line-height: 21px; }
+.inviteHead span { margin-left: 6px; color: var(--muted); font-weight: 400; font-size: 12px; }
+.me { margin: 6px 0 0; color: var(--muted); font-size: 13px; line-height: 20px; list-style: none; }
+.invites { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; max-height: 260px; overflow-y: auto; }
+.invite { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; background: #fafafc; }
+.picked { background: #f0edfc; }
+.person { display: flex; flex-direction: row; align-items: center; gap: 8px; cursor: pointer; font-size: 14px; }
+.person input { width: auto; margin: 0; accent-color: var(--primary); }
+.personName { font-weight: 700; }
+.personId { color: var(--muted); font-size: 12px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0 24px; }
+.chip {
+  height: 28px; padding: 0 12px; border-radius: 14px; border: 1px solid var(--border);
+  background: #fff; color: var(--text); font: inherit; font-size: 12px; cursor: pointer;
+}
+.chipOn { background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 700; }
 
 /* 휴대폰 폭 */
 @media (max-width: 768px) {

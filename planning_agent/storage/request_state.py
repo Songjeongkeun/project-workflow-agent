@@ -1,12 +1,11 @@
-"""미처리 요청 및 복구용 상태를 저장한다.
+# 실패한 실제 요구사항을 미처리 요청으로 등록하고 재처리 결과를 원래 요청과 연결한다.
 
-Persist unsuccessful user requests separately from confirmed requirements."""
 from hashlib import sha256
 from core.planning_schema import PendingInput
 
 
+# 처리하지 못한 실제 요구사항을 안정적인 요청 ID와 함께 등록한다.
 def record_failed_input(state, text, reason):
-    """failed input 관련 작업을 기록한다"""
     text = text.strip()
     if not text or '\x00' in text:
         return
@@ -17,8 +16,8 @@ def record_failed_input(state, text, reason):
         text=text,digest=digest,reason=reason))
 
 
+# 재처리에 성공한 원문 요청만 찾아 해결 상태로 바꾼다.
 def resolve_retried_input(state, text):
-    """retried input 관련 작업을 해결한다"""
     text = text.strip()
     digest = sha256(text.encode('utf-8')).hexdigest()
     for request in state.input_requests:

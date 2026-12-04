@@ -3,8 +3,11 @@
 from fastapi import APIRouter, Request, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
-from db import fetch_all, fetch_one, get_connection
-from services import artifacts, jobs, members, planning, sessions, views
+import config
+from db import fetch_all, fetch_one, get_connection, update
+from integrations import github
+from integrations.mcp_client import McpError
+from services import artifacts, jobs, members, notify, planning, sessions, views
 
 router = APIRouter(prefix="/api/projects", tags=["projects"])
 
@@ -13,8 +16,15 @@ MAX_TXT_BYTES = 500_000
 # ── 프로젝트 ──────────────────────────────────────────────
 
 
+class NewMember(BaseModel):
+    login_id: str
+    roles: list[str] = Field(default_factory=list)
+
+
 class ProjectRequest(BaseModel):
     name: str
+    members: list[NewMember] = Field(default_factory=list)  # 만들면서 같이 초대할 팀원
+    repository: str = ""  # 만들 GitHub 저장소 이름 (ORBIT_CREATE_REPOSITORY=true일 때 필수)
 
 def _read_txt(file: UploadFile) -> str:
     """올린 txt 파일을 글로 바꾼다. UTF-8을 먼저 보고, 안 되면 Windows메모장 기본으로 읽는다."""
@@ -37,6 +47,37 @@ def _updated_at(conn, project: dict) -> str:
     step = fetch_one(conn, "select created_at from run_steps where project_id = ? order by id desc limit 1", (project["id"],))
     times = [row["created_at"] for row in (msg, step) if row is not None]
     return max(times) if times else project["created_at"]
+
+def _github_invite(conn, project: dict, user_ids: list[int], announce: bool = True) -> tuple[list[str], dict[int, dict]]:
+    """프로젝트 저장소에 협력자로 초대한다. 실패해도 프로젝트는 그대로 두고 (실패 목록, {user_id: 초대}) 반환.
+
+    초대 메일은 GitHub이 그 사람의 GitHub 메일로 보낸다. GitHub 아이디가 없는 사람, 저장소 주인은 건너뛴다.
+    announce=True면 초대마다 Slack 안내를 따로 보낸다. False면 부른 쪽이 초대 정보를 다른 알림에 넣어 보낸다.
+    """
+    if not project.get("repository"):
+        return [], {}
+    failures, invites = [], {}
+    for uid in user_ids:
+        u = fetch_one(conn, "select * from users where id = ?", (uid,))
+        if not u or not u["github_login"]:
+            continue
+        try:
+            invite = github.add_collaborator(project["repository"], u["github_login"])
+        except McpError as e:
+            failures.append(f"{u['name']}: {e}")
+            continue
+        if invite["status"] == "invited":  # 이미 협력자이거나 저장소 주인이면 알릴 것이 없다
+            invites[uid] = invite
+            if announce:
+                notify.github_invited(conn, project, u, invite)
+    return failures, invites
+
+
+def _announce_joined(conn, project: dict, by: dict, user_ids: list[int], invites: dict[int, dict]) -> None:
+    """초대된 멤버마다 Slack 개인 메시지 (역할, 프로젝트 링크, GitHub 초대가 있으면 그 수락 링크)."""
+    for uid in user_ids:
+        u = fetch_one(conn, "select * from users where id = ?", (uid,))
+        notify.member_joined(conn, project, u, by, invites.get(uid))
 
 
 @router.get("")
@@ -62,7 +103,40 @@ def list_projects(request: Request):
 def create_project(body: ProjectRequest, request: Request):
     with get_connection() as conn:
         user = sessions.get_login_user(conn, request)
-        return {"id": members.create_project(conn, body.name, user)}
+        repo_name = body.repository.strip()
+        if config.CREATE_REPOSITORY:
+            if not repo_name:
+                raise HTTPException(status_code=400, detail="GitHub 저장소 이름을 입력해 주세요.")
+            problem = github.check_repo_name(repo_name)
+            if problem:
+                raise HTTPException(status_code=400, detail=problem)
+
+        pid = members.create_project(conn, body.name, user)
+        # 같이 초대할 팀원. 한 명이라도 실패하면 오류가 나서 프로젝트도 만들어지지 않는다 (같은 연결에서 되돌림)
+        project = fetch_one(conn, "select * from projects where id = ?", (pid,))
+        invited = []
+        for m in body.members:
+            if m.login_id.strip() == user["login_id"]:
+                continue  # 만든 사람은 이미 멤버
+            invited.append(members.invite(conn, project, user, m.login_id, m.roles, None))
+
+        # 저장소는 맨 마지막에 만든다: 위 검사(이름, 초대)가 모두 통과한 뒤에만 GitHub에 무언가 생긴다.
+        # 만들기가 실패하면 오류가 나서 프로젝트와 초대도 되돌려진다
+        if config.CREATE_REPOSITORY:
+            try:
+                full_name = github.create_repository(repo_name, f"Orbit 프로젝트: {project['name']}")
+            except McpError as e:
+                raise HTTPException(status_code=502, detail=f"GitHub 저장소를 만들지 못해 프로젝트도 만들지 않았습니다. {e}") from e
+            update(conn, "projects", pid, repository=full_name)
+
+        # 저장소가 생겼으면 만든 사람과 같이 초대한 팀원을 협력자로 초대한다.
+        # 초대 실패(아이디 오타 등)로는 프로젝트를 되돌리지 않는다. 저장소는 이미 GitHub에 생겼기 때문
+        project = fetch_one(conn, "select * from projects where id = ?", (pid,))
+        failures, invites = _github_invite(conn, project, [user["id"], *invited], announce=False)
+        # Slack: 만든 사람에게 "만들었습니다", 같이 초대한 팀원에게 "초대됐습니다" (GitHub 초대 안내도 같은 메시지에)
+        notify.project_created(conn, project, user, invites.get(user["id"]))
+        _announce_joined(conn, project, user, invited, invites)
+        return {"id": pid, "repository": project["repository"], "github_failures": failures}
 
 
 @router.get("/{pid}")
@@ -76,6 +150,7 @@ def get_project(pid: int, request: Request):
             "created_by": project["created_by"],
             "is_owner": project["created_by"] == user["id"],
             "has_ui": project["has_ui"],
+            "repository": project["repository"],
             "roles": roles,
             **views.project_state(conn, project),
         }
@@ -170,11 +245,13 @@ class InviteRequest(BaseModel):
     login_id: str
     roles: list[str] = Field(default_factory=list)
     slack_user_id: str | None = None
+    github_login: str | None = None  # 넣으면 계정의 GitHub 아이디를 바꾸고, 저장소가 있으면 협력자로 초대한다
 
 
 class MemberUpdateRequest(BaseModel):
     roles: list[str] | None = None
     slack_user_id: str | None = None
+    github_login: str | None = None
 
 
 @router.get("/{pid}/members")
@@ -189,6 +266,7 @@ def get_members(pid: int, request: Request):
                 {
                     "user_id": m["user_id"], "login_id": m["login_id"], "name": m["name"], "roles": m["roles"],
                     "slack_user_id": m["slack_user_id"],
+                    "github_login": m["github_login"],
                     "invited_by": names.get(m["invited_by"]) if m["invited_by"] else None,
                     "is_owner": m["user_id"] == project["created_by"],
                 }
@@ -200,6 +278,7 @@ def get_members(pid: int, request: Request):
             ],
             "gates_without_owner": members.gates_without_owner(conn, pid),
             "can_edit": project["created_by"] == user["id"],
+            "repository": project["repository"],
         }
 
 
@@ -208,7 +287,10 @@ def invite_member(pid: int, body: InviteRequest, request: Request):
     with get_connection() as conn:
         user = sessions.get_login_user(conn, request)
         project, _ = members.project_access(conn, pid, user)
-        return {"user_id": members.invite(conn, project, user, body.login_id, body.roles, body.slack_user_id)}
+        uid = members.invite(conn, project, user, body.login_id, body.roles, body.slack_user_id, body.github_login)
+        failures, invites = _github_invite(conn, project, [uid], announce=False)
+        _announce_joined(conn, project, user, [uid], invites)
+        return {"user_id": uid, "github_failures": failures}
 
 
 @router.patch("/{pid}/members/{uid}")
@@ -216,5 +298,11 @@ def update_member(pid: int, uid: int, body: MemberUpdateRequest, request: Reques
     with get_connection() as conn:
         user = sessions.get_login_user(conn, request)
         project, _ = members.project_access(conn, pid, user)
-        members.update_member(conn, project, user, uid, body.roles, body.slack_user_id)
-        return {"ok": True}
+        before = fetch_one(conn, "select github_login from users where id = ?", (uid,))
+        members.update_member(conn, project, user, uid, body.roles, body.slack_user_id, body.github_login)
+        after = fetch_one(conn, "select github_login from users where id = ?", (uid,))
+        # GitHub 아이디를 새로 넣거나 바꿨으면 그 아이디로 협력자 초대 (같은 값이면 다시 보내지 않는다)
+        failures = []
+        if after and after["github_login"] and after["github_login"] != (before or {}).get("github_login"):
+            failures, _ = _github_invite(conn, project, [uid])
+        return {"ok": True, "github_failures": failures}

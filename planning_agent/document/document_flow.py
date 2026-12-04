@@ -1,53 +1,37 @@
-"""확정 전 기획서 초안 생성과 사용자 승인 상태를 관리한다."""
+# 요구사항 JSON에서 Word·PDF를 생성하고 파일 해시로 문서의 최신 여부와 승인을 관리한다.
+
+# 요구사항 JSON을 Word/PDF로 만들고, 사용자가 승인했는지 별도의 기록 파일로 관리함
 
 from __future__ import annotations
-
 import json
-import os
-import tempfile
 from datetime import datetime, timezone
 from hashlib import sha256
 from pathlib import Path
-
 from document.planning_word import convert_docx_to_pdf, render_planning_docx
+from storage.atomic_io import atomic_bytes as _write_atomic
 
-
+# 내용 검증에 사용할 파일 내용을 SHA-256 지문으로 바꿈(변경 확인에 사용)
+# 전달된 내용의 SHA-256 해시를 계산한다.
 def _digest(content: bytes) -> str:
-    """내용 검증에 사용할 SHA-256 해시를 계산한다."""
     return sha256(content).hexdigest()
 
-
-def _write_atomic(path: Path, content: bytes) -> None:
-    """임시 파일을 사용해 단일 파일을 안전하게 교체한다."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = None
-    try:
-        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as handle:
-            temporary = Path(handle.name)
-            handle.write(content)
-            handle.flush()
-            os.fsync(handle.fileno())
-        temporary.replace(path)
-    finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
-
-
+# 요구사항 JSON 이름에서 공통 프로젝트 이름을 뽑아 Word/PDF/승인 기록 경로 세 개를 만듦
+# 요구사항 JSON에 대응하는 Word·PDF·승인 기록 경로를 만든다.
 def document_paths(requirements_path: Path) -> tuple[Path, Path, Path]:
-    """요구사항 JSON에 대응하는 Word·PDF·승인 기록 경로를 반환한다."""
     name = requirements_path.name
     if not name.endswith('_requirements.json'):
         raise ValueError('요구사항 JSON 파일명은 *_requirements.json 형식이어야 해.')
     stem = requirements_path.with_name(name.removesuffix('_requirements.json') + '_planning')
     return stem.with_suffix('.docx'), stem.with_suffix('.pdf'), stem.with_suffix('.review.json')
 
-
+# 문서 생성 전체 흐름: JSON 읽기 → Word 생성 → PDF 변환 → 파일 저장 → 승인 대기 기록 작성
+# 요구사항 JSON에서 Word와 PDF를 만들고 해시가 포함된 승인 대기 기록을 저장한다.
 def generate_document(requirements_path: Path) -> dict:
-    """현재 JSON을 Word와 PDF로 변환하고 새로운 검토 대기 상태로 기록한다."""
     if not requirements_path.is_file():
         raise ValueError('먼저 저장된 요구사항 JSON이 필요해.')
     raw = requirements_path.read_bytes()
-    data = json.loads(raw.decode('utf-8-sig'))
+    from core.rule_catalog import expand_requirements
+    data = expand_requirements(json.loads(raw.decode('utf-8-sig')))
     if not isinstance(data, dict) or not data.get('overview'):
         raise ValueError('기획서로 변환할 요구사항 JSON이 올바르지 않아.')
     docx_path, pdf_path, review_path = document_paths(requirements_path)
@@ -55,7 +39,6 @@ def generate_document(requirements_path: Path) -> dict:
     pdf = convert_docx_to_pdf(docx)
     if not docx.startswith(b'PK') or not pdf.startswith(b'%PDF-'):
         raise ValueError('생성된 Word 또는 PDF가 올바르지 않아.')
-    # PDF 실패 시 기존 문서와 승인 기록은 변경되지 않는다.
     _write_atomic(docx_path, docx)
     _write_atomic(pdf_path, pdf)
     record = {
@@ -69,9 +52,9 @@ def generate_document(requirements_path: Path) -> dict:
     _write_atomic(review_path, (json.dumps(record, ensure_ascii=False, indent=2) + '\n').encode('utf-8'))
     return {'docx': str(docx_path), 'pdf': str(pdf_path), 'status': 'pending'}
 
-
+# 저장된 승인 기록과 실제 세 파일을 대조해 현재 문서가 유효한지 판단
+# 현재 JSON·Word·PDF 해시와 승인 기록을 비교해 문서 상태를 판정한다.
 def document_status(requirements_path: Path) -> dict:
-    """문서 및 요구사항의 변경 여부를 검사하고 현재 승인 상태를 반환한다."""
     docx_path, pdf_path, review_path = document_paths(requirements_path)
     if not review_path.is_file():
         return {'status': 'missing', 'reason': '생성한 기획서가 없어. /generate-document를 실행해 줘.'}
@@ -88,9 +71,9 @@ def document_status(requirements_path: Path) -> dict:
     except (ValueError, KeyError, TypeError):
         return {'status': 'stale', 'reason': '기획서 승인 기록을 읽을 수 없어. /generate-document로 다시 생성해 줘.'}
 
-
+# 문서를 승인할 때 요구사항과 생성된 Word/PDF가 바뀌지 않았는지 검사
+# 현재 요구사항과 실제 문서 해시가 일치할 때만 최종 승인 기록을 저장한다.
 def approve_document(requirements_path: Path) -> dict:
-    """현재 요구사항과 Word·PDF가 일치하는 경우에만 기획서를 승인한다."""
     status = document_status(requirements_path)
     if status['status'] not in ('pending', 'approved'):
         raise ValueError(status['reason'])

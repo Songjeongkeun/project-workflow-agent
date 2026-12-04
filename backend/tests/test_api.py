@@ -24,7 +24,9 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DB_PATH", tmp_path / "orbit.db")
     monkeypatch.setattr(config, "NOTIFY_ENABLED", False)  # .env에서 켜 두었어도 테스트는 Slack에 보내지 않는다
     monkeypatch.setattr(config, "AGENT_INLINE", True)  # 에이전트를 요청 안에서 바로 실행
-    monkeypatch.setitem(AGENTS, "plan", stubs.plan)  # .env에서 실제 A01을 켜 두어도 테스트는 임시 에이전트 (실제 API를 부르지 않게)
+    # .env에서 실제 A01~A04를 켜 두어도 테스트는 임시 에이전트 (실제 API를 부르지 않게)
+    for name in ("plan", "propose_scope", "design", "develop", "test"):
+        monkeypatch.setitem(AGENTS, name, getattr(stubs, name))
     # 서버 .env의 주소 값과 상관없이 같은 결과가 나오게 고정한다
     monkeypatch.setattr(config, "DEPLOY_HOST", "localhost")
     monkeypatch.setattr(config, "APP_URL", "http://localhost:5173")
@@ -203,6 +205,37 @@ def test_fix_loop_limit_and_retry(client, monkeypatch):
     ok(client.post(f"/api/runs/{rid}/retry", headers=park))
     st = ok(client.get(f"/api/projects/{pid}/run", headers=park))
     assert st["status"] == "waiting_approval" and st["waiting"]["gate"] == "G4"
+
+
+def test_retry_after_agent_error_resumes_same_step(client, monkeypatch):
+    """A04가 검사 실패가 아니라 오류로 멈췄으면, 다시 시도는 A03이 아니라 A04부터 한다."""
+    def broken_test(ctx, phase, sha, url=None):
+        raise Exception("테스트 에이전트 오류")
+
+    developed = []
+    monkeypatch.setitem(AGENTS, "test", broken_test)
+    monkeypatch.setitem(AGENTS, "develop", lambda ctx: developed.append(1) or stubs.develop(ctx))
+
+    kim, park = login(client, "kim"), login(client, "park")
+    pid = ok(client.post("/api/projects", json={"name": "p"}, headers=kim), 201)["id"]
+    ok(client.post(f"/api/projects/{pid}/members", json={"login_id": "park", "roles": ["developer"]}, headers=kim), 201)
+    ok(client.post(f"/api/projects/{pid}/messages", json={"kind": "description", "body": "메모장"}, headers=kim), 202)
+    q = next(q for q in ok(client.get(f"/api/projects/{pid}/messages", headers=kim))["questions"] if q["status"] == "open")
+    ok(client.post(f"/api/projects/{pid}/messages", json={"kind": "answer", "body": "나", "answers": [{"question_id": q["id"]}]}, headers=kim), 202)
+    plan = ok(client.get(f"/api/projects/{pid}/planning", headers=kim))
+    with get_connection() as conn:
+        update(conn, "projects", pid, has_ui=0)
+
+    rid = ok(client.post(f"/api/projects/{pid}/planning/confirm", json={"version": plan["version"], "hash": plan["hash"]}, headers=kim))["run_id"]
+    st = ok(client.get(f"/api/projects/{pid}/run", headers=park))
+    assert st["status"] == "failed" and st["failure"]["step"] == "A04" and "오류" in st["failure"]["reason"]
+    assert len(developed) == 1
+
+    monkeypatch.setitem(AGENTS, "test", stubs.test)  # 고쳐졌다
+    ok(client.post(f"/api/runs/{rid}/retry", headers=park))
+    st = ok(client.get(f"/api/projects/{pid}/run", headers=park))
+    assert st["status"] == "waiting_approval" and st["waiting"]["gate"] == "G4"
+    assert len(developed) == 1  # A03을 다시 돌리지 않았다
 
 
 # ── 겹친 요청 (승인 두 번, 버튼 연타) ─────────────────────────
@@ -404,3 +437,110 @@ def test_message_file_upload(client):
     ok(send("b.txt", "모니터 반납 알림".encode("cp949")), 202)
     bodies = [m["body"] for m in ok(client.get(f"/api/projects/{pid}/messages", headers=kim))["messages"] if m["sender"] == "user"]
     assert bodies == ["참고해 줘\n\n사내 장비 대여\n웹 서비스", "모니터 반납 알림"]
+
+
+def test_create_project_with_repository(client, monkeypatch):
+    """새 프로젝트를 만들 때 팀원 초대와 GitHub 저장소 만들기를 한 번에 한다. 실패하면 프로젝트도 남지 않는다."""
+    from integrations import github
+    from integrations.mcp_client import McpError
+    from workspace_server import guards
+
+    kim = login(client, "kim")
+    made = []
+
+    def fake_create(name, description=""):
+        if name == "taken":
+            raise McpError("GitHub에 이미 'taken' 저장소가 있습니다.")
+        made.append(name)
+        return f"Songjeongkeun/{name}"
+
+    monkeypatch.setattr(config, "CREATE_REPOSITORY", True)
+    monkeypatch.setattr(github, "create_repository", fake_create)
+    assert ok(client.get("/api/me", headers=kim))["create_repository"] is True
+    count = lambda: len(ok(client.get("/api/projects", headers=kim))["projects"])
+
+    # 저장소 이름이 없거나 규칙에 맞지 않으면 GitHub에 묻기 전에 막는다
+    err(client.post("/api/projects", json={"name": "a"}, headers=kim), 400, "저장소 이름을 입력")
+    err(client.post("/api/projects", json={"name": "a", "repository": "회의실"}, headers=kim), 400, "영문, 숫자")
+    # 초대가 실패하면 저장소를 만들지 않는다
+    err(client.post("/api/projects", json={"name": "a", "repository": "room", "members": [{"login_id": "nobody"}]}, headers=kim), 404)
+    # GitHub에서 실패하면 프로젝트와 초대도 되돌린다
+    err(client.post("/api/projects", json={"name": "a", "repository": "taken", "members": [{"login_id": "lee", "roles": ["designer"]}]}, headers=kim), 502, "프로젝트도 만들지 않았습니다")
+    assert made == [] and count() == 0
+
+    body = {"name": "회의실 예약", "repository": "room-booking", "members": [{"login_id": "lee", "roles": ["designer"]}]}
+    out = ok(client.post("/api/projects", json=body, headers=kim), 201)
+    assert out["repository"] == "Songjeongkeun/room-booking" and made == ["room-booking"]
+    pid = out["id"]
+    assert ok(client.get(f"/api/projects/{pid}", headers=kim))["repository"] == "Songjeongkeun/room-booking"
+
+    # 배포 대상은 그 프로젝트의 저장소이고, push 검사는 그 저장소만 허용한다
+    with get_connection() as conn:
+        project = fetch_one(conn, "select * from projects where id = ?", (pid,))
+        target = controller.default_target(project)
+        assert target["repository"] == "Songjeongkeun/room-booking"
+        guards.check_deploy_target(target, guards.project_repository(conn, pid))
+        with pytest.raises(guards.Denied):
+            guards.check_deploy_target({**target, "repository": "Songjeongkeun/other"}, guards.project_repository(conn, pid))
+
+
+def test_create_project_without_repository_setting(client):
+    """설정이 꺼져 있으면 저장소 칸 없이 예전처럼 만든다 (공용 테스트 저장소를 쓴다)."""
+    kim = login(client, "kim")
+    assert ok(client.get("/api/me", headers=kim))["create_repository"] is False
+    out = ok(client.post("/api/projects", json={"name": "p"}, headers=kim), 201)
+    assert out["repository"] is None
+
+
+def test_github_collaborator_invites(client, monkeypatch):
+    """GitHub 아이디가 있는 멤버를 저장소 협력자로 초대하고 Slack에 알린다. 초대 실패로 프로젝트를 되돌리지 않는다."""
+    from integrations import github
+    from integrations.mcp_client import McpError
+
+    kim, lee = login(client, "kim"), login(client, "lee")
+    sent = []
+
+    def fake_add(repository, github_login):
+        if github_login == "typo-user":
+            raise McpError(f"{github_login} 초대 실패: 404 없는 GitHub 아이디")
+        sent.append((repository, github_login))
+        return {"status": "invited", "url": f"https://github.com/{repository}/invitations"}
+
+    monkeypatch.setattr(config, "CREATE_REPOSITORY", True)
+    monkeypatch.setattr(github, "create_repository", lambda name, description="": f"Songjeongkeun/{name}")
+    monkeypatch.setattr(github, "add_collaborator", fake_add)
+    with get_connection() as conn:
+        update(conn, "users", fetch_one(conn, "select id from users where login_id = 'kim'")["id"], github_login="kim-gh", slack_user_id="UKIM")
+        update(conn, "users", fetch_one(conn, "select id from users where login_id = 'lee'")["id"], github_login="typo-user", slack_user_id="ULEE")
+
+    body = {"name": "회의실", "repository": "room", "members": [{"login_id": "lee", "roles": ["designer"]}, {"login_id": "park", "roles": ["developer"]}]}
+    out = ok(client.post("/api/projects", json=body, headers=kim), 201)
+    pid = out["id"]
+    # kim은 초대되고, lee는 아이디가 틀려 실패 목록에, park은 GitHub 아이디가 없어 건너뜀. 프로젝트는 그대로
+    assert sent == [("Songjeongkeun/room", "kim-gh")]
+    assert len(out["github_failures"]) == 1 and "이디자인" in out["github_failures"][0]
+    # Slack: 만든 사람(kim)에게 "만들었습니다" + GitHub 수락 링크, 같이 초대한 lee에게 "초대됐습니다" (GitHub은 실패라 링크 없음)
+    # park은 Slack ID가 없어 쌓이지 않는다. 생성 때는 GitHub 안내를 따로 보내지 않는다
+    with get_connection() as conn:
+        rows = {r["recipient"]: r for r in conn.execute("select recipient, event, payload from notifications where channel = 'slack'")}
+    assert set(rows) == {"UKIM", "ULEE"}
+    assert rows["UKIM"]["event"] == "project_created" and "invitations" in rows["UKIM"]["payload"] and "기획" in rows["UKIM"]["payload"]
+    assert rows["ULEE"]["event"] == "member_joined" and "디자인" in rows["ULEE"]["payload"] and "invitations" not in rows["ULEE"]["payload"]
+
+    # 멤버 화면에서 아이디를 고치면 다시 초대한다. 같은 값이면 다시 보내지 않는다
+    members_view = ok(client.get(f"/api/projects/{pid}/members", headers=kim))
+    lee_id = next(m["user_id"] for m in members_view["members"] if m["login_id"] == "lee")
+    assert members_view["repository"] == "Songjeongkeun/room"
+    assert ok(client.patch(f"/api/projects/{pid}/members/{lee_id}", json={"github_login": "lee-gh"}, headers=kim))["github_failures"] == []
+    ok(client.patch(f"/api/projects/{pid}/members/{lee_id}", json={"github_login": "lee-gh"}, headers=kim))
+    assert sent[-1] == ("Songjeongkeun/room", "lee-gh") and len(sent) == 2
+    with get_connection() as conn:  # 아이디를 고쳐 다시 초대하면 GitHub 안내만 따로 간다
+        assert [r["recipient"] for r in conn.execute("select recipient from notifications where event = 'github_invited'")] == ["ULEE"]
+    err(client.patch(f"/api/projects/{pid}/members/{lee_id}", json={"github_login": "bad id!"}, headers=kim), 400, "GitHub 아이디")
+
+    # 나중에 초대하는 멤버도 GitHub 아이디를 함께 넣으면 협력자로 초대된다
+    ok(client.post(f"/api/projects/{pid}/members", json={"login_id": "choi", "roles": ["deployer"], "github_login": "choi-gh", "slack_user_id": "UCHOI"}, headers=kim), 201)
+    assert sent[-1] == ("Songjeongkeun/room", "choi-gh")
+    with get_connection() as conn:  # 초대 알림 하나에 역할과 GitHub 수락 링크가 같이 들어간다
+        rows = conn.execute("select event, payload from notifications where recipient = 'UCHOI'").fetchall()
+    assert [r["event"] for r in rows] == ["member_joined"] and "배포" in rows[0]["payload"] and "invitations" in rows[0]["payload"]

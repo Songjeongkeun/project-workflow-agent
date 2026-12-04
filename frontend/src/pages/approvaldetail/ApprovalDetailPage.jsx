@@ -136,7 +136,7 @@ function StateNotice({ data }) {
   if (data.status === "void") {
     return (
       <Box tone="muted" title="무효가 된 승인 요청입니다">
-        대상 버전이 바뀌어 이 요청으로는 결정할 수 없습니다. 새 요청은 승인함에서 확인하세요.
+        대상 버전이 바뀌어 이 요청으로는 결정할 수 없습니다. 새 요청은 결재 대기에서 확인하세요.
       </Box>
     );
   }

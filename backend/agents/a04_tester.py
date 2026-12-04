@@ -1,0 +1,336 @@
+"""A04 테스트: 저장소 최상위의 A04(test-agent)를 Orbit의 test(ctx, phase, sha, url) 약속(agents/schemas.py)에 맞춰 부른다.
+
+A04 순서 (배포 전 검사만): 테스트 계획(T01) -> 테스트 코드 작성(T02) -> 테스트 파일 병합·커밋(T03) -> pytest 실행·집계(T04).
+- 완료 조건은 A04가 기획서에서 다시 만들지 않고, Orbit이 확정한 완료 조건(ctx["criteria"])을 그대로 쓴다.
+- A04는 자기 workspace 서버를 띄우는데, 여기서는 그 대신 _Workspace가 같은 도구 이름으로 답한다.
+  USE_WORKSPACE=true면 Orbit workspace 서버로 보내고(tool_calls 기록), 아니면 작업 공간 git에 직접 쓴다 (A03 어댑터와 같은 방식).
+- pytest는 ORBIT_A04_USE_CONTAINER=true면 컨테이너(orbit-runner)에서 실행한다 (설치만 네트워크, 테스트는 네트워크 없이).
+  false면 A04 코드대로 이 서버에서 직접 실행한다 (후보 커밋을 임시 폴더에 풀고 Orbit 백엔드의 Python으로 실행).
+- 배포 후 검사(post)는 완료 조건별 검사 함수가 아직 없어 임시 에이전트를 쓴다.
+- 모델은 ANTHROPIC_API_KEY로 Claude를 쓴다. 모델 이름: ORBIT_A04_MODEL > ANTHROPIC_MODEL > claude-opus-5-5
+"""
+
+import asyncio
+import json
+import os
+import sys
+from pathlib import Path, PurePosixPath
+from types import SimpleNamespace
+
+import config
+import xml.etree.ElementTree as ET
+from agents import stubs
+from workspace_server import gitops, sandbox
+from workspace_server.guards import workspace_dir
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+STATE_DIR = config.DATA_DIR / "test_agent"
+
+# A04 폴더는 저장소 최상위에 있다 (from A04.planning import ...). 뒤에 붙여 Orbit 모듈이 먼저 잡히게 한다
+sys.path.append(str(REPO_ROOT))
+from A04.generation import analyze_test_failures, commit_test_drafts,  generate_test_drafts, run_candidate_tests, summarize_test_results  # noqa: E402
+from A04.planning import build_test_plan, extract_tech_spec  # noqa: E402
+from A04.schemas import parse_acceptance_criteria  # noqa: E402
+
+DEFAULT_MODEL = "claude-opus-5-5"
+MAX_TOKENS = 32000           # 테스트 파일 전체를 다시 쓰는 병합 응답이 길 수 있다 (스트리밍으로 받는다)
+CONTEXT_LIMIT = 120_000      # 테스트 작성에 참고로 넘길 소스 글자 수 상한
+SOURCE_SUFFIXES = {".py", ".js", ".jsx", ".ts", ".tsx", ".json", ".toml", ".cfg", ".ini", ".md", ".txt", ".yml", ".yaml", ".sql", ".html", ".css"}
+
+
+# ── 모델 ─────────────────────────────────────────────────
+class _Model:
+    """A04가 쓰는 call_model(prompt) -> str. 토큰 사용량을 모아 Orbit에 넘긴다."""
+
+    def __init__(self):
+        import anthropic
+
+        self.client = anthropic.Anthropic()
+        self.model = os.getenv("ORBIT_A04_MODEL", "").strip() or os.getenv("ANTHROPIC_MODEL", "").strip() or DEFAULT_MODEL
+        self.usage = {"input_tokens": 0, "output_tokens": 0}
+
+    def __call__(self, prompt: str) -> str:
+        with self.client.messages.stream(
+            model=self.model, max_tokens=MAX_TOKENS, messages=[{"role": "user", "content": prompt}],
+        ) as stream:
+            msg = stream.get_final_message()
+        self.usage["input_tokens"] += msg.usage.input_tokens
+        self.usage["output_tokens"] += msg.usage.output_tokens
+        if msg.stop_reason == "max_tokens":
+            raise Exception(f"A04 모델 응답이 길이 한도({MAX_TOKENS})에서 잘렸습니다.")
+        if msg.stop_reason == "refusal":
+            raise Exception("A04 모델이 요청을 거절했습니다.")
+
+        text = "".join(b.text for b in msg.content if b.type == "text").strip()
+        # A04 create_model_call과 같이, 응답 전체를 감싼 코드 블록은 벗긴다
+        lines = text.splitlines()
+        if len(lines) >= 2 and lines[0].startswith("```") and lines[-1] == "```":
+            text = "\n".join(lines[1:-1]).strip()
+        if not text:
+            raise Exception(f"A04 모델({self.model})의 응답이 비어 있습니다.")
+        return text
+
+
+# ── workspace 도구 (A04가 기대하는 모양으로 답한다) ─────────────────────
+class _Workspace:
+    """A04의 call_workspace(client, 도구, 인자)가 부르는 client.call_tool을 흉내 낸다.
+
+    A04가 쓰는 도구: list_files, read_file, write_file, git_diff, git_commit
+    """
+
+    def __init__(self, run_id: int, root: Path):
+        self.run_id, self.root = run_id, root
+        self.remote = None
+        if config.USE_WORKSPACE:
+            from integrations.workspace import Workspace
+
+            self.remote = Workspace(run_id, "A04")
+
+    async def call_tool(self, name: str, arguments: dict):
+        try:
+            content = await asyncio.to_thread(getattr(self, "_" + name), **arguments)
+        except Exception as e:  # A04는 is_error면 "Workspace 호출에 실패했습니다"로 멈춘다. 원인은 따로 남긴다
+            self.last_error = f"{name}: {e}"
+            return SimpleNamespace(is_error=True, structured_content=None)
+        return SimpleNamespace(is_error=False, structured_content=content)
+
+    def _path(self, path: str) -> Path:
+        p = PurePosixPath(path)
+        if p.is_absolute() or ".." in p.parts or "\\" in path or ":" in path:
+            raise ValueError(f"작업 공간 밖 경로입니다: {path}")
+        return self.root / p
+
+    def _list_files(self, directory: str = ".") -> dict:
+        if self.remote:
+            files = self.remote.list_files(directory)["files"]
+            return {"files": files, "truncated": len(files) >= 500}  # Orbit 서버는 500개까지만 준다
+        files = gitops.git(self.root, "ls-files", "--cached", "--others", "--exclude-standard", "--", directory).splitlines()
+        return {"files": files, "truncated": False}
+
+    def _read_file(self, path: str) -> dict:
+        if self.remote:
+            return {"content": self.remote.read_file(path)["content"]}
+        return {"content": self._path(path).read_text(encoding="utf-8", errors="replace")}
+
+    def _write_file(self, path: str, content: str) -> dict:
+        if self.remote:
+            self.remote.write_file(path, content)
+        else:
+            p = self._path(path)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(content, encoding="utf-8", newline="\n")
+        return {"path": path}
+
+    def _git_diff(self) -> dict:
+        if self.remote:
+            d = self.remote.diff()
+            return {"diff": d.get("diff", ""), "untracked": [], "truncated": False}  # 서버 diff는 새 파일도 포함한다
+        untracked = gitops.git(self.root, "ls-files", "--others", "--exclude-standard").splitlines()
+        return {"diff": gitops.git(self.root, "diff"), "untracked": untracked, "truncated": False}
+
+    def _git_commit(self, message: str, feature_ids: list[str], paths: list[str]) -> dict:
+        # Orbit 커밋 규칙: run-<실행ID>와 기능 ID(FEAT-001)가 들어가야 한다 (guards.check_commit_message)
+        msg = f"run-{self.run_id} {' '.join(feature_ids)} A04 완료 조건 테스트 추가"
+        for p in paths:
+            self._path(p)
+        # 지난 회차와 같은 테스트를 다시 쓴 경우: 바뀐 것이 없으면 커밋하지 않고 지금 커밋을 쓴다
+        if not gitops.git(self.root, "status", "--porcelain", "--", *paths):
+            return {"sha": gitops.git(self.root, "rev-parse", "HEAD")}
+        if self.remote:
+            return {"sha": self.remote.commit(msg)}
+        for p in paths:
+            self._path(p)
+        gitops.git(self.root, "add", "--", *paths)
+        gitops.git(self.root, "-c", "user.name=Orbit A04", "-c", "user.email=a04@orbit.local", "commit", "-m", msg)
+        return {"sha": gitops.git(self.root, "rev-parse", "HEAD")}
+
+
+# ── 입력 준비 ─────────────────────────────────────────────
+
+
+def _included(planning: dict) -> dict[str, dict]:
+    """출시에 포함된 기능 {id: 기능}"""
+    feats = (planning.get("release_scope") or {}).get("features") or []
+    return {f["id"]: f for f in feats if f.get("id") and f.get("included_in_release", f.get("included", True)) is not False}
+
+
+def _criteria(ctx: dict, included: dict) -> list[dict]:
+    """Orbit 완료 조건 중 출시 포함 기능의 것만. A04 형식 검사를 통과해야 한다."""
+    keys = ("id", "feature_id", "kind", "condition", "source", "origin", "required")
+    rows = [{k: c.get(k) for k in keys} for c in ctx["criteria"] if c.get("feature_id") in included]
+    return parse_acceptance_criteria(rows)
+
+
+def _tech_spec(planning: dict, spec: dict | None) -> str:
+    """기획서의 기술 정보 + A03 기술 명세 (API 이름 등). 작업 계획 원문은 길어서 뺀다."""
+    parts = [extract_tech_spec(planning)]
+    if spec:
+        slim = {k: v for k, v in spec.items() if k not in ("work_plan", "base_sha", "spec_problems")}
+        parts.append("A03 기술 명세:\n" + json.dumps(slim, ensure_ascii=False, indent=2))
+    return "\n\n".join(parts)
+
+
+A04_PREFIX = "test_a04_"
+
+
+def _own_test_files(plan: dict) -> dict:
+    """A04 테스트를 A03 테스트와 다른 파일에 쓴다 (tests/test_x.py -> tests/test_a04_x.py).
+
+    같은 파일이면 A04는 모델로 기존 파일과 병합하는데, 기존 코드가 그대로 남았는지 보는 검사에 걸리기 쉽다.
+    """
+    for item in plan["items"]:
+        p = PurePosixPath(item["test_file"])
+        if not p.name.startswith(A04_PREFIX):
+            item["test_file"] = str(p.with_name(A04_PREFIX + p.name.removeprefix("test_")))
+    return plan
+
+
+def _repo_context(root: Path, sha: str, spec: dict | None) -> str:
+    """테스트 작성에 참고할 소스: A03이 계획한 파일을 후보 커밋에서 읽는다 (상한까지)."""
+    planned = (spec or {}).get("planned_paths") or []
+    in_commit = set(gitops.git(root, "ls-tree", "-r", "--name-only", sha).splitlines())
+    paths = [p for p in planned if p in in_commit and PurePosixPath(p).suffix.lower() in SOURCE_SUFFIXES]
+    if not paths:  # 계획 기록이 없으면 커밋의 소스 파일 전체
+        paths = sorted(p for p in in_commit if PurePosixPath(p).suffix.lower() in SOURCE_SUFFIXES)
+
+    parts, size, skipped = [], 0, []
+    for p in paths:
+        text = gitops.git(root, "show", f"{sha}:{p}")
+        if size + len(text) > CONTEXT_LIMIT:
+            skipped.append(p)
+            continue
+        parts.append(f"파일 {p}\n{text}")
+        size += len(text)
+    if skipped:
+        parts.append("(분량 때문에 넣지 못한 파일: " + ", ".join(skipped) + ")")
+    return "\n\n".join(parts)
+
+
+def _save(run_id: int, name: str, data) -> Path:
+    folder = STATE_DIR / f"run{run_id}"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / name
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    return path
+
+REPORT = ".orbit/junit.xml"
+def _run_in_docker(root: Path, project_id: int, sha: str) -> tuple[dict, str | None]:
+    """run_candidate_tests와 같은 모양(status, sha, exit_code, log, message)으로 컨테이너 실행 결과 생성"""
+    result = {"status": "execution_error", "sha": sha, "exit_code": None, "log": "", "report_path": None, "message": None}
+
+    exclude = root / ".git" / "info" / "exclude"
+    if ".orbit/" not in (exclude.read_text(encoding="utf-8") if exclude.exists() else ""):
+        exclude.parent.mkdir(parents=True, exist_ok=True)
+        with exclude.open("a", encoding="utf-8") as f:
+            f.write("\n.orbit/\n")
+
+    report = root / REPORT
+    report.unlink(missing_ok=True)
+    logs = []
+
+    # 1) 의존성 설치
+    if (root / "requirements.txt").is_file():
+        r = sandbox.run(root, project_id, ["pip", "install", "-r", "requirements.txt"])
+        logs.append(r["stdout"] + r["stderr"])
+        if r["timed_out"] or r["exit_code"] != 0:
+            result.update(log="\n".join(logs)[-16 * 1024:], message="의존성 설치에 실패했습니다.")
+            return result, None
+
+    # 2) 테스트
+    r = sandbox.run(root, project_id, ["python3", "-m", "pytest", "-p", "no:cacheprovider", f"--junitxml={REPORT}"])
+    logs.append(r["stdout"] + r["stderr"])
+    result["log"] = "\n".join(logs)[-16 * 1024:]
+    if r["timed_out"]:
+        result.update(status="timed_out", message="컨테이너 실행 시간이 초과되었습니다.")
+        return result, None
+    result.update(status="exited", exit_code=r["exit_code"])
+
+    # JUnit 읽기
+    if report.is_file() and not report.is_symlink() and report.stat().st_size <= 2 * 1024 * 1024:
+        return result, report.read_text(encoding="utf-8")
+    return result, None
+
+def _run_tests(root: Path, project_id: int, sha: str) -> tuple[dict, str | None]:
+    if config.A04_USE_CONTAINER:
+        return _run_in_docker(root, project_id, sha)
+    return run_candidate_tests(root, sha)
+# ── 실행 ─────────────────────────────────────────────────
+
+
+def test(ctx: dict, phase: str, sha: str, url: str | None = None) -> dict:
+    if phase != "pre":
+        # 배포 후 검사는 완료 조건별 검사 함수가 있어야 해서 아직 임시 에이전트를 쓴다
+        return stubs.test(ctx, phase, sha, url)
+    return _pre(ctx, sha)
+
+
+test.__test__ = False  # pytest가 테스트 함수로 보지 않게
+
+
+def _pre(ctx: dict, sha: str) -> dict:
+    pid, run_id = ctx["project_id"], ctx["run_id"]
+    root = workspace_dir(pid)
+    sha = gitops.git(root, "rev-parse", sha)  # A04는 전체 SHA만 받는다
+    if gitops.git(root, "rev-parse", "HEAD") != sha:
+        raise Exception(f"작업 공간이 검사할 후보 커밋({sha[:12]})에 있지 않습니다.")
+
+    planning = ctx["planning"]
+    included = _included(planning)
+    criteria = _criteria(ctx, included)
+    behaviors = {fid: f["behavior_and_value"] for fid, f in included.items() if isinstance(f.get("behavior_and_value"), str)}
+    tech_spec = _tech_spec(planning, ctx.get("tech_spec"))
+    model = _Model()
+
+    # T01 계획 -> T02 코드 작성
+    plan = _own_test_files(build_test_plan(criteria, tech_spec, generate_json=model, feature_behaviors=behaviors))
+    _save(run_id, "test_plan.json", plan)
+    drafts = generate_test_drafts(plan, criteria, tech_spec, _repo_context(root, sha, ctx.get("tech_spec")), model, feature_behaviors=behaviors)
+
+    # T03 커밋 -> T04 실행·집계 (pytest는 이 서버에서 직접 실행)
+    ws = _Workspace(run_id, root)
+    # 지난 회차(수정 반복)의 A04 파일은 이번 계획으로 새로 쓴다. 비워 두면 병합 대신 새 파일처럼 작성된다
+    for path in sorted({item["test_file"] for item in plan["items"]}):
+        if (root / path).is_file():
+            ws._write_file(path, "")
+    try:
+        test_sha = asyncio.run(commit_test_drafts(ws, sha, criteria, drafts, model))
+    except RuntimeError as e:
+        raise Exception(f"{e} ({getattr(ws, 'last_error', '')})") from None
+
+    if gitops.git(root, "rev-parse", "HEAD") != test_sha:
+        raise Exception(f"작업 공간이 테스트 커밋({test_sha[:12]})에 있지 않습니다.")
+
+    execution, report_xml = _run_tests(root, pid, test_sha)
+    try:
+        results = summarize_test_results(criteria, plan, report_xml)
+    except ET.ParseError as e:
+        execution.update(status="execution_error", message=f"JUnit XML을 읽지 못했습니다. {e}")
+        report_xml = None
+        results = summarize_test_results(criteria, plan, None)
+    analysis = analyze_test_failures(criteria, plan, results, execution, report_xml, model)
+    execution["report_xml"] = report_xml
+    
+    report = {"test_commit_sha": test_sha, "execution": execution, "results_by_ac": results, "failure_analysis": analysis}
+    evidence = str(_save(run_id, f"result_{test_sha[:12]}.json", report))
+
+    # 실패 원인: 실패 분석에서 조건별 첫 오류 메시지
+    reasons = {}
+    for t in (analysis or {}).get("failed_tests", []):
+        err = (t.get("errors") or [{}])[0]
+        reasons.setdefault(t["ac_id"], (err.get("message") or err.get("details") or "")[:500])
+
+    out_results = [
+        {"ac_id": ac_id, "result": status, "evidence_path": evidence, "reason": reasons.get(ac_id)}
+        for ac_id, status in results.items()
+    ]
+    # 출시 범위 밖 기능의 완료 조건은 검사하지 않는다
+    out_results += [
+        {"ac_id": c["id"], "result": "not_run", "evidence_path": None, "reason": "출시 범위 밖 기능"}
+        for c in ctx["criteria"] if c.get("feature_id") not in included
+    ]
+
+    counts = {s: sum(1 for r in results.values() if r == s) for s in ("pass", "fail", "not_run")}
+    summary = f"배포 전 검사: 통과 {counts['pass']}, 실패 {counts['fail']}, 미실행 {counts['not_run']} (테스트 커밋 {test_sha[:12]})"
+    if execution.get("status") != "exited":
+        summary += f" - 실행 오류: {execution.get('message') or execution.get('status')}"
+    return {"sha": test_sha, "results": out_results, "summary": summary, "usage": model.usage}

@@ -11,6 +11,8 @@ Notion MCP 서버(@notionhq/notion-mcp-server)는 Notion API를 도구로 그대
 
 import re
 
+import httpx
+
 import config
 from integrations.mcp_client import McpError, call_tool
 
@@ -64,6 +66,21 @@ def replace_markdown(page_id: str, markdown: str) -> None:
         "type": "replace_content",
         "replace_content": {"new_str": markdown},
     })
+
+
+def add_pdf(page_id: str, filename: str, content: bytes) -> None:
+    """PDF 파일을 올려 페이지 맨 아래에 붙인다. MCP 도구는 파일을 못 보내므로 Notion API를 직접 부른다."""
+    headers = {"Authorization": f"Bearer {config.NOTION_TOKEN}", "Notion-Version": "2026-12-01"}
+    with httpx.Client(base_url="https://api.notion.com/v1", headers=headers, timeout=60) as api:
+        def check(r):
+            if r.is_error:
+                raise McpError(f"Notion PDF 올리기 실패 ({r.status_code}): {r.text[:200]}")
+            return r.json()
+
+        upload = check(api.post("/file_uploads", json={"filename": filename, "content_type": "application/pdf"}))
+        check(api.post(f"/file_uploads/{upload['id']}/send", files={"file": (filename, content, "application/pdf")}))
+        block = {"type": "pdf", "pdf": {"type": "file_upload", "file_upload": {"id": upload["id"]}}}
+        check(api.patch(f"/blocks/{page_id}/children", json={"children": [block]}))
 
 
 def get_page(page_id: str) -> dict:
