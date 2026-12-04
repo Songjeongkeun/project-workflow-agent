@@ -30,7 +30,6 @@ design_context/
 .vscode/
 .idea/
 
-
 # Temporary files
 *.log
 
@@ -39,3 +38,6 @@ tmp-figma-review/
 
 # 기획서
 data/
+
+# CSS 파일
+css/

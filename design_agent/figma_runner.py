@@ -1,7 +1,7 @@
 """
 실행 : python figma_runner.py 기획서명_UI.json    
-python figma_runner.py EQUIPFLOW_TEST02_requirements_UI.json
-python figma_runner.py EQUIPFLOW_TEST02_requirements_UI.json --chat
+python figma_runner.py EQUIPFLOW_TEST02_requirements_copy_UI.json
+python figma_runner.py screen_plan.json --chat
 
 Figma MCP (Codex)
 - Figma 디자인 생성
@@ -313,7 +313,6 @@ def validate_screen_results(
 
     # 화면별 결과 검증
     for item in result_screens:
-
         if not isinstance(item, dict):
             raise ValueError("잘못된 화면 결과 형식입니다.")
 
@@ -405,7 +404,8 @@ def validate_screen_results(
 def run_codex(
         input_file: str,
         existing_url: str | None = None,
-        revision_request: str | None = None
+        revision_request: str | None = None,
+        css_file: str | None = None
 ) -> int:
     """
     Codex App Server를 실행하여 Figma 디자인을 생성 및 수정하고 결과를 저장
@@ -475,6 +475,28 @@ def run_codex(
         # 프레임 생성에 실패해도 새 파일을 중복 생성하지 않도록 즉시 저장
         write_json(record_path, record)
 
+    # 사용자 제공 공통 CSS 자동 읽기
+    css_content = None
+
+
+    # 별도 경로가 없으면 design_agent/css/design.css 사용
+    css_path = Path(css_file).expanduser() if css_file else BASE_DIR / "css" / "design.css"
+    if not css_path.is_absolute():
+        css_path = BASE_DIR / css_path
+
+    if css_path.is_file():
+        if css_path.suffix.lower() != ".css":
+            raise ValueError(f"CSS 확장자가 아닙니다: {css_path}")
+        css_content = css_path.read_text(encoding="utf-8-sig")
+        if not css_content.strip():
+            raise ValueError(f"CSS 파일이 비어 있습니다: {css_path}")
+        print(f"[공통 CSS 적용] {css_path.resolve()}")
+    elif css_file:
+        raise FileNotFoundError(f"CSS 파일을 찾을 수 없습니다: {css_path}")
+    else:
+        print("[공통 CSS 없음] 화면 계획 JSON만 사용합니다.")
+
+
     restore_refs(screen_plan, record)
     mode = "update" if record["screens"] or any(s.design_ref for s in screen_plan.screens) else "create"
     print(f"[Figma 작업] mode={mode}, screens={len(screen_plan.screens)}")
@@ -483,7 +505,8 @@ def run_codex(
         screen_plan, 
         figma_url, 
         mode=mode,
-        revision_request=revision_request
+        revision_request=revision_request,
+        css_content=css_content
     )
     data = call_codex(
         prompt,
@@ -607,11 +630,16 @@ def main() -> int:
     parser.add_argument("input_file", help="화면 계획 JSON 파일 경로 (기획서명_UI.json)")
     parser.add_argument("--figma-url", help="기존 Figma 파일을 최초 등록할 때만 사용")
     parser.add_argument("--chat", action="store_true", help="디자인 수정 챗봇 실행")
-    
+    parser.add_argument("--css", help="Figma 디자인에 반영할 파일")
+
     args = parser.parse_args()
 
     try:
-        result = run_codex(args.input_file, args.figma_url)
+        result = run_codex(
+            args.input_file,
+            existing_url=args.figma_url,
+            css_file=args.css
+        )
         if result == 0 and args.chat:
             design_chat(args.input_file)
         return result
@@ -623,4 +651,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-
