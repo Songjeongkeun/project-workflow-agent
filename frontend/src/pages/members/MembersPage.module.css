@@ -1,25 +1,27 @@
-.page { padding: 32px 40px; display: flex; flex-direction: column; gap: 24px; }
-.wide { min-width: 168px; }
+.page { width: 100%; max-width: 1256px; margin: 0 auto; padding: clamp(32px, 4.5vw, 70px) clamp(18px, 4.2vw, 64px) 48px; display: flex; flex-direction: column; gap: 22px; }
 
 /* 멤버 표 (열: 250 / 370 / 230 / 160 / 나머지) */
 .table th:nth-child(1) { width: 22%; }
 .table th:nth-child(2) { width: 33%; }
 .table th:nth-child(3) { width: 20%; }
 .table th:nth-child(4) { width: 14%; }
-.table td { height: 92px; }
-.strong { color: var(--text) !important; font-weight: 700; }
-.login { display: block; color: var(--muted); font-weight: 400; font-size: 12px; }
-.linkButton { border: none; background: none; padding: 0; font: inherit; color: var(--muted); cursor: pointer; }
-.linkButton:hover { color: var(--primary); }
+.strong { color: var(--text) !important; font-size: 14px; font-weight: 700; }
+.creator { margin-left: 5px; padding: 0 4px; border: 1px solid var(--line); border-radius: 4px; color: var(--muted); font-size: 11px; font-style: normal; font-weight: 400; }
+.login { display: block; margin-top: 3px; color: var(--muted); font-weight: 400; font-size: 12px; }
+.linkButton { padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--text); font: inherit; font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.linkButton:hover { background: var(--primary-weak); }
 
 /* 승인 담당: 4칸 */
-.panel { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 19px 21px 40px; margin-top: 8px; }
-.panelTitle { font-size: 17px; line-height: 27px; }
-.gates { display: grid; grid-template-columns: repeat(4, 1fr); gap: 28px; margin-top: 35px; }
-.gateName { margin: 0; color: var(--primary); font-size: 14px; line-height: 22px; font-weight: 700; }
-.owners, .noOwner { margin: 20px 0 0; font-size: 14px; line-height: 22px; color: var(--muted); }
-.noOwner { color: var(--warn); }
-.note { margin: 0; color: var(--muted); font-size: 13px; line-height: 21px; }
+.panel { margin-top: 12px; }
+.panelTitle { font-size: 17px; letter-spacing: -0.045em; }
+.gates { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 9px 0 0; padding: 0; list-style: none; border: 1px solid var(--seam); border-radius: 12px; background: #fff; overflow: hidden; }
+.gates li { min-width: 0; padding: 13px 16px; }
+.gates li + li { border-left: 1px solid var(--line); }
+.gateName { display: flex; align-items: center; gap: 7px; margin: 0; font-weight: 600; }
+.gateName small { padding: 1px 5px; border-radius: 4px; background: var(--primary-weak); color: var(--primary); font-size: 11px; line-height: 1.6; font-weight: 600; letter-spacing: 0; }
+.owners, .noOwner { margin: 6px 0 0; font-size: 13px; }
+.noOwner { color: var(--muted); }
+.note { margin: -12px 0 0; color: var(--muted); font-size: 12px; }
 
 /* 담당자 누락 */
 .warnBox { background: var(--warn-weak); border-radius: var(--radius); padding: 14px 20px 18px; }
@@ -27,18 +29,18 @@
 .warnText { margin: 10px 0 0; color: var(--muted); font-size: 14px; line-height: 22px; }
 
 /* 대화상자 */
-.dialogSub { margin: -18px 0 26px; color: var(--muted); font-size: 14px; line-height: 22px; }
-.form { display: flex; flex-direction: column; gap: 32px; }
-.field { display: flex; flex-direction: column; gap: 12px; font-size: 13px; font-weight: 700; line-height: 21px; }
-.field input { height: 46px; padding: 0 13px; border-radius: 8px; font-size: 14px; font-weight: 400; }
-.readOnly { background: #f1f1f4 !important; color: var(--muted); }
+.dialogSub { margin: -12px 0 18px; color: var(--muted); font-size: 14px; line-height: 22px; }
+.form { display: flex; flex-direction: column; gap: 16px; }
+.field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; line-height: 21px; }
+.field input { height: 40px; padding: 0 10px; font-size: 14px; font-weight: 400; }
+.readOnly { background: var(--canvas) !important; color: var(--muted); }
 .hint { color: var(--muted); font-size: 12px; font-weight: 400; line-height: 19px; margin: -4px 0 0; }
-.buttons { display: grid; grid-template-columns: 160px 1fr; gap: 22px; margin-top: 16px; }
+.buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
 
 /* 휴대폰 폭 */
 @media (max-width: 768px) {
-  .page { padding: 16px; }
-  .gates { grid-template-columns: 1fr 1fr; }
-  .table td { height: auto; }
-  .buttons { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .page { padding: 20px 16px 32px; }
+  .gates { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .gates li:nth-child(3) { border-left: 0; }
+  .gates li:nth-child(n + 3) { border-top: 1px solid var(--line); }
 }

@@ -4,7 +4,9 @@ import { AuthContext } from "../../context/AuthContext";
 import useApi, { POLL_MS } from "../../hooks/useApi";
 import Button from "../../components/button/Button";
 import Empty from "../../components/empty/Empty";
+import Scene from "../../components/scene/Scene";
 import ErrorBox from "../../components/errorbox/ErrorBox";
+import Icon from "../../components/icon/Icon";
 import Loading from "../../components/loading/Loading";
 import PageTitle from "../../components/pagetitle/PageTitle";
 import TableCard from "../../components/tablecard/TableCard";
@@ -12,8 +14,10 @@ import Tabs from "../../components/tabs/Tabs";
 import { ROLE_LABEL, dayTimeText } from "../../utils/labels";
 import styles from "./ApprovalsPage.module.css";
 
-// G1은 기획서 검토 화면에서, 나머지는 승인 상세에서 처리한다
-const targetPath = (item) => (item.gate === "G1" ? `/projects/${item.project_id}/planning` : `/approvals/${item.id}`);
+// 기다리는 승인은 에이전트 화면에서 결정하고, 처리한 것은 승인 상세에서 다시 본다
+const GATE_SCREEN = { G1: "A01", G2: "A02", G3: "A03", G4: "A05" };
+const targetPath = (item) =>
+  item.status === "pending" || item.gate === "G1" ? `/projects/${item.project_id}/agents/${GATE_SCREEN[item.gate]}` : `/approvals/${item.id}`;
 // "G2 화면 1개" 처럼 승인 지점과 대상
 const targetText = (item) => `${item.gate} ${item.summary}`;
 // 결재 대기에서는 G1도 다른 지점처럼 "승인"이라 부른다 (기획서 화면에서는 "확정")
@@ -34,7 +38,7 @@ export default function ApprovalsPage() {
   const loading = view === "pending" ? pendingLoading : doneLoading;
   const error = view === "pending" ? pendingError : doneError;
   const tabs = [
-    { value: "pending", label: `대기 중 ${pending ? pending.items.length : ""}` },
+    { value: "pending", label: "대기 중", count: pending ? pending.items.length : null },
     { value: "done", label: "처리한 내역" },
   ];
 
@@ -42,7 +46,7 @@ export default function ApprovalsPage() {
     <div className={styles.page}>
       <PageTitle
         title="결재 대기"
-        sub={view === "pending" ? "내 역할에 도착한 요청만 표시합니다." : "내가 승인하거나 반려한 요청입니다."}
+        sub={view === "pending" ? "내 역할에 배정된 결재 요청을 확인할 수 있어요." : "내가 승인하거나 반려한 요청입니다."}
       />
       <Tabs items={tabs} value={view} onChange={(v) => setParams(v === "done" ? { view: "done" } : {})} />
       <ErrorBox error={error} />
@@ -51,12 +55,18 @@ export default function ApprovalsPage() {
       {data && data.items.length === 0 &&
         (view === "pending" ? (
           <Empty
-            title="대기 중인 승인이 없습니다"
-            description="새 승인 요청이 도착하면 이곳에 표시됩니다."
-            action={<Button to="/projects" variant="secondary">프로젝트 목록</Button>}
+            picture={<Scene thing="approvals" />}
+            title="지금 결재할 요청이 없어요"
+            description="새 요청이 도착하면 Slack으로도 알려드려요."
+            action={
+              <Button to="/projects" variant="secondary">
+                프로젝트 목록
+                <Icon name="arrow" size={15} />
+              </Button>
+            }
           />
         ) : (
-          <Empty title="처리한 내역이 없습니다" description="승인하거나 반려한 요청이 이곳에 쌓입니다." />
+          <Empty picture={<Scene thing="approvals" />} title="처리한 내역이 없습니다" description="승인하거나 반려한 요청이 이곳에 쌓입니다." />
         ))}
 
       {view === "pending" && data && data.items.length > 0 && (
@@ -89,7 +99,6 @@ export default function ApprovalsPage() {
               </tbody>
             </table>
           </TableCard>
-          <p className={styles.note}>G1은 기획서에서, G2~G4는 대상 산출물을 확인한 뒤 처리합니다.</p>
         </>
       )}
 

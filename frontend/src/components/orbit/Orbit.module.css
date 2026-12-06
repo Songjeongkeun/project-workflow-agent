@@ -1,0 +1,29 @@
+.phases { flex: none; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin: 0; padding: 0 clamp(18px, 3.25vw, 52px); list-style: none; background: var(--night); border-bottom: 1px solid var(--night-line); }
+.phases li { display: flex; align-items: center; min-width: 0; min-height: 46px; color: var(--night-muted); font-size: 13px; font-weight: 500; white-space: nowrap; }
+/* 단계 사이를 잇는 선 */
+.phases li:not(:last-child)::after { content: ""; flex: 1; min-width: 3px; height: 1px; margin-inline: 5px 16px; background: #414959; }
+.phases a { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 46px; color: inherit; text-decoration: none; }
+.phases a:hover { color: var(--night-text); }
+.phases a:focus-visible { outline: 2px solid var(--lilac); outline-offset: -4px; border-radius: 4px; }
+.phases a::before { content: ""; flex: none; width: 8px; height: 8px; border: 1px solid #8591aa; border-radius: 50%; background: var(--night); }
+.phases small { overflow: hidden; text-overflow: ellipsis; font-size: 11px; font-weight: 500; color: var(--night-muted); }
+
+.done a::before { background: #8796bd; border-color: #8796bd; }
+.current { color: #f5f6ff; font-weight: 700; }
+.current a::before { background: #bdc4ff; border-color: #bdc4ff; box-shadow: 0 0 0 4px rgb(186 195 255 / 16%); }
+.open { color: var(--night-text); font-weight: 700; }
+.open span { text-decoration: underline; text-decoration-color: var(--lilac); text-decoration-thickness: 2px; text-underline-offset: 6px; }
+.wait a::before { background: var(--look); border-color: var(--look); box-shadow: 0 0 0 4px rgb(237 201 142 / 16%); }
+.wait small { color: var(--look); }
+
+@media (max-width: 900px) {
+  .phases a { flex-wrap: wrap; align-content: center; gap: 0 6px; }
+  .phases small { flex-basis: 100%; padding-left: 14px; line-height: 14px; }
+}
+@media (max-width: 640px) {
+  .phases li { font-size: 11px; }
+  .phases li:not(:last-child)::after { margin-inline: 1px 7px; }
+  .phases a::before { width: 6px; height: 6px; }
+  .phases a { gap: 0 5px; }
+  .phases li:not(.open) small { display: none; }
+}

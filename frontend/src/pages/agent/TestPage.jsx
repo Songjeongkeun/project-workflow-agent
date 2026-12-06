@@ -1,0 +1,142 @@
+import { useState } from "react";
+import { useOutletContext } from "react-router-dom";
+import { postJson } from "../../api/client";
+import useApi, { POLL_MS } from "../../hooks/useApi";
+import { AgentLayout, ArtHead, Composer, Criteria, Decide, Log, Before, Sheet, useAction } from "../../components/agent/Agent";
+import Button from "../../components/button/Button";
+import ErrorBox from "../../components/errorbox/ErrorBox";
+import Icon from "../../components/icon/Icon";
+import Loading from "../../components/loading/Loading";
+import styles from "./AgentPages.module.css";
+
+// A04 테스트: 완료 조건마다 회차별 결과를 보고, 궁금한 것을 묻는다
+export default function TestPage() {
+  const { project, reloadProject, run, reloadRun } = useOutletContext();
+  const path = `/projects/${project.id}/agents/A04`;
+  const [, error, data, reload] = useApi(path, POLL_MS);
+  const refresh = () => Promise.all([reload(), reloadProject(), reloadRun()]);
+  const [busy, actionError, act] = useAction(refresh);
+  const [asking, setAsking] = useState(""); // 답을 기다리는 질문
+  const [picked, setPicked] = useState(null); // 통과로 바꾸려는 완료 조건
+  const [reason, setReason] = useState("");
+
+  if (!data) return <div className={styles.message}>{error ? <ErrorBox error={error} /> : <Loading />}</div>;
+
+  const working = run.status === "running" && run.current_step === "A04";
+  const first = Math.max(0, data.rounds.length - 4); // 최근 네 번만
+  const rounds = data.rounds.slice(first).map((r) => r.results);
+  const last = Object.values(rounds.at(-1) ?? {});
+  const confirmed = data.rounds.at(-1)?.confirmed ?? {}; // 사람이 직접 확인한 조건
+  const byHand = Object.keys(confirmed).length;
+  const passed = last.filter((r) => r === "pass").length + byHand;
+  // 검사 실패로 멈춘 실행에서 개발 담당만 실패를 직접 확인하고 통과로 바꿀 수 있다
+  const canOverride = run.status === "failed" && ["test_failed", "fix_limit"].includes(run.failure?.kind) && project.roles.includes("developer");
+  const all = data.features.flatMap((f) => f.criteria);
+  const hits = all.filter((c) => rounds.some((r) => r[c.id] === "fail")); // 한 번이라도 실패한 조건
+  // 마지막 검사에서 실패했고 사람이 확인하지도 않은 조건
+  const failing = all.filter((c) => rounds.at(-1)?.[c.id] === "fail" && !confirmed[c.id]);
+  const canRetest = run.ask?.kind === "G4" && project.roles.some((r) => r === "developer" || r === "deployer");
+
+  const handleAsk = async (body) => {
+    setAsking(body);
+    const ok = await act(() => postJson(`${path}/messages`, { body }));
+    setAsking("");
+    return ok;
+  };
+
+  const handlePick = (c) => {
+    setPicked(c);
+    setReason("");
+  };
+  const handleOverride = async (e) => {
+    e.preventDefault();
+    if (await act(() => postJson(`${path}/override`, { ac_id: picked.id, reason }))) handlePick(null);
+  };
+
+  const side = (
+    <>
+      <Log
+        messages={data.messages}
+        refs={hits.map((c) => c.condition)}
+        empty="개발이 끝나면 완료 조건을 하나씩 검사합니다."
+        working={asking ? "검사 기록을 확인하고 있습니다" : working && "완료 조건을 검사하고 있습니다"}
+      />
+      <ErrorBox error={actionError} />
+      {rounds.length > 0 && <Composer placeholder="검사 결과를 물어보세요" disabled={busy} onSend={handleAsk} />}
+      <Decide agent="A04" project={project} run={run} reload={refresh}>
+        <Button block className={styles.main} to={`/projects/${project.id}/agents/A05`}>
+          배포 승인 화면 열기
+        </Button>
+      </Decide>
+    </>
+  );
+
+  return (
+    <AgentLayout side={side}>
+      {rounds.length === 0 ? (
+        <Before agent="A04" project={project} run={run} title={working ? "완료 조건을 검사하고 있어요" : "완료 조건별 결과를 여기서 봅니다"} />
+      ) : (
+        <>
+          <ArtHead title="검사 결과" sub={`${data.rounds.length}차 검사`}>
+            {canRetest && (
+              <Button variant="secondary" disabled={busy} onClick={() => act(() => postJson(`${path}/retest`))}>
+                다시 검사
+              </Button>
+            )}
+          </ArtHead>
+          <Sheet>
+            <div className={styles.numbers} aria-label="검사 결과 요약">
+              <strong>배포 전 검사 {last.length}개</strong>
+              <span className={styles.pass}>
+                통과 {passed}
+                {byHand > 0 && ` (직접 확인 ${byHand})`}
+              </span>
+              <span className={failing.length ? styles.fail : ""}>실패 {failing.length}</span>
+              <span>미실행 {last.filter((r) => r === "not_run").length}</span>
+              <span className={styles.rounds}>
+                {rounds.map((_, i) => (
+                  <i key={i}>{first + i + 1}차</i>
+                ))}
+              </span>
+            </div>
+            {failing.map((c) => (
+              <section key={c.id} className={styles.failure}>
+                <h3>
+                  <Icon name="fail" size={17} />
+                  {data.features.find((f) => f.criteria.includes(c))?.name} · 실패
+                </h3>
+                <p>{c.condition}</p>
+                <small>{c.id}</small>
+              </section>
+            ))}
+            <Criteria
+              features={data.features}
+              hits={hits.map((c) => c.id)}
+              rounds={rounds}
+              confirmed={confirmed}
+              picking={picked?.id}
+              onPick={canOverride ? handlePick : undefined}
+            />
+          </Sheet>
+          {picked && (
+            <form className={styles.override} onSubmit={handleOverride}>
+              <label htmlFor="override-reason">
+                <b>{picked.condition}</b>
+                직접 확인한 내용을 적으면 이 조건을 통과로 봅니다. 검사 결과는 실패로 남고, 누가 왜 바꿨는지 기록됩니다.
+              </label>
+              <input id="override-reason" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} placeholder="예: 화면에서 직접 대여해 보고 이름과 반납 예정일이 나오는 것을 확인" autoFocus />
+              <div>
+                <Button type="button" variant="secondary" disabled={busy} onClick={() => handlePick(null)}>
+                  취소
+                </Button>
+                <Button type="submit" disabled={busy || !reason.trim()}>
+                  통과로 바꾸기
+                </Button>
+              </div>
+            </form>
+          )}
+        </>
+      )}
+    </AgentLayout>
+  );
+}

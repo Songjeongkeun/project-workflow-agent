@@ -69,7 +69,7 @@ export function AuthProvider({ children }) {
     try {
       setMe(await getJson("/me"));
     } catch {
-      setMe(null);
+      // 잠깐 연결이 끊긴 것이면 로그인은 유지한다 (401은 위에서 로그아웃)
     }
   };
 

@@ -1,22 +1,22 @@
-.page { padding: 32px 40px; display: flex; flex-direction: column; gap: 24px; }
+.page { width: 100%; max-width: 1256px; margin: 0 auto; padding: clamp(32px, 4.5vw, 70px) clamp(18px, 4.2vw, 64px) 48px; display: flex; flex-direction: column; gap: 22px; }
 
 /* 왼쪽 실행 목록 262 + 오른쪽 상세 842 */
 .layout { display: grid; grid-template-columns: minmax(200px, 262fr) minmax(0, 842fr); gap: 24px; align-items: start; }
 .list {
-  background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--panel); border: 1px solid var(--edge); border-radius: 12px; box-shadow: var(--lift);
   padding: 11px; display: flex; flex-direction: column; gap: 12px; min-height: 280px;
 }
 .item {
-  display: flex; flex-direction: column; align-items: flex-start; padding: 14px; border-radius: 6px;
+  display: flex; flex-direction: column; align-items: flex-start; padding: 14px; border-radius: 8px;
   color: var(--text); text-decoration: none !important; min-height: 126px;
 }
-.item:hover { background: #fafafc; }
-.selected, .selected:hover { background: #f0edfc; }
+.item:hover { background: var(--wash); }
+.selected, .selected:hover { background: var(--primary-weak); }
 .itemName { font-size: 16px; line-height: 26px; font-weight: 700; }
 .itemMeta { margin-top: 12px; color: var(--muted); font-size: 13px; line-height: 21px; }
 .itemTime { margin-top: 13px; color: var(--muted); font-size: 12px; line-height: 19px; }
 
-.detail { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 19px 23px 28px; min-width: 0; }
+.detail { background: var(--panel); border: 1px solid var(--edge); border-radius: 12px; box-shadow: var(--lift); padding: 19px 23px 28px; min-width: 0; }
 .detailHead { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .detailTitle { font-size: 20px; line-height: 32px; }
 .headRight { display: flex; align-items: center; gap: 12px; }
@@ -29,7 +29,7 @@
 
 .table th:first-child { width: 52%; }
 .strong { color: var(--text) !important; font-weight: 700; }
-.fail { color: #af3c3c !important; }
+.fail { color: var(--bad) !important; }
 
 .approvals { list-style: none; margin: 0; padding: 0; color: var(--muted); font-size: 13px; line-height: 21px; }
 .gate { display: inline-block; min-width: 26px; color: var(--text); font-weight: 700; }
@@ -41,7 +41,7 @@
 
 /* 휴대폰 폭 */
 @media (max-width: 768px) {
-  .page { padding: 16px; }
+  .page { padding: 20px 16px 32px; }
   .layout { grid-template-columns: 1fr; }
   .list { min-height: 0; flex-direction: row; overflow-x: auto; }
   .item { min-width: 200px; min-height: 0; }

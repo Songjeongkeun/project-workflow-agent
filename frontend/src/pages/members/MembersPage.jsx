@@ -4,6 +4,7 @@ import { patchJson, postJson } from "../../api/client";
 import useApi from "../../hooks/useApi";
 import Button from "../../components/button/Button";
 import ErrorBox from "../../components/errorbox/ErrorBox";
+import Icon from "../../components/icon/Icon";
 import Loading from "../../components/loading/Loading";
 import Modal from "../../components/modal/Modal";
 import PageTitle from "../../components/pagetitle/PageTitle";
@@ -85,8 +86,15 @@ export default function MembersPage() {
     <div className={styles.page}>
       <PageTitle
         title="멤버와 역할"
-        sub={`프로젝트 멤버 ${data.members.length}명  ·  프로젝트 생성자만 멤버와 역할을 수정할 수 있습니다.`}
-        actions={data.can_edit && <Button onClick={openInvite} className={styles.wide}>멤버 초대</Button>}
+        sub={`멤버 ${data.members.length}명 · 프로젝트 생성자가 멤버와 역할을 관리해요.`}
+        actions={
+          data.can_edit && (
+            <Button onClick={openInvite}>
+              <Icon name="userPlus" />
+              멤버 초대
+            </Button>
+          )
+        }
       />
 
       <TableCard>
@@ -106,7 +114,7 @@ export default function MembersPage() {
               <tr key={m.user_id}>
                 <td className={styles.strong}>
                   {m.name}
-                  {m.is_owner && " · 생성자"}
+                  {m.is_owner && <i className={styles.creator}>생성자</i>}
                   <span className={styles.login}>{m.login_id}</span>
                 </td>
                 <td>{m.roles.length ? rolesText(m.roles) : "역할 없음"}</td>
@@ -145,16 +153,17 @@ export default function MembersPage() {
 
       <section className={styles.panel}>
         <h2 className={styles.panelTitle}>승인 담당</h2>
-        <div className={styles.gates}>
+        <ol className={styles.gates}>
           {data.gates.map((g) => (
-            <div key={g.gate}>
+            <li key={g.gate}>
               <p className={styles.gateName}>
-                {g.gate} {ROLE_LABEL[g.role]}
+                <small>{g.gate}</small>
+                {ROLE_LABEL[g.role]}
               </p>
               <p className={g.owners.length ? styles.owners : styles.noOwner}>{g.owners.join(" · ") || "미지정"}</p>
-            </div>
+            </li>
           ))}
-        </div>
+        </ol>
       </section>
 
       <p className={styles.note}>담당 역할을 가진 멤버 한 명이 승인하면 다음 단계로 진행합니다.</p>
