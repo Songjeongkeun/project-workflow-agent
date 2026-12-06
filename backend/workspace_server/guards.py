@@ -62,7 +62,7 @@ def check_run(conn, run_id: int, agent: str, tool: str) -> dict:
 def workspace_dir(project_id: int) -> Path:
     """
     프로젝트의 작업 공간 폴더 경로. GitHub 저장소가 있으면 저장소 이름, 없으면 p{번호}
-    ex) .../projects/room-booking, .../data/workspaces/p3
+    ex) data/projects/room-booking, data/projects/p3
     """
     with get_connection() as conn:
         project = fetch_one(conn, "select repository from projects where id = ?", (project_id,))

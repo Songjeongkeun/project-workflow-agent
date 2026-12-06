@@ -2,7 +2,7 @@
 
 code_agent 순서: 기술 명세 -> 작업 계획(쓸 수 있는 파일 범위) -> 코드 작성.
 - 작업 계획은 사람 확인 없이 바로 쓴다. 계획 밖 파일은 code_agent가 쓰기를 거부하고, 그 기록을 G3에 넘긴다.
-- 코드는 프로젝트 작업 공간(data/workspaces/p{id})에 쓰고 git으로 커밋해 후보 버전을 만든다.
+- 코드는 프로젝트 작업 공간(data/projects/저장소 이름, 저장소가 없으면 data/projects/p{id})에 쓰고 git으로 커밋해 후보 버전을 만든다.
 - 모델은 ANTHROPIC_API_KEY로 Claude를 쓴다.
 """
 
