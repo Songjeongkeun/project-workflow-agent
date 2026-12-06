@@ -24,3 +24,7 @@ code_agent/input/
 code_agent/output/
 code_agent/examples/
 code_agent/_old/
+
+# A04 (test-agent 브랜치에서 온 것)
+/examples
+A04/llm_usage.jsonl
