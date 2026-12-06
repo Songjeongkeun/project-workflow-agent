@@ -264,6 +264,18 @@ def test(ctx: dict, phase: str, sha: str, url: str | None = None) -> dict:
     return _pre(ctx, sha)
 
 
+def answer(question: str, report: dict) -> str:
+    """검사 결과에 대한 질문에 답한다. 검사 기록에 있는 사실만 쓴다."""
+    return _Model()(
+        "당신은 테스트 담당 에이전트입니다. 아래 검사 기록만 보고 팀원의 질문에 한국어로 답하세요.\n"
+        "개발을 모르는 사람도 알 수 있게 두세 문장으로 쓰고, 기록에 없는 것은 모른다고 하세요. 마크다운은 쓰지 마세요.\n\n"
+        f"완료 조건:\n{json.dumps(report['features'], ensure_ascii=False)}\n\n"
+        f"회차별 결과:\n{json.dumps(report['rounds'], ensure_ascii=False)}\n\n"
+        f"마지막 검사 기록:\n{report['evidence']}\n\n"
+        "지금까지 나눈 말:\n" + "\n".join(report["history"]) + f"\n\n질문: {question}"
+    )
+
+
 test.__test__ = False  # pytest가 테스트 함수로 보지 않게
 
 

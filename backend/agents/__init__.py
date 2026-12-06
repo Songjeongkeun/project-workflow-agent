@@ -14,6 +14,7 @@ AGENTS = {
     "design": stubs.design,                # A02 화면 설계
     "develop": stubs.develop,              # A03 개발
     "test": stubs.test,                    # A04 테스트
+    "answer": stubs.answer,                # A04 검사 결과에 대한 질문에 답하기
     "deploy": stubs.deploy,                # A05 배포
 }
 
@@ -42,6 +43,7 @@ if config.A04_AGENT == "test_agent":
     from agents import a04_tester
 
     AGENTS["test"] = a04_tester.test
+    AGENTS["answer"] = a04_tester.answer
 
 # A05를 실제 배포로
 if config.A05_AGENT == "deployer":

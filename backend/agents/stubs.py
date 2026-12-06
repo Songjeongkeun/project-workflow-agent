@@ -156,6 +156,12 @@ def test(ctx: RunContext, phase: str, sha: str, url: str | None = None) -> TestO
 test.__test__ = False  # pytest가 테스트 함수로 보지 않게
 
 
+def answer(question: str, report: dict) -> str:
+    last = report["rounds"][-1]["results"]
+    passed = sum(1 for r in last.values() if r == "pass")
+    return f"마지막 검사에서 {len(last)}개 중 {passed}개가 통과했습니다. (임시 답변)"
+
+
 # ── A05 배포 ──────────────────────────────────────────────
 
 

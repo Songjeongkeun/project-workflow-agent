@@ -26,7 +26,13 @@ from services import artifacts, members, notion_docs
 
 log = logging.getLogger(__name__)
 
-GATE_NAME = {"G1": "기획서와 완료 조건", "G2": "Figma 화면", "G3": "계획 범위를 넘는 코드 변경", "G4": "배포 대상과 버전"}
+# 승인 지점 → (부탁하는 말, 링크 글자, 열리는 에이전트 화면)
+GATE_ASK = {
+    "G2": ("화면을 승인해 주세요", "화면 확인하기", "A02"),
+    "G3": ("계획에 없던 변경을 확인해 주세요", "바뀐 코드 확인하기", "A03"),
+    "G4": ("배포를 승인해 주세요", "배포 내용 확인하기", "A05"),
+}
+AGENT_NAME = {"A01": "기획", "A02": "화면 설계", "A03": "개발", "A04": "테스트", "A05": "배포"}
 
 
 # ── 쌓기 ───────────────────────────────────────────────────
@@ -94,9 +100,45 @@ def publish(conn, project_id: int, event: str, key: str, kind: str, markdown: st
         return 0  # 이미 쌓은 게시
 
 
+def sent_for(conn, project_id: int, events: tuple[str, ...], run_id: int | None, since: str) -> list[dict]:
+    """이 일로 쌓은 Slack 알림 (since 이후). 화면에 누구에게 언제 보냈는지 보일 때 쓴다."""
+    marks = ", ".join("?" for _ in events)
+    return fetch_all(
+        conn,
+        f"select * from notifications where project_id = ? and channel = 'slack' and event in ({marks}) "
+        "and run_id is ? and created_at >= ? order by id",
+        (project_id, *events, run_id, since),
+    )
+
+
+def send_again(conn, rows: list[dict]) -> int:
+    """이미 쌓은 알림을 같은 사람에게 한 번 더 보낸다. 1분 안에는 다시 쌓지 않는다."""
+    last = rows[-1]
+    if last["created_at"] > (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat(timespec="milliseconds"):
+        return 0
+    latest = {r["recipient"]: r for r in rows}  # 받는 사람마다 마지막 것
+    for recipient, r in latest.items():
+        insert(
+            conn, "notifications",
+            project_id=r["project_id"], run_id=r["run_id"], channel="slack", event=r["event"], recipient=recipient,
+            dedupe_key=f"again{last['id']}-{recipient}", status="pending", payload=r["payload"], next_try_at=now(),
+        )
+    return len(latest)
+
+
 def link(path: str) -> str:
     """화면 주소. 예) link("/approvals/3") → http://localhost:5173/approvals/3"""
     return config.APP_URL.rstrip("/") + path
+
+
+def agent_page(project_id: int, agent: str) -> str:
+    """에이전트 화면 주소. 예) http://localhost:5173/projects/3/agents/A02"""
+    return link(f"/projects/{project_id}/agents/{agent}")
+
+
+def slack_link(url: str, label: str) -> str:
+    """Slack에서 글자를 누르면 열리는 링크"""
+    return f"<{url}|{label}>"
 
 
 def run_page(project: dict) -> str:
@@ -129,14 +171,15 @@ def a01_done(conn, project_id: int, version: dict, bundle: dict, open_questions:
     """A01 기획 초안 완료 → 기획 담당 (첫 초안만) + Notion 기획서."""
     p = _project(conn, project_id)
     features = bundle["planning"].get("release_scope", {}).get("features", [])
+    page = agent_page(project_id, "A01")
     text = (
-        f"[{p['name']}] 기획서 v{version['version']} 초안이 나왔습니다.\n"
-        f"기능 {len(features)}개, 완료 조건 {len(bundle['criteria'])}개, 남은 질문 {open_questions}개\n"
-        f"G1 확인: {link('/projects/' + str(project_id) + '/planning')}"
+        f"[{p['name']}] 기획서를 확인하고 확정해 주세요\n"
+        f"기능 {len(features)}개와 완료 조건 {len(bundle['criteria'])}개를 정리했습니다."
+        + (f" 답할 질문이 {open_questions}개 있습니다." if open_questions else "") + "\n"
+        + slack_link(page, "기획서 확인하기")
     )
     if version["version"] == 1:  # 채팅으로 고칠 때마다 새 버전이 나오므로 첫 초안만 알린다
         enqueue(conn, project_id, "a01_done", f"p{project_id}-g1-{g1_request['id']}", text, roles=("planner",))
-    page = link("/projects/" + str(project_id) + "/planning")
     publish(conn, project_id, "a01_done", f"p{project_id}-planning-v{version['version']}-draft", "planning",
             notion_docs.planning(version, bundle, page), version_id=version["id"])
 
@@ -144,7 +187,7 @@ def a01_done(conn, project_id: int, version: dict, bundle: dict, open_questions:
 def planning_confirmed(conn, project_id: int, version: dict) -> None:
     """G1 확정 → Notion 기획서 페이지를 "확정 vN"으로 (변경 요청을 다시 확정할 때도 여기로 온다)."""
     version = artifacts.get_version(conn, version["id"])  # 확정으로 바뀐 상태를 다시 읽는다
-    page = link("/projects/" + str(project_id) + "/planning")
+    page = agent_page(project_id, "A01")
     publish(conn, project_id, "g1_confirmed", f"p{project_id}-planning-v{version['version']}-confirmed", "planning",
             notion_docs.planning(version, artifacts.planning_bundle(version), page), version_id=version["id"])
 
@@ -153,9 +196,9 @@ def scope_waiting(conn, run: dict, waiting: dict) -> None:
     """A02가 Figma 작업 범위 확인을 기다림 → 디자인 담당."""
     p = _project(conn, run["project_id"])
     text = (
-        f"[{p['name']}] Figma 작업 범위를 확인해 주세요.\n"
-        f"페이지: {_short(waiting.get('page'), 80)}, 프레임 {len(waiting.get('frames', []))}개\n"
-        f"확인하기: {run_page(p)}"
+        f"[{p['name']}] Figma에 그릴 화면을 확인해 주세요\n"
+        f"화면 {len(waiting.get('frames', []))}개를 그리려고 합니다.\n"
+        + slack_link(agent_page(p["id"], "A02"), "그릴 화면 확인하기")
     )
     enqueue(conn, p["id"], "scope_waiting", f"run{run['id']}-scope", text, run_id=run["id"], roles=("designer",))
 
@@ -181,26 +224,21 @@ def gate_opened(conn, run: dict, gate: str, req: dict, summary: str) -> None:
     """G2·G3·G4 승인 요청 → 그 승인 지점의 담당."""
     p = _project(conn, run["project_id"])
     roles = (members.GATE_ROLE[gate],)
-    text = (
-        f"[{p['name']}] {gate} 승인 요청: {GATE_NAME[gate]}\n"
-        f"{summary}\n"
-        f"승인하기: {link('/approvals/' + str(req['id']))}"
-    )
+    title, label, agent = GATE_ASK[gate]
+    text = f"[{p['name']}] {title}\n{summary}\n{slack_link(agent_page(p['id'], agent), label)}"
     enqueue(conn, p["id"], f"{gate.lower()}_requested", f"run{run['id']}-{gate}-{req['id']}", text,
             run_id=run["id"], roles=roles)
 
 
 def rejected(conn, run: dict, req: dict, comment: str | None) -> None:
-    """G2~G4 반려 → 다시 할 단계의 담당 (화면이면 디자인, 코드면 개발)."""
+    """G3·G4 반려 → 개발 담당 (A03부터 다시 한다)."""
     p = _project(conn, run["project_id"])
-    role = "designer" if req["gate"] == "G2" else "developer"
-    step = "화면 설계(A02)" if req["gate"] == "G2" else "개발(A03)"
     text = (
-        f"[{p['name']}] {req['gate']}가 반려되어 {step}부터 다시 합니다.\n"
-        f"반려 의견: {_short(comment)}\n"
-        f"실행 상태: {run_page(p)}"
+        f"[{p['name']}] {'배포가' if req['gate'] == 'G4' else '코드 변경이'} 반려되어 코드를 다시 고칩니다\n"
+        f"의견: {_short(comment)}\n"
+        + slack_link(agent_page(p["id"], "A03"), "개발 화면 열기")
     )
-    enqueue(conn, p["id"], "rejected", f"run{run['id']}-reject-{req['id']}", text, run_id=run["id"], roles=(role,))
+    enqueue(conn, p["id"], "rejected", f"run{run['id']}-reject-{req['id']}", text, run_id=run["id"], roles=("developer",))
 
 
 def failed(conn, run: dict, failure: dict) -> None:
@@ -208,9 +246,9 @@ def failed(conn, run: dict, failure: dict) -> None:
     p = _project(conn, run["project_id"])
     n = fetch_one(conn, "select count(*) as n from run_steps where run_id = ?", (run["id"],))["n"]
     text = (
-        f"[{p['name']}] 실행이 멈췄습니다 ({failure['step']})\n"
+        f"[{p['name']}] {AGENT_NAME.get(failure['step'], failure['step'])} 단계가 멈췄습니다\n"
         f"이유: {_short(failure['reason'], 100)}\n"
-        f"다시 시도: {run_page(p)}"
+        + slack_link(agent_page(p["id"], failure["step"]), "확인하고 다시 시도하기")
     )
     enqueue(conn, p["id"], "failed", f"run{run['id']}-fail-{n}", text, run_id=run["id"], roles=(failure["role"],))
 
@@ -220,10 +258,9 @@ def deployed(conn, run: dict, results: list[dict]) -> None:
     p = _project(conn, run["project_id"])
     passed = sum(1 for r in results if r["result"] == "pass")
     text = (
-        f"[{p['name']}] 배포가 끝났습니다.\n"
-        f"주소: {run['deployment_url']}\n"
-        f"커밋: {(run['pushed_sha'] or '')[:12]}, 배포 후 검사 {passed}/{len(results)} 통과\n"
-        f"실행 기록: {link('/projects/' + str(p['id']) + '/runs/' + str(run['id']))}"
+        f"[{p['name']}] 배포가 끝났습니다\n"
+        f"{run['deployment_url']}에서 쓸 수 있습니다. 배포 후 검사 {len(results)}개 중 {passed}개를 통과했습니다.\n"
+        + slack_link(agent_page(p["id"], "A05"), "배포 결과 보기")
     )
     enqueue(conn, p["id"], "deployed", f"run{run['id']}-done", text, run_id=run["id"],
             roles=("deployer",), to_channel=True)
@@ -256,7 +293,7 @@ def project_created(conn, project: dict, creator: dict, invite: dict | None = No
     text = (
         f"[{project['name']}] 프로젝트를 만들었습니다.\n"
         f"{_roles_line(conn, project['id'], creator['id'])}{repo}\n"
-        f"대화에서 만들 서비스를 설명하면 기획이 시작됩니다: {link('/projects/' + str(project['id']) + '/chat')}"
+        f"요구사항 명세서를 올리면 기획이 시작됩니다: {agent_page(project['id'], 'A01')}"
         f"{_github_line(project, invite)}"
     )
     enqueue(conn, project["id"], "project_created", f"p{project['id']}-created", text, user_ids=(creator["id"],))

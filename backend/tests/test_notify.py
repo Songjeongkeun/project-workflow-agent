@@ -20,10 +20,12 @@ SLACK = {"kim": "U_KIM", "lee": "U_LEE", "park": "U_PARK", "choi": "U_CHOI"}
 def client(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DATA_DIR", tmp_path / "data")
     monkeypatch.setattr(config, "DB_PATH", tmp_path / "orbit.db")
+    monkeypatch.setattr(config, "WORKSPACE_ROOT", tmp_path / "workspaces")
     monkeypatch.setattr(config, "NOTIFY_ENABLED", False)    # 서버의 작업자는 보내지 않는다 (테스트가 직접 부른다)
+    monkeypatch.setattr(config, "PUBLISH_BRANCHES", False)  # 테스트는 GitHub에 올리지 않는다
     monkeypatch.setattr(config, "AGENT_INLINE", True)  # 에이전트를 요청 안에서 바로 실행
     # .env에서 실제 A01~A04를 켜 두어도 테스트는 임시 에이전트 (실제 API를 부르지 않게)
-    for name in ("plan", "propose_scope", "design", "develop", "test"):
+    for name in ("plan", "propose_scope", "design", "develop", "test", "answer"):
         monkeypatch.setitem(AGENTS, name, getattr(stubs, name))
     monkeypatch.setattr(config, "APP_URL", "http://localhost:5173")  # 서버 .env의 주소와 상관없이 고정
     monkeypatch.setattr(config, "DEPLOY_HOST", "localhost")
@@ -88,7 +90,6 @@ def test_events_follow_the_run(client):
         ("a01_done", "U_KIM"),                                 # 첫 초안만
         ("scope_waiting", "U_LEE"),                             # Figma 범위 확인
         ("g2_requested", "U_LEE"),                              # G2
-        ("rejected", "U_LEE"),                                  # G2 반려 → A02 다시
         ("g2_requested", "U_LEE"),                              # 다시 만든 G2
         ("g4_requested", "U_CHOI"),                             # G4: 배포 담당
         ("deployed", "U_CHOI"), ("deployed", "C_TEAM"),         # 배포 완료: 배포 담당과 채널
@@ -98,13 +99,13 @@ def test_events_follow_the_run(client):
     with get_connection() as conn:
         texts = [r["payload"]["text"] for r in fetch_all(conn, "select payload from notifications")]
     assert all("우리 팀원" not in t for t in texts)
-    assert any("http://localhost:5173/approvals/" in t for t in texts)
+    assert any(f"<http://localhost:5173/projects/{pid}/agents/A02|화면 확인하기>" in t for t in texts)
 
     # 보내기: 켜고 가짜 보내기 함수로 모두 보낸다
     config.NOTIFY_ENABLED = True
     got = []
-    assert notify.send_pending(sender=lambda to, text: got.append(to)) == 11
-    assert len(got) == 11
+    assert notify.send_pending(sender=lambda to, text: got.append(to)) == 10
+    assert len(got) == 10
     assert notify.send_pending(sender=lambda to, text: got.append(to)) == 0  # 이미 보낸 것은 다시 안 보낸다
 
 

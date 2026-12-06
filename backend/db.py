@@ -317,6 +317,17 @@ create table if not exists test_results (
     created_at varchar(40) not null
 );
 
+-- 실패한 완료 조건을 사람이 직접 확인하고 통과로 본 기록. 검사 결과(test_results)는 바꾸지 않는다
+create table if not exists test_overrides (
+    id integer primary key autoincrement,
+    run_id integer not null references runs(id),
+    ac_id varchar(16) not null,
+    sha varchar(64) not null,
+    user_id integer not null references users(id),
+    reason varchar(500) not null,
+    created_at varchar(40) not null
+);
+
 create table if not exists tool_calls (
     id integer primary key autoincrement,
     run_id integer not null references runs(id),
@@ -344,6 +355,17 @@ create table if not exists notifications (
     next_try_at varchar(40),
     last_error text,
     sent_at varchar(40),
+    created_at varchar(40) not null
+);
+
+-- 06에 더한 것: 에이전트 화면에서 사람이 한 말과 답 (A03 수정 요청, A04 질문). user_id가 없으면 에이전트의 답
+create table if not exists agent_messages (
+    id integer primary key autoincrement,
+    project_id integer not null references projects(id),
+    run_id integer references runs(id),
+    agent varchar(8) not null,
+    user_id integer references users(id),
+    body text not null,
     created_at varchar(40) not null
 );
 

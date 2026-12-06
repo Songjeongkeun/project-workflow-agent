@@ -11,7 +11,7 @@ from fastapi import HTTPException
 
 from agents import AGENTS
 from db import fetch_all, fetch_one, get_connection, insert, update, update_if, write_lock
-from services import approvals, artifacts, controller, members, notify
+from services import approvals, artifacts, controller, members, notify, publish
 
 log = logging.getLogger(__name__)
 USER_KINDS = ("description", "answer", "revision")
@@ -168,6 +168,7 @@ def run_a01(project_id: int, change_request_id: int | None = None) -> None:
         )
         if change_request_id:
             _analyze_change(conn, change_request_id, version)
+    publish.publish(project_id, "A01")
 
 
 def _sync_questions(conn, project_id: int, new: list[dict]) -> None:

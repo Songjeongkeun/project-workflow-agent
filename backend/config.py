@@ -25,7 +25,7 @@ FIX_RETRY_LIMIT = int(os.getenv("ORBIT_FIX_RETRY_LIMIT", "5"))
 
 # -- workspace 서버 --
 # 생성 프로젝트의 작업 공간 폴더 (프로젝트마다 p{id} 폴더)
-WORKSPACE_ROOT = Path(os.getenv("ORBIT_WORKSPACE_ROOT", DATA_DIR / "workspaces"))
+WORKSPACE_ROOT = Path(os.getenv("ORBIT_WORKSPACE_ROOT", DATA_DIR / "projects"))
 
 # workspace 서버 주소 (에이전트가 여기로 접속)
 WORKSPACE_HOST = os.getenv("ORBIT_WORKSPACE_HOST", "127.0.0.1")
@@ -56,7 +56,6 @@ SANDBOX_IMAGE = os.getenv("ORBIT_SANDBOX_IMAGE", "orbit-runner:1")
 SANDBOX_USER = os.getenv("ORBIT_SANDBOX_USER", "1000:1000")  # 서버 사용자(jeongkeun)의 uid:gid
 SANDBOX_MEMORY = os.getenv("ORBIT_SANDBOX_MEMORY", "2g")
 SANDBOX_CPUS = os.getenv("ORBIT_SANDBOX_CPUS", "2")
-
 
 # A02 디자인 에이전트:
 A02_AGENT = os.getenv("ORBIT_A02_AGENT", "stub")
@@ -136,3 +135,11 @@ GITHUB_MCP_URL = os.getenv("GITHUB_MCP_URL", "https://api.githubcopilot.com/mcp/
 AGENT_WORKERS = int(os.getenv("ORBIT_AGENT_WORKERS", "2")) # 동시에 일하는 실행 수
 AGENT_SWEEP_SECONDS = int(os.getenv("ORBIT_AGENT_SWEEP_SECONDS", "15"))
 AGENT_INLINE = os.getenv("ORBIT_AGENT_INLINE", "false") == "true" # 테스트 용
+
+# -- Figma 화면 그림 --
+# 읽기 전용 토큰(파일 내용 읽기). 비우면 화면에서 그림 대신 Figma 미리보기를 보인다
+FIGMA_TOKEN = os.getenv("FIGMA_TOKEN", "")
+
+
+# true면 에이전트가 끝날 때마다 결과물을 GitHub 브랜치에 올린다.
+PUBLISH_BRANCHES = os.getenv("ORBIT_PUBLISH_BRANCHES", "false") == "true"

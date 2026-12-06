@@ -238,7 +238,7 @@ def deploy_local(run_id: int, agent: str, sha: str) -> dict:
 
     def work(run, root):
         pid = run["project_id"]
-        folder = config.DEPLOY_ROOT / f"p{pid}"
+        folder = config.DEPLOY_ROOT / root.name  # 작업 폴더와 같은 이름 (저장소 이름, 없으면 p{번호})
         _checkout(root, folder, sha)
         if not (folder / "docker-compose.yml").exists():
             raise RuntimeError("저장소 최상위에 docker-compose.yml이 없습니다 (02 실행 계약).")

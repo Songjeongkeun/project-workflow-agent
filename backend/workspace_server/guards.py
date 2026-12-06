@@ -13,7 +13,7 @@ import shlex
 import config
 
 from pathlib import Path
-from db import fetch_one
+from db import fetch_one, get_connection
 
 class Denied(Exception):
     """
@@ -61,9 +61,13 @@ def check_run(conn, run_id: int, agent: str, tool: str) -> dict:
 
 def workspace_dir(project_id: int) -> Path:
     """
-    프로젝트의 작업 공간 폴더 경로. ex) .../data/workspace/p3    
+    프로젝트의 작업 공간 폴더 경로. GitHub 저장소가 있으면 저장소 이름, 없으면 p{번호}
+    ex) .../projects/room-booking, .../data/workspaces/p3
     """
-    return (config.WORKSPACE_ROOT / f"p{project_id}").resolve()
+    with get_connection() as conn:
+        project = fetch_one(conn, "select repository from projects where id = ?", (project_id,))
+    name = ((project or {}).get("repository") or "").split("/")[-1]  # "owner/name" -> "name"
+    return (config.WORKSPACE_ROOT / (name or f"p{project_id}")).resolve()
 
 def safe_path(project_id: int, rel: str) -> Path:
     """

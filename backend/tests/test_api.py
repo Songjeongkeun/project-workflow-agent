@@ -12,6 +12,7 @@ from agents import AGENTS, stubs
 from db import fetch_one, get_connection, init_db, update
 from main import app
 from services import approvals, controller, sessions
+from workspace_server import guards
 from workspace_server.record import record
 
 PW = "test-pw"
@@ -22,10 +23,12 @@ def client(tmp_path, monkeypatch):
     # 테스트마다 빈 DB와 빈 data 폴더를 쓴다
     monkeypatch.setattr(config, "DATA_DIR", tmp_path / "data")
     monkeypatch.setattr(config, "DB_PATH", tmp_path / "orbit.db")
+    monkeypatch.setattr(config, "WORKSPACE_ROOT", tmp_path / "workspaces")  # 실제 작업 폴더를 건드리지 않는다
     monkeypatch.setattr(config, "NOTIFY_ENABLED", False)  # .env에서 켜 두었어도 테스트는 Slack에 보내지 않는다
+    monkeypatch.setattr(config, "PUBLISH_BRANCHES", False)  # 테스트는 GitHub에 올리지 않는다
     monkeypatch.setattr(config, "AGENT_INLINE", True)  # 에이전트를 요청 안에서 바로 실행
     # .env에서 실제 A01~A04를 켜 두어도 테스트는 임시 에이전트 (실제 API를 부르지 않게)
-    for name in ("plan", "propose_scope", "design", "develop", "test"):
+    for name in ("plan", "propose_scope", "design", "develop", "test", "answer"):
         monkeypatch.setitem(AGENTS, name, getattr(stubs, name))
     # 서버 .env의 주소 값과 상관없이 같은 결과가 나오게 고정한다
     monkeypatch.setattr(config, "DEPLOY_HOST", "localhost")
@@ -105,7 +108,18 @@ def test_full_flow(client):
     st = ok(client.get(f"/api/projects/{pid}/run", headers=lee))
     assert st["status"] == "waiting_input" and st["input"]["type"] == "scope_confirm" and st["input"]["can_confirm"]
     err(client.post(f"/api/runs/{run_id}/scope-confirm", headers=kim), 403)
+
+    # 디자인 기준 CSS: 디자인 담당만, css 파일만, 100KB까지. 올리면 범위 확인 화면에 이름이 보인다
+    css = {"file": ("base.css", ":root{--brand:#333}".encode())}
+    err(client.post(f"/api/runs/{run_id}/style", files=css, headers=kim), 403)
+    err(client.post(f"/api/runs/{run_id}/style", files={"file": ("a.txt", b"x")}, headers=lee), 400, "css 파일만")
+    err(client.post(f"/api/runs/{run_id}/style", files={"file": ("big.css", b"a" * 100_001)}, headers=lee), 413)
+    assert ok(client.post(f"/api/runs/{run_id}/style", files=css, headers=lee))["style"] == {"name": "base.css", "bytes": 19}
+    assert ok(client.get(f"/api/projects/{pid}/agents/A02", headers=lee))["scope"]["style"]["name"] == "base.css"
+    assert (config.DATA_DIR / "design_agent" / f"p{pid}_style.css").read_text(encoding="utf-8") == ":root{--brand:#333}"
+
     ok(client.post(f"/api/runs/{run_id}/scope-confirm", headers=lee))
+    err(client.post(f"/api/runs/{run_id}/style", files=css, headers=lee), 409)  # 확인한 뒤에는 올릴 수 없다
     st = ok(client.get(f"/api/projects/{pid}/run", headers=lee))
     assert st["status"] == "waiting_approval" and st["waiting"]["gate"] == "G2" and st["waiting"]["can_decide"]
     inbox = ok(client.get("/api/approvals", headers=lee))["items"]
@@ -180,6 +194,52 @@ def failing_test(ctx, phase, sha, url=None):
     return {"sha": sha, "results": results, "summary": "실패"}
 
 
+def _override_checks(client, pid, rid, kim, park):
+    """실패한 조건을 직접 확인하고 통과로 바꾸기: 개발 담당만, 사유 필수, 실패한 조건만. 검사 결과와 실행 상태는 그대로다."""
+    path = f"/api/projects/{pid}/agents/A04/override"
+    last = ok(client.get(f"/api/projects/{pid}/agents/A04", headers=park))["rounds"][-1]
+    failed = [ac for ac, r in last["results"].items() if r == "fail"]
+    passed = next(ac for ac, r in last["results"].items() if r == "pass")
+    err(client.post(path, json={"ac_id": failed[0], "reason": "봤음"}, headers=kim), 403)
+    err(client.post(path, json={"ac_id": failed[0], "reason": " "}, headers=park), 400)
+    err(client.post(path, json={"ac_id": passed, "reason": "봤음"}, headers=park), 409, "실패한 완료 조건이 아닙니다")
+    return failed
+
+
+def test_override_failed_criteria_resumes_run(client, monkeypatch):
+    monkeypatch.setattr(config, "FIX_RETRY_LIMIT", 1)
+    monkeypatch.setitem(AGENTS, "test", failing_test)
+    kim, park = login(client, "kim"), login(client, "park")
+    pid = ok(client.post("/api/projects", json={"name": "p"}, headers=kim), 201)["id"]
+    ok(client.post(f"/api/projects/{pid}/members", json={"login_id": "park", "roles": ["developer"]}, headers=kim), 201)
+    ok(client.post(f"/api/projects/{pid}/messages", json={"kind": "description", "body": "메모장"}, headers=kim), 202)
+    q = next(q for q in ok(client.get(f"/api/projects/{pid}/messages", headers=kim))["questions"] if q["status"] == "open")
+    ok(client.post(f"/api/projects/{pid}/messages", json={"kind": "answer", "body": "나", "answers": [{"question_id": q["id"]}]}, headers=kim), 202)
+    plan = ok(client.get(f"/api/projects/{pid}/planning", headers=kim))
+    with get_connection() as conn:
+        update(conn, "projects", pid, has_ui=0)
+    rid = ok(client.post(f"/api/projects/{pid}/planning/confirm", json={"version": plan["version"], "hash": plan["hash"]}, headers=kim))["run_id"]
+    assert ok(client.get(f"/api/projects/{pid}/run", headers=park))["status"] == "failed"
+
+    path = f"/api/projects/{pid}/agents/A04/override"
+    failed = _override_checks(client, pid, rid, kim, park)
+    # 하나씩 바꾼다. 마지막 것을 바꾸면 실행이 G4로 넘어간다
+    for ac in failed[:-1]:
+        assert ok(client.post(path, json={"ac_id": ac, "reason": "화면에서 확인"}, headers=park)) == {"resumed": False}
+        err(client.post(path, json={"ac_id": ac, "reason": "또"}, headers=park), 409, "이미 통과로")
+    assert ok(client.post(path, json={"ac_id": failed[-1], "reason": "화면에서 확인"}, headers=park)) == {"resumed": True}
+
+    st = ok(client.get(f"/api/projects/{pid}/run", headers=park))
+    assert st["status"] == "waiting_approval" and st["ask"]["kind"] == "G4" and st["failure"] is None
+    last = ok(client.get(f"/api/projects/{pid}/agents/A04", headers=park))["rounds"][-1]
+    assert all(last["results"][ac] == "fail" for ac in failed)  # 검사 결과는 그대로
+    assert last["confirmed"][failed[0]] == {"by": "박개발", "reason": "화면에서 확인"}
+    with get_connection() as conn:
+        detail = fetch_one(conn, "select detail from approval_requests where run_id = ? and gate = 'G4'", (rid,))["detail"]
+    assert sorted(r["ac_id"] for r in detail["results"] if r.get("confirmed")) == sorted(failed)
+    err(client.post(path, json={"ac_id": failed[0], "reason": "또"}, headers=park), 409, "멈춘 실행에서만")
+
+
 def test_fix_loop_limit_and_retry(client, monkeypatch):
     monkeypatch.setattr(config, "FIX_RETRY_LIMIT", 2)
     monkeypatch.setitem(AGENTS, "test", failing_test)
@@ -195,9 +255,17 @@ def test_fix_loop_limit_and_retry(client, monkeypatch):
         update(conn, "projects", pid, has_ui=0)
 
     rid = ok(client.post(f"/api/projects/{pid}/planning/confirm", json={"version": plan["version"], "hash": plan["hash"]}, headers=kim))["run_id"]
+    # 검사가 실패하면 멈추고 개발 담당이 고른다. 다시 시도하면 A03부터 다시 개발한다
+    st = ok(client.get(f"/api/projects/{pid}/run", headers=park))
+    assert st["status"] == "failed" and st["retry"] == {"count": 1, "limit": 2}
+    assert st["failure"]["kind"] == "test_failed" and "직접 확인" in st["failure"]["reason"]
+    _override_checks(client, pid, rid, kim, park)
+    ok(client.post(f"/api/runs/{rid}/retry", headers=park))
     st = ok(client.get(f"/api/projects/{pid}/run", headers=park))
     assert st["status"] == "failed" and st["retry"] == {"count": 2, "limit": 2}
-    assert st["failure"]["step"] == "A04" and st["failure"]["can_retry"] is True
+    assert st["failure"]["step"] == "A04" and st["failure"]["can_retry"] is True and st["failure"]["kind"] == "fix_limit"
+    assert len(ok(client.get(f"/api/projects/{pid}/agents/A04", headers=park))["rounds"]) == 2  # A03이 새 커밋을 만들었다
+    _override_checks(client, pid, rid, kim, park)
     assert [s["status"] for s in st["steps"]][1] == "skipped"
 
     err(client.post(f"/api/runs/{rid}/retry", headers=kim), 403, "개발 담당만")
@@ -473,6 +541,9 @@ def test_create_project_with_repository(client, monkeypatch):
     assert out["repository"] == "Songjeongkeun/room-booking" and made == ["room-booking"]
     pid = out["id"]
     assert ok(client.get(f"/api/projects/{pid}", headers=kim))["repository"] == "Songjeongkeun/room-booking"
+    # 만들 때 작업 폴더가 저장소 이름으로 생기고, 에이전트가 쓰는 폴더도 같은 곳이다
+    folder = config.WORKSPACE_ROOT / "room-booking"
+    assert (folder / ".git").is_dir() and guards.workspace_dir(pid) == folder.resolve()
 
     # 배포 대상은 그 프로젝트의 저장소이고, push 검사는 그 저장소만 허용한다
     with get_connection() as conn:

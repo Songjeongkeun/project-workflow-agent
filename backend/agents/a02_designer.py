@@ -1,4 +1,5 @@
 import json
+import logging
 import sys
 from pathlib import Path
 
@@ -14,6 +15,8 @@ import validator
 from schemas import PlanningInput, ScreenPlan
 
 figma_runner.REGISTRY_DIR = STATE_DIR / "figma_projects"
+
+log = logging.getLogger(__name__)
 
 def _plan_path(pid: int) -> Path:
     return STATE_DIR / f"p{pid}_UI.json"
@@ -48,21 +51,48 @@ def propose_scope(ctx: dict) -> dict:
         "changes": changes
     }
 
+def _revise(path: Path, request: str) -> str | None:
+    """사람의 수정 요청을 기존 화면에 반영한다. 반영하지 못하면 이유를 돌려준다.
+
+    실패해도 이미 만든 화면은 남아 있으므로 실행을 멈추지 않고, 이유를 알려 다시 요청받는다.
+    """
+    original = path.read_text(encoding="utf-8")
+    try:
+        plan = llm_client.revise_screen_plan(ScreenPlan.model_validate_json(original), request)
+        figma_runner.write_json(path, plan.model_dump(mode="json"))
+        figma_runner.run_codex(str(path), revision_request=request)
+        return None
+    except Exception as e:
+        log.exception("화면 수정 요청 실패: %s", path.name)
+        path.write_text(original, encoding="utf-8")
+        return str(e) or type(e).__name__
+
 def design(ctx: dict) -> dict:
     path = _plan_path(ctx["project_id"])
-    if not path.exists(): 
-        _make_scrren_plan(ctx)
-
-    figma_runner.run_codex(str(path))
+    # 마지막 G2 의견이 이번 수정 요청이다 (그 전 의견은 이미 반영했다)
+    request = ctx["feedback"][-1].removeprefix("G2 반려: ") if ctx.get("feedback") else None
+    problem = None
+    if request and path.exists():
+        problem = _revise(path, request)
+    else:
+        if not path.exists():
+            _make_scrren_plan(ctx)
+        figma_runner.run_codex(str(path))
 
     plan = ScreenPlan.model_validate_json(path.read_text(encoding="utf-8"))
     screens = [
         {"id": s.screen_id, "name": s.name, "figma_url": (s.design_ref or {}).get("figma_url")} for s in plan.screens
     ]
     missing = [s["id"] for s in screens if not s["figma_url"]]
+    if problem:
+        summary = f"요청을 반영하지 못했습니다: {problem}"
+    elif request:
+        summary = "요청한 내용을 Figma 화면에 반영했습니다."
+    else:
+        summary = f"화면 {len(screens)}개 Figma 반영" + (f", 빠진 화면 {len(missing)}개" if missing else "")
     return {
         "screen_plan": plan.model_dump(mode="json"),
         "screens": screens,
         "check": {"passed": not missing, "missing": missing},
-        "summary": f"화면 {len(screens)}개 Figma 반영" + (f", 빠진 화면 {len(missing)}개" if missing else ""),
+        "summary": summary,
     }

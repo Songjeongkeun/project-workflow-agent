@@ -8,6 +8,7 @@ from db import fetch_all, fetch_one, get_connection, update
 from integrations import github
 from integrations.mcp_client import McpError
 from services import artifacts, jobs, members, notify, planning, sessions, views
+from workspace_server import gitops
 
 router = APIRouter(prefix="/api/projects", tags=["projects"])
 
@@ -128,6 +129,8 @@ def create_project(body: ProjectRequest, request: Request):
             except McpError as e:
                 raise HTTPException(status_code=502, detail=f"GitHub 저장소를 만들지 못해 프로젝트도 만들지 않았습니다. {e}") from e
             update(conn, "projects", pid, repository=full_name)
+            # 작업 폴더를 저장소 이름으로 만든다 (guards.workspace_dir와 같은 이름. 아직 커밋 전이라 그 함수는 쓰지 못한다)
+            gitops.ensure_repo(config.WORKSPACE_ROOT / full_name.split("/")[-1])
 
         # 저장소가 생겼으면 만든 사람과 같이 초대한 팀원을 협력자로 초대한다.
         # 초대 실패(아이디 오타 등)로는 프로젝트를 되돌리지 않는다. 저장소는 이미 GitHub에 생겼기 때문
