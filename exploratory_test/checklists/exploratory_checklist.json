@@ -1,0 +1,434 @@
+{
+  "items": [
+    {
+      "id": "EXP-01-01",
+      "test_name": "프로그램 접속",
+      "description": "URL을 통한 정상 접속 여부"
+    },
+    {
+      "id": "EXP-01-02",
+      "test_name": "초기 로딩",
+      "description": "무한 로딩 및 빈 화면 발생 여부"
+    },
+    {
+      "id": "EXP-01-03",
+      "test_name": "화면 렌더링",
+      "description": "화면 요소 정상 표시 여부"
+    },
+    {
+      "id": "EXP-01-04",
+      "test_name": "리소스 로딩",
+      "description": "이미지, 아이콘, 폰트 깨짐 여부"
+    },
+    {
+      "id": "EXP-01-05",
+      "test_name": "콘솔 오류",
+      "description": "JavaScript 실행 오류 발생 여부"
+    },
+    {
+      "id": "EXP-01-06",
+      "test_name": "네트워크 오류",
+      "description": "실패한 HTTP 요청 발생 여부"
+    },
+    {
+      "id": "EXP-02-01",
+      "test_name": "메뉴 이동",
+      "description": "메뉴 클릭 시 정상 화면 이동"
+    },
+    {
+      "id": "EXP-02-02",
+      "test_name": "링크 동작",
+      "description": "링크 연결 및 페이지 이동 여부"
+    },
+    {
+      "id": "EXP-02-03",
+      "test_name": "뒤로 가기",
+      "description": "브라우저 뒤로 가기 정상 동작"
+    },
+    {
+      "id": "EXP-02-04",
+      "test_name": "앞으로 가기",
+      "description": "브라우저 앞으로 가기 정상 동작"
+    },
+    {
+      "id": "EXP-02-05",
+      "test_name": "새로고침",
+      "description": "페이지 상태 및 데이터 정상 처리"
+    },
+    {
+      "id": "EXP-02-06",
+      "test_name": "모달창",
+      "description": "팝업 및 모달창 열기·닫기"
+    },
+    {
+      "id": "EXP-02-07",
+      "test_name": "페이지 전환",
+      "description": "화면 전환 중 오류 발생 여부"
+    },
+    {
+      "id": "EXP-02-08",
+      "test_name": "탐색 단절",
+      "description": "이전 화면이나 메인 화면으로 돌아갈 수 없는 문제"
+    },
+    {
+      "id": "EXP-03-01",
+      "test_name": "버튼",
+      "description": "클릭 시 정상 반응 여부"
+    },
+    {
+      "id": "EXP-03-02",
+      "test_name": "입력창",
+      "description": "입력 및 수정 가능 여부"
+    },
+    {
+      "id": "EXP-03-03",
+      "test_name": "체크박스",
+      "description": "선택 및 선택 해제"
+    },
+    {
+      "id": "EXP-03-04",
+      "test_name": "라디오 버튼",
+      "description": "선택 상태 정상 변경"
+    },
+    {
+      "id": "EXP-03-05",
+      "test_name": "드롭다운",
+      "description": "옵션 표시 및 선택"
+    },
+    {
+      "id": "EXP-03-06",
+      "test_name": "날짜 선택기",
+      "description": "날짜 선택 및 변경"
+    },
+    {
+      "id": "EXP-03-07",
+      "test_name": "탭",
+      "description": "탭 전환 및 콘텐츠 표시"
+    },
+    {
+      "id": "EXP-03-08",
+      "test_name": "스크롤",
+      "description": "콘텐츠 스크롤 정상 동작"
+    },
+    {
+      "id": "EXP-03-09",
+      "test_name": "비활성 요소",
+      "description": "비활성화된 버튼의 동작 여부"
+    },
+    {
+      "id": "EXP-03-10",
+      "test_name": "상태 표시",
+      "description": "선택 및 활성화 상태의 시각적 구분"
+    },
+    {
+      "id": "EXP-04-01",
+      "test_name": "정상 입력",
+      "description": "일반적인 입력값 처리"
+    },
+    {
+      "id": "EXP-04-02",
+      "test_name": "빈 입력",
+      "description": "입력값 없이 제출"
+    },
+    {
+      "id": "EXP-04-03",
+      "test_name": "공백 입력",
+      "description": "공백만 입력하여 제출"
+    },
+    {
+      "id": "EXP-04-04",
+      "test_name": "잘못된 자료형",
+      "description": "숫자 입력란에 문자 입력 등"
+    },
+    {
+      "id": "EXP-04-05",
+      "test_name": "특수문자",
+      "description": "일반 특수문자 입력 시 정상 처리"
+    },
+    {
+      "id": "EXP-04-06",
+      "test_name": "긴 문자열",
+      "description": "매우 긴 문자열 입력"
+    },
+    {
+      "id": "EXP-04-07",
+      "test_name": "다국어",
+      "description": "한글, 영문, 유니코드 입력"
+    },
+    {
+      "id": "EXP-04-08",
+      "test_name": "경계값",
+      "description": "확인 가능한 최솟값 및 최댓값 검사"
+    },
+    {
+      "id": "EXP-04-09",
+      "test_name": "잘못된 날짜",
+      "description": "유효하지 않은 날짜 또는 날짜 순서"
+    },
+    {
+      "id": "EXP-04-10",
+      "test_name": "중복 입력",
+      "description": "동일 데이터 반복 등록"
+    },
+    {
+      "id": "EXP-04-11",
+      "test_name": "오류 메시지",
+      "description": "잘못된 입력에 대한 안내 제공"
+    },
+    {
+      "id": "EXP-04-12",
+      "test_name": "입력 복구",
+      "description": "잘못된 값을 수정한 후 재제출 가능 여부"
+    },
+    {
+      "id": "EXP-05-01",
+      "test_name": "데이터 등록",
+      "description": "새로운 데이터 생성 가능 여부"
+    },
+    {
+      "id": "EXP-05-02",
+      "test_name": "데이터 조회",
+      "description": "등록된 데이터 표시 여부"
+    },
+    {
+      "id": "EXP-05-03",
+      "test_name": "데이터 수정",
+      "description": "변경 내용 정상 반영"
+    },
+    {
+      "id": "EXP-05-04",
+      "test_name": "데이터 삭제",
+      "description": "삭제 결과 정상 반영"
+    },
+    {
+      "id": "EXP-05-05",
+      "test_name": "작업 취소",
+      "description": "등록·수정·삭제 작업 취소"
+    },
+    {
+      "id": "EXP-05-06",
+      "test_name": "데이터 유지",
+      "description": "새로고침 이후 데이터 유지 여부"
+    },
+    {
+      "id": "EXP-05-07",
+      "test_name": "중복 등록",
+      "description": "동일 작업 반복 시 중복 데이터 발생"
+    },
+    {
+      "id": "EXP-05-08",
+      "test_name": "데이터 일관성",
+      "description": "상세 화면과 목록 화면의 데이터 일치"
+    },
+    {
+      "id": "EXP-05-09",
+      "test_name": "빈 데이터",
+      "description": "데이터가 없을 때 화면 정상 처리"
+    },
+    {
+      "id": "EXP-05-10",
+      "test_name": "상태 변경",
+      "description": "데이터 상태 변경 및 화면 반영"
+    },
+    {
+      "id": "EXP-06-01",
+      "test_name": "정상 검색",
+      "description": "존재하는 데이터 검색"
+    },
+    {
+      "id": "EXP-06-02",
+      "test_name": "없는 데이터 검색",
+      "description": "결과가 없는 검색어 처리"
+    },
+    {
+      "id": "EXP-06-03",
+      "test_name": "빈 검색",
+      "description": "검색어 없이 검색"
+    },
+    {
+      "id": "EXP-06-04",
+      "test_name": "검색 초기화",
+      "description": "검색 조건 초기화"
+    },
+    {
+      "id": "EXP-06-05",
+      "test_name": "필터",
+      "description": "조건별 데이터 필터링"
+    },
+    {
+      "id": "EXP-06-06",
+      "test_name": "복합 필터",
+      "description": "여러 조건 동시 적용"
+    },
+    {
+      "id": "EXP-06-07",
+      "test_name": "정렬",
+      "description": "오름차순 및 내림차순 정렬"
+    },
+    {
+      "id": "EXP-06-08",
+      "test_name": "페이지네이션",
+      "description": "다음·이전 페이지 이동"
+    },
+    {
+      "id": "EXP-06-09",
+      "test_name": "결과 일치",
+      "description": "검색 조건과 표시되는 결과 일치"
+    },
+    {
+      "id": "EXP-07-01",
+      "test_name": "회원가입",
+      "description": "정상 회원가입 가능 여부"
+    },
+    {
+      "id": "EXP-07-02",
+      "test_name": "로그인",
+      "description": "유효한 계정으로 로그인"
+    },
+    {
+      "id": "EXP-07-03",
+      "test_name": "로그인 실패",
+      "description": "잘못된 계정 입력 시 오류 안내"
+    },
+    {
+      "id": "EXP-07-04",
+      "test_name": "로그아웃",
+      "description": "로그아웃 정상 동작"
+    },
+    {
+      "id": "EXP-07-05",
+      "test_name": "프로필 조회",
+      "description": "사용자 정보 표시"
+    },
+    {
+      "id": "EXP-07-06",
+      "test_name": "프로필 수정",
+      "description": "사용자 정보 변경 반영"
+    },
+    {
+      "id": "EXP-07-07",
+      "test_name": "비밀번호 찾기",
+      "description": "해당 기능이 존재하는 경우 정상 동작"
+    },
+    {
+      "id": "EXP-08-01",
+      "test_name": "전체 사용자 흐름",
+      "description": "시작부터 작업 완료까지 정상 진행"
+    },
+    {
+      "id": "EXP-08-02",
+      "test_name": "기능 간 연동",
+      "description": "한 기능의 처리 결과가 다른 기능에 반영"
+    },
+    {
+      "id": "EXP-08-03",
+      "test_name": "반복 작업",
+      "description": "동일 기능 반복 사용 시 정상 동작"
+    },
+    {
+      "id": "EXP-08-04",
+      "test_name": "중간 취소",
+      "description": "작업 도중 취소 후 정상 복귀"
+    },
+    {
+      "id": "EXP-08-05",
+      "test_name": "작업 재시도",
+      "description": "실패 이후 다시 수행 가능 여부"
+    },
+    {
+      "id": "EXP-08-06",
+      "test_name": "화면 이동 후 복귀",
+      "description": "작업 상태 및 데이터 처리"
+    },
+    {
+      "id": "EXP-08-07",
+      "test_name": "연속 작업",
+      "description": "여러 기능을 연속해서 수행했을 때 오류 여부"
+    },
+    {
+      "id": "EXP-09-01",
+      "test_name": "반복 클릭",
+      "description": "버튼을 연속 클릭했을 때 오류"
+    },
+    {
+      "id": "EXP-09-02",
+      "test_name": "빠른 화면 전환",
+      "description": "로딩 중 다른 화면으로 이동"
+    },
+    {
+      "id": "EXP-09-03",
+      "test_name": "로딩 중 새로고침",
+      "description": "프로그램 정상 복구 여부"
+    },
+    {
+      "id": "EXP-09-04",
+      "test_name": "잘못된 작업 순서",
+      "description": "일반적이지 않은 순서로 기능 사용"
+    },
+    {
+      "id": "EXP-09-05",
+      "test_name": "요청 실패",
+      "description": "실패 상황에 대한 사용자 안내"
+    },
+    {
+      "id": "EXP-09-06",
+      "test_name": "오류 복구",
+      "description": "오류 발생 이후 프로그램 재사용 가능 여부"
+    },
+    {
+      "id": "EXP-09-07",
+      "test_name": "로딩 상태",
+      "description": "처리 중 상태 표시 및 무한 로딩 여부"
+    },
+    {
+      "id": "EXP-10-01",
+      "test_name": "텍스트 가독성",
+      "description": "글자 크기 및 읽기 어려운 배치"
+    },
+    {
+      "id": "EXP-10-02",
+      "test_name": "화면 겹침",
+      "description": "버튼, 이미지, 텍스트 겹침"
+    },
+    {
+      "id": "EXP-10-03",
+      "test_name": "콘텐츠 잘림",
+      "description": "화면 밖으로 벗어나는 콘텐츠"
+    },
+    {
+      "id": "EXP-10-04",
+      "test_name": "UI 일관성",
+      "description": "유사한 기능의 디자인 및 동작 차이"
+    },
+    {
+      "id": "EXP-10-05",
+      "test_name": "피드백",
+      "description": "성공·실패·처리 중 안내"
+    },
+    {
+      "id": "EXP-10-06",
+      "test_name": "반응형 화면",
+      "description": "PC·태블릿·모바일 화면 크기 대응"
+    },
+    {
+      "id": "EXP-10-07",
+      "test_name": "키보드 접근성",
+      "description": "Tab, Enter 등을 통한 조작"
+    },
+    {
+      "id": "EXP-10-08",
+      "test_name": "입력 레이블",
+      "description": "입력창의 목적을 파악할 수 있는지"
+    },
+    {
+      "id": "EXP-10-09",
+      "test_name": "사용자 혼란",
+      "description": "이해하기 어려운 메뉴 및 사용 흐름"
+    },
+    {
+      "id": "EXP-10-10",
+      "test_name": "색상 대비",
+      "description": "텍스트와 배경의 가독성"
+    }
+  ]
+}
