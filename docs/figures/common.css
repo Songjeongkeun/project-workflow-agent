@@ -1,0 +1,19 @@
+html, body { margin: 0; background: #fff; }
+svg { display: block; font-family: "IBM Plex Sans KR", "Malgun Gothic", sans-serif; }
+.h { font-size: 22px; font-weight: 600; fill: #24232d; }
+.t { font-size: 22px; font-weight: 600; fill: #24232d; }
+.s { font-size: 17px; fill: #5f5d6b; }
+.l { font-size: 17px; fill: #3d3b48; }
+.mid { text-anchor: middle; }
+.gray { fill: #f1f0f5; stroke: #b9b6c6; stroke-width: 2; }
+.llm { fill: #e9f0fb; stroke: #3f6fb5; stroke-width: 2.5; }
+.llm-t { fill: #1c3f73; }
+.llm-s { fill: #3f5f8f; }
+.mcp { fill: #e8f5ec; stroke: #2f7d43; stroke-width: 2.5; }
+.ext { fill: #fff; stroke: #8f8c9c; stroke-width: 2; stroke-dasharray: 9 7; }
+.gate { fill: #fdf3df; stroke: #c98a1a; stroke-width: 2.5; }
+.gate-t { font-size: 20px; font-weight: 600; fill: #7a5208; }
+.a { fill: none; stroke: #5f5d6b; stroke-width: 2.2; }
+.red { fill: none; stroke: #b3261e; stroke-width: 2.2; }
+.red-l { font-size: 17px; fill: #b3261e; }
+.plan { fill: #8a879a; font-style: normal; }
