@@ -166,7 +166,7 @@ python create_user.py kim --name 김기획
 | `ORBIT_USE_WORKSPACE` | A04·A05가 workspace 서버를 HTTP로 거친다. 끄면 같은 검사 함수를 서버 안에서 바로 부른다 |
 | `ORBIT_USE_CONTAINER`, `ORBIT_A04_USE_CONTAINER` | 생성한 코드의 명령과 테스트를 `orbit-runner` 컨테이너에서 실행한다. 끄면 서버에서 바로 실행한다 |
 
-설정 이름과 기본값 전체는 `backend/config.py`에 있습니다. `.env.example`에는 아직 일부만 들어 있습니다.
+설정 이름과 기본값 전체는 `backend/config.py`에 있고, `.env.example`에 모두 설명과 함께 적어 두었습니다.
 
 ### workspace 서버
 
