@@ -1,8 +1,10 @@
 """3.5 실행: 상태, 범위 확인, 다시 시도, 목록, 기록, 재배포."""
 
+from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request, File, UploadFile
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 import config
@@ -51,7 +53,7 @@ def _latest_run(conn, pid: int) -> dict:
 
 
 @router.get("/projects/{pid}/agents/{agent}")
-def agent_view(pid: int, agent: Literal["A02", "A03", "A04", "A05"], request: Request):
+def agent_view(pid: int, agent: Literal["A02", "A03", "A04", "A06", "A05"], request: Request):
     with get_connection() as conn:
         user = sessions.get_login_user(conn, request)
         project, _ = members.project_access(conn, pid, user)
@@ -220,6 +222,21 @@ def list_runs(pid: int, request: Request):
             ],
             "has_active_run": controller.active_run(conn, pid) is not None,
         }
+
+
+@router.get("/projects/{pid}/runs/{rid}/qa/report")
+def qa_report(pid: int, rid: int, request: Request):
+    """A06 QA 보고서 PDF."""
+    with get_connection() as conn:
+        user = sessions.get_login_user(conn, request)
+        run = _run_for_member(conn, rid, user)
+    if run["project_id"] != pid:
+        raise HTTPException(status_code=404, detail="없는 실행입니다.")
+    qa = controller.load_qa(run)
+    path = Path(qa["report_path"]) if qa and qa.get("report_path") else None
+    if path is None or not path.is_file():
+        raise HTTPException(status_code=404, detail="QA 보고서가 없습니다.")
+    return FileResponse(path, media_type="application/pdf", filename=f"QA_p{pid}_run{rid}.pdf")
 
 
 @router.get("/runs/{rid}")

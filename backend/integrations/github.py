@@ -99,3 +99,42 @@ def add_collaborator(repository: str, github_login: str) -> dict:
     if r.status_code == 404:
         message = "없는 GitHub 아이디이거나 저장소에 접근할 수 없습니다"
     raise McpError(f"{github_login} 초대 실패: {r.status_code} {message}")
+
+
+def _issue_headers() -> dict:
+    token = config.GITHUB_PUSH_TOKEN or config.GITHUB_TOKEN  # 이슈를 만들 권한(Issues 쓰기)이 있는 토큰
+    if not token:
+        raise McpError(".env에 GITHUB_PUSH_TOKEN 또는 GITHUB_TOKEN을 넣어주세요.")
+    return {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"}
+
+
+def find_issue(repository: str, marker: str) -> str | None:
+    """본문에 marker가 들어 있는 이슈(열림·닫힘 모두)의 주소. 없으면 None. QA 결함을 두 번 올리지 않으려고 쓴다."""
+    for page in range(1, 11):
+        r = httpx.get(
+            f"https://api.github.com/repos/{repository}/issues",
+            headers=_issue_headers(), params={"state": "all", "per_page": 100, "page": page}, timeout=20,
+        )
+        if r.status_code != 200:
+            raise McpError(f"이슈 목록을 읽지 못했습니다: {r.status_code} {r.text[:200]}")
+        items = r.json()
+        for it in items:
+            if "pull_request" not in it and marker in (it.get("body") or ""):
+                return it["html_url"]
+        if len(items) < 100:
+            return None
+    return None
+
+
+def create_issue(repository: str, title: str, body: str) -> str:
+    """repository = "owner/name"에 이슈를 만들고 주소를 돌려준다."""
+    try:
+        r = httpx.post(
+            f"https://api.github.com/repos/{repository}/issues",
+            headers=_issue_headers(), json={"title": title[:250], "body": body}, timeout=20,
+        )
+    except httpx.HTTPError as e:
+        raise McpError(f"이슈를 만들지 못했습니다: GitHub에 연결하지 못했습니다 ({type(e).__name__})") from e
+    if r.status_code != 201:
+        raise McpError(f"이슈를 만들지 못했습니다: {r.status_code} {r.text[:200]}")
+    return r.json()["html_url"]

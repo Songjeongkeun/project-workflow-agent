@@ -19,7 +19,7 @@ from workspace_server.guards import workspace_dir
 # 승인 지점 → 그 결정을 하는 에이전트 화면
 GATE_SCREEN = {"G1": "A01", "G2": "A02", "G3": "A03", "G4": "A05"}
 # 에이전트 화면 → 대화에 보일 승인 지점 (반려 의견 = 수정 요청)
-CHAT_GATES = {"A02": ("G2",), "A03": ("G3", "G4"), "A04": (), "A05": ()}
+CHAT_GATES = {"A02": ("G2",), "A03": ("G3", "G4"), "A04": (), "A06": (), "A05": ()}
 MAX_LINES = 3000  # 화면에 보낼 코드 줄 수 상한
 
 
@@ -305,6 +305,8 @@ def agent_view(conn, project: dict, run: dict | None, agent: str) -> dict:
         out["repository_url"] = publish.branch_url(project, "A03") if run and run["candidate_sha"] else None
     elif agent == "A04":
         out["rounds"] = _rounds(conn, run)
+    elif agent == "A06":
+        out["qa"] = _qa(run)
     else:
         out |= _deploy(conn, run)
     return out
@@ -313,7 +315,7 @@ def agent_view(conn, project: dict, run: dict | None, agent: str) -> dict:
 def _deploy(conn, run: dict | None) -> dict:
     """배포 화면: 배포할(배포한) 대상, 검사 결과, 승인한 사람, Slack으로 알린 곳."""
     if run is None:
-        return {"target": None, "sha": None, "results": {}, "confirmed": {}, "post": {}, "approval": None, "notified": []}
+        return {"target": None, "sha": None, "results": {}, "confirmed": {}, "post": {}, "approval": None, "notified": [], "qa": None}
     pre, post = _rounds(conn, run), _rounds(conn, run, "post")
     approval = fetch_one(
         conn,
@@ -331,7 +333,17 @@ def _deploy(conn, run: dict | None) -> dict:
         "post": post[-1]["results"] if post else {},
         "approval": approval,
         "notified": [names.get(r["recipient"], "프로젝트 채널") for r in rows if r["status"] == "sent"],
+        "qa": _qa(run),  # 배포 담당이 G4에서 볼 QA 결과
     }
+
+
+def _qa(run: dict | None) -> dict | None:
+    """마지막 QA 결과. 서버 안의 보고서 경로는 내보내지 않고, 내려받을 주소만 준다."""
+    qa = controller.load_qa(run) if run else None
+    if qa is None:
+        return None
+    report = f"/api/projects/{run['project_id']}/runs/{run['id']}/qa/report" if qa.get("report_path") else None
+    return {**{k: v for k, v in qa.items() if k != "report_path"}, "report_url": report}
 
 
 # ── 화면에서 하는 말 ───────────────────────────────────────

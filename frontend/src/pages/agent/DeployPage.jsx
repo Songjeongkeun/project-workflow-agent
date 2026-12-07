@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useOutletContext } from "react-router-dom";
+import { Link, useOutletContext } from "react-router-dom";
 import { postJson } from "../../api/client";
 import useApi, { POLL_MS } from "../../hooks/useApi";
 import { AgentLayout, ArtHead, Criteria, Decide, Before, Log, Sheet, useAction } from "../../components/agent/Agent";
@@ -71,6 +71,7 @@ export default function DeployPage() {
         ["주소", run.deployment_url?.replace(/^https?:\/\//, "")],
         ["승인", data.approval && `${data.approval.name}, ${sentText(data.approval.created_at)}`],
         ["배포 후 검사", passText(data.post)],
+        ["QA", data.qa?.summary],
         ["저장소", repo],
         ["Slack으로 알린 곳", data.notified.join(", ")],
       ]
@@ -78,6 +79,7 @@ export default function DeployPage() {
         ["배포할 곳", data.target?.url?.replace(/^https?:\/\//, "")],
         ["저장소", repo],
         ["커밋", shortSha(data.sha)],
+        ["QA", data.qa?.summary],
         ["멈춘 이유", failed && run.failure?.reason],
       ];
 
@@ -94,6 +96,11 @@ export default function DeployPage() {
             </div>
           ))}
       </dl>
+      {data.qa?.defect_count > 0 && !done && (
+        <Link className={styles.quietLink} to={`/projects/${project.id}/agents/A06`}>
+          QA 결함 {data.qa.defect_count}건 보기
+        </Link>
+      )}
       <ErrorBox error={actionError} />
       {done && (
         <>

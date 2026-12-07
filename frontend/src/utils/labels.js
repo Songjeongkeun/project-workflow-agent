@@ -15,6 +15,7 @@ export const AGENT_LABEL = {
   A02: "A02 화면 설계",
   A03: "A03 개발",
   A04: "A04 테스트",
+  A06: "A06 QA",
   A05: "A05 배포",
 };
 

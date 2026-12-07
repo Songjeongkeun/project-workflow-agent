@@ -225,7 +225,7 @@ function G3({ data }) {
   );
 }
 
-// G4 배포 승인: 배포 대상과 버전, 완료 조건 표
+// G4 배포 승인: 배포 대상과 버전, QA 결함, 완료 조건 표
 function G4({ data }) {
   const g4 = data.g4;
   const target = g4.target ?? {};
@@ -255,8 +255,44 @@ function G4({ data }) {
             <dt>검사 계획</dt>
             <dd>{`완료 조건 ${g4.results.length}개 · 실제 주소에서 재검사`}</dd>
           </div>
+          {g4.qa && (
+            <div>
+              <dt>QA (결함이 있어도 승인할 수 있음)</dt>
+              <dd className={g4.qa.defect_count ? styles.failText : ""}>{g4.qa.summary}</dd>
+            </div>
+          )}
         </dl>
       </section>
+      {g4.qa?.defects?.length > 0 && (
+        <TableCard>
+          <table className={styles.table}>
+            <thead>
+              <tr>
+                <th>QA 결함</th>
+                <th>찾은 단계</th>
+                <th>GitHub 이슈</th>
+              </tr>
+            </thead>
+            <tbody>
+              {g4.qa.defects.map((d) => (
+                <tr key={`${d.phase}-${d.id}-${d.name}`}>
+                  <td className={styles.strong}>{d.name}</td>
+                  <td>{`${d.phase} · ${d.id}`}</td>
+                  <td>
+                    {d.issue_url ? (
+                      <a href={d.issue_url} target="_blank" rel="noreferrer">
+                        {`#${d.issue_url.split("/").pop()}`}
+                      </a>
+                    ) : (
+                      "남기지 못함"
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableCard>
+      )}
       <TableCard>
         <table className={styles.table}>
           <thead>

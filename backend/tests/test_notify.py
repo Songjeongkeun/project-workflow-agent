@@ -25,7 +25,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "PUBLISH_BRANCHES", False)  # 테스트는 GitHub에 올리지 않는다
     monkeypatch.setattr(config, "AGENT_INLINE", True)  # 에이전트를 요청 안에서 바로 실행
     # .env에서 실제 A01~A04를 켜 두어도 테스트는 임시 에이전트 (실제 API를 부르지 않게)
-    for name in ("plan", "propose_scope", "design", "develop", "test", "answer"):
+    for name in ("plan", "propose_scope", "design", "develop", "test", "answer", "qa"):
         monkeypatch.setitem(AGENTS, name, getattr(stubs, name))
     monkeypatch.setattr(config, "APP_URL", "http://localhost:5173")  # 서버 .env의 주소와 상관없이 고정
     monkeypatch.setattr(config, "DEPLOY_HOST", "localhost")

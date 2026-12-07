@@ -1,7 +1,8 @@
 """실행 제어기 (LangGraph). G1 확정 뒤 실행 계획에 따라 에이전트를 부르고 승인 지점에서 멈춘다.
 
 단계 순서 (화면이 있는 프로젝트):
-    A02_scope(범위 확인 대기) → A02 → G2 → A03 → G3(계획 밖 변경이 있을 때만) → A04 → G4 → A05 → A04_post → 완료
+    A02_scope(범위 확인 대기) → A02 → G2 → A03 → G3(계획 밖 변경이 있을 때만) → A04 → A06(QA) → G4 → A05 → A04_post → 완료
+    A06은 결함이 있어도 멈추지 않는다. 결함은 GitHub 이슈로 남기고 G4에서 배포 담당이 결과를 보고 정한다.
 
 - 단계 하나가 그래프의 노드 하나다. 노드는 일을 마치면 다음 단계(state["step"])를 정하고,
   승인·입력 대기, 실패, 완료면 state["stop"]에 이유를 넣어 그래프를 끝낸다.
@@ -11,6 +12,7 @@
 
 import json
 import logging
+from pathlib import Path
 from typing import TypedDict
 
 from fastapi import HTTPException
@@ -29,11 +31,11 @@ log = logging.getLogger(__name__)
 STEP_AGENT = {
     "A02_scope": "A02", "A02": "A02", "G2": "A02",
     "A03": "A03", "G3": "A03",
-    "A04": "A04", "G4": "A04",
+    "A04": "A04", "A06": "A06", "G4": "A04",
     "A05": "A05", "A04_post": "A05",
 }
 # 에이전트 → 실패했을 때 [다시 시도]를 누를 역할
-STEP_ROLE = {"A01": "planner", "A02": "designer", "A03": "developer", "A04": "developer", "A05": "deployer"}
+STEP_ROLE = {"A01": "planner", "A02": "designer", "A03": "developer", "A04": "developer", "A05": "deployer", "A06": "developer"}
 GATE_STEPS = ("G2", "G3", "G4")
 ACTIVE = ("running", "waiting_input", "waiting_approval", "failed")
 BRANCH_STEPS = ("A02", "A03", "A04", "A05")
@@ -67,6 +69,8 @@ def sequence(steps: list[str]) -> list[str]:
         seq += ["A03", "G3"]
     if "A04" in steps:
         seq += ["A04"]
+    if "A06" in steps:
+        seq += ["A06"]
     return seq + ["G4", "A05", "A04_post"]
 
 
@@ -98,7 +102,7 @@ def start_run(conn, project: dict, planning: dict, steps: list[str] | None = Non
     if active_run(conn, project["id"]) is not None:
         raise HTTPException(status_code=409, detail="이 프로젝트에 진행 중인 실행이 있습니다.")
     if steps is None:
-        steps = (["A02"] if project["has_ui"] else []) + ["A03", "A04", "A05"]
+        steps = (["A02"] if project["has_ui"] else []) + ["A03", "A04", "A06", "A05"]
 
     prev = fetch_one(conn, "select version from run_plans where project_id = ? order by version desc limit 1", (project["id"],))
     gates = {"G3": "developer", "G4": "deployer"}
@@ -191,11 +195,32 @@ def _call_agent(step: str, ctx: dict, run: dict) -> dict:
         return AGENTS["develop"](ctx)
     if step == "A04":
         return AGENTS["test"](ctx, "pre", run["candidate_sha"] or "")
+    if step == "A06":
+        return AGENTS["qa"](ctx, run["tested_sha"] or "")
     if step == "A05":
         return AGENTS["deploy"](ctx, run["tested_sha"] or "")
     if step == "A04_post":
         return AGENTS["test"](ctx, "post", run["pushed_sha"] or "", run["deployment_url"])
     raise ValueError(step)
+
+
+# ── QA 결과 (A06) ─────────────────────────────────────────
+
+
+def _qa_file(run: dict) -> Path:
+    return config.DATA_DIR / "qa" / f"p{run['project_id']}" / f"run{run['id']}" / "result.json"
+
+
+def save_qa(run: dict, out: dict) -> None:
+    """마지막 QA 결과를 파일로 남긴다. 화면(QA 단계)과 G4 승인 요청이 읽는다."""
+    path = _qa_file(run)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def load_qa(run: dict) -> dict | None:
+    path = _qa_file(run)
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
 
 
 # ── 결과 저장 ─────────────────────────────────────────────
@@ -345,6 +370,16 @@ def _apply(conn, run: dict, step: str, out: dict) -> None:
             update(conn, "runs", run["id"], status="failed", failure=failure)
             notify.failed(conn, run, failure)
 
+    elif step == "A06":
+        if out.get("sha") != run["tested_sha"]:
+            _fail(conn, run, step, "QA가 검사한 커밋이 A04가 통과시킨 커밋과 다릅니다.")
+            return
+        save_qa(run, out)
+        links = [{"label": "QA 보고서", "url": f"/api/projects/{pid}/runs/{run['id']}/qa/report"}] if out.get("report_path") else []
+        links += [{"label": f"이슈 {i + 1}", "url": u} for i, u in enumerate(out.get("issue_urls", [])[:5])]
+        _add_step(conn, run, "A06", "completed", out["summary"], out, links)
+        _move(conn, run, step)
+
     elif step == "A05":
         problem = _deploy_problem(conn, run, out)
         if problem:
@@ -418,12 +453,17 @@ def _open_gate(conn, run: dict, gate: str) -> None:
         confirmed = confirmed_ids(conn, run["id"], run["tested_sha"] or "")
         results = [{**r, "confirmed": True} if r["ac_id"] in confirmed and r["result"] == "fail" else r for r in results]
         by_hand = sum(1 for r in results if r.get("confirmed"))
-        req = approvals.create_request(
-            conn, pid, "G4", run["tested_sha"] or "", run_id=run["id"], deploy_target=target,
-            detail={"sha": run["tested_sha"], "target": target, "results": results},
-        )
         passed = sum(1 for r in results if r["result"] == "pass")
         note = f" 실패한 {by_hand}개는 사람이 직접 확인했습니다." if by_hand else ""
+        detail = {"sha": run["tested_sha"], "target": target, "results": results}
+        qa = load_qa(run) if "A06" in get_plan(conn, run["plan_id"])["steps"] else None
+        if qa and qa.get("sha") == run["tested_sha"]:
+            detail["qa"] = {k: qa.get(k) for k in ("defect_count", "defects", "issue_urls", "security_status", "counts", "summary")}
+            note += f" QA 결함 {qa.get('defect_count', 0)}건."
+        req = approvals.create_request(
+            conn, pid, "G4", run["tested_sha"] or "", run_id=run["id"], deploy_target=target,
+            detail=detail,
+        )
         notify.gate_opened(
             conn, run, "G4", req,
             f"커밋 {(run['tested_sha'] or '')[:7]}을 배포합니다. 완료 조건 {len(results)}개 중 {passed}개를 통과했습니다.{note}",
@@ -441,7 +481,7 @@ class RunState(TypedDict):
     stop: str  # 멈춘 이유. 비어 있으면 계속 진행한다
 
 
-NODES = ["A02_scope", "A02", "G2", "A03", "G3", "A04", "G4", "A05", "A04_post"]
+NODES = ["A02_scope", "A02", "G2", "A03", "G3", "A04", "A06", "G4", "A05", "A04_post"]
 
 
 def _next_state(conn, run_id: int) -> dict:

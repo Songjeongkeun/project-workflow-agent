@@ -18,5 +18,8 @@ anthropic>=2,<3
 filelock>=3,<4
 python-docx>=1,<2
 
+# A06 qa_agent (QA 보고서 PDF)
+reportlab>=4,<5
+
 # A03 code_agent
 pypdf>=4,<6

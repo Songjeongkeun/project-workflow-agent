@@ -64,6 +64,22 @@ const THINGS = {
       ])}
     </>
   ),
+  // 실제 화면 위의 돋보기: 눌러 보다가 찾은 결함 한 줄
+  A06: (
+    <>
+      <rect x="6" y="8" width="118" height="92" rx="4" className={styles.paper} />
+      <path d="M6 22H124" className={styles.rule} />
+      {bar(14, 13, 30, styles.soft)}
+      {bar(18, 34, 46, styles.ink, 7)}
+      {bar(18, 50, 76, styles.soft)}
+      {bar(18, 61, 60, styles.soft)}
+      <rect x="18" y="74" width="34" height="11" rx="3" className={styles.violet} />
+      <circle cx="104" cy="78" r="27" className={styles.lens} />
+      <circle cx="104" cy="78" r="27" className={styles.seal} />
+      {bar(88, 74, 32, styles.ink, 7)}
+      <rect x="122" y="99" width="34" height="11" rx="5.5" transform="rotate(45 122 99)" className={styles.night} />
+    </>
+  ),
   // 서버 위에서 도는 서비스
   A05: (
     <>
@@ -141,12 +157,13 @@ export default function Scene({ thing, moving }) {
   );
 }
 
-// 다섯 단계를 한 궤도에 올린 그림. 첫 프로젝트를 만들기 전에 무엇을 하는지 보여 준다
+// 여섯 단계를 한 궤도에 올린 그림. 첫 프로젝트를 만들기 전에 무엇을 하는지 보여 준다
 const WORK = {
   A01: "명세서를 읽고 기획서를 씁니다",
   A02: "Figma에 화면을 그립니다",
   A03: "승인한 화면대로 코드를 씁니다",
   A04: "완료 조건을 하나씩 검사합니다",
+  A06: "실제 화면을 눌러 보고 결함을 이슈로 남깁니다",
   A05: "승인하면 서버에 올립니다",
 };
 export function Journey() {
@@ -155,9 +172,9 @@ export function Journey() {
       <svg viewBox="0 0 1000 236" aria-hidden="true">
         <path d="M0 226Q500 -14 1000 226" className={styles.path} />
         {AGENTS.map((a, i) => {
-          const t = 0.1 + 0.2 * i;
+          const t = (i + 0.5) / AGENTS.length;
           return (
-            <g key={a.id} transform={`translate(${t * 1000 - 72} ${226 - 480 * t * (1 - t) - 54}) scale(0.900)`}>
+            <g key={a.id} transform={`translate(${t * 1000 - 64} ${226 - 480 * t * (1 - t) - 48}) scale(0.800)`}>
               {THINGS[a.id]}
             </g>
           );

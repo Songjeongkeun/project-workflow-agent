@@ -295,7 +295,7 @@ create table if not exists run_steps (
     id integer primary key autoincrement,
     project_id integer not null references projects(id),
     run_id integer references runs(id),
-    agent varchar(4) not null check (agent in ('A01', 'A02', 'A03', 'A04', 'A05')),
+    agent varchar(4) not null check (agent in ('A01', 'A02', 'A03', 'A04', 'A05', 'A06')),
     status varchar(16) not null check (status in ('completed', 'needs_input', 'failed')),
     summary text,
     error text,
@@ -397,11 +397,36 @@ def _upgrade_notifications(conn: sqlite3.Connection) -> None:
     conn.execute("drop table notifications")
 
 
+def _upgrade_run_steps(conn: sqlite3.Connection) -> None:
+    """예전 run_steps(agent에 A06이 없음)를 A06(QA)도 받게 바꾼다.
+
+    SQLite는 check 조건을 고칠 수 없어서 새 모양으로 만든 표에 기록을 옮기고 이름을 바꾼다. 기록은 그대로 남는다.
+    """
+    row = conn.execute("select sql from sqlite_master where type = 'table' and name = 'run_steps'").fetchone()
+    if row is None or "'A06'" in row[0]:
+        return  # 아직 없거나 이미 새 모양
+    start = SCHEMA.index("create table if not exists run_steps (")
+    create = SCHEMA[start:SCHEMA.index(");", start) + 2].replace("run_steps (", "run_steps_new (", 1)
+    columns = ", ".join(r[1] for r in conn.execute("PRAGMA table_info(run_steps)"))
+    conn.commit()
+    conn.execute("PRAGMA foreign_keys = OFF")  # 표를 다시 만드는 동안만 끈다 (SQLite 안내 방식)
+    try:
+        conn.execute("drop table if exists run_steps_new")
+        conn.execute(create)
+        conn.execute(f"insert into run_steps_new ({columns}) select {columns} from run_steps")
+        conn.execute("drop table run_steps")
+        conn.execute("alter table run_steps_new rename to run_steps")
+        conn.commit()
+    finally:
+        conn.execute("PRAGMA foreign_keys = ON")
+
+
 def init_db() -> None:
     """서버가 시작될 때 테이블을 만든다 (이미 있으면 그대로 둔다)."""
     with get_connection() as conn:
         conn.execute("PRAGMA journal_mode = WAL")
         _upgrade_notifications(conn)
+        _upgrade_run_steps(conn)
         conn.executescript(SCHEMA)
         _add_column(conn, "users", "github_login", "varchar(100)")
         _add_column(conn, "projects", "repository", "varchar(200)")  # 프로젝트마다 만든 GitHub 저장소 "owner/name"

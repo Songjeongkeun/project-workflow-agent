@@ -16,6 +16,7 @@ AGENTS = {
     "test": stubs.test,                    # A04 테스트
     "answer": stubs.answer,                # A04 검사 결과에 대한 질문에 답하기
     "deploy": stubs.deploy,                # A05 배포
+    "qa": stubs.qa,                        # A06 QA
 }
 
 # A01을 실제 planning_agent로 (.env: ORBIT_A01_AGENT=planning_agent, ANTHROPIC_API_KEY 사용)
@@ -50,3 +51,9 @@ if config.A05_AGENT == "deployer":
     from agents import a05_deployer
 
     AGENTS["deploy"] = a05_deployer.deploy
+
+# A06을 실제 qa_agent로 (Codex CLI 로그인, Playwright MCP, Docker 필요)
+if config.A06_AGENT == "qa_agent":
+    from agents import a06_qa
+
+    AGENTS["qa"] = a06_qa.qa

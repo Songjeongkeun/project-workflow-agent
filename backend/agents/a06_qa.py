@@ -1,0 +1,255 @@
+"""A06 QA: 저장소 최상위의 qa_agent(팀원 코드)를 Orbit의 qa(ctx, sha) 약속(agents/schemas.py)에 맞춰 부른다.
+
+순서 (A04 통과 → A06 → G4)
+1. A04가 통과시킨 커밋(tested_sha)을 QA 전용 폴더에 꺼내 QA 전용 Docker 환경으로 띄운다.
+   프로젝트 이름 orbit-qa-p{id}, 포트 QA_PORT_BASE + 프로젝트 번호. 배포 환경(orbit-test-p{id})과 따로다.
+2. qa_agent/exploratory_test/main.py를 별도 프로세스로 부른다.
+   1차 탐색(주소만 보고 Codex + Playwright로 써 본다) → 2차 요구사항 검증(기획서·완료 조건·코드를 받는다) → PDF 보고서.
+   팀원 코드가 schemas 같은 흔한 모듈 이름을 쓰므로 Orbit 프로세스에 섞지 않는다.
+3. FAIL 판정마다 프로젝트 저장소에 GitHub 이슈를 하나씩 남긴다. 본문의 기록 ID로 같은 결함은 한 번만 올린다.
+4. 서버에 osv-scanner가 있으면 잠금 파일의 알려진 취약 의존성도 검사한다 (없으면 not_run).
+5. QA 환경을 내린다.
+
+결함이 있어도 예외를 던지지 않는다. 실행은 G4로 넘어가고 배포 담당이 QA 결과를 보고 승인하거나 반려한다.
+QA 도구 자체가 실패하면 예외를 던진다 → 실행이 멈추고 [다시 시도]가 보인다.
+"""
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from collections import Counter
+from pathlib import Path
+
+import httpx
+
+import config
+from integrations import github
+from workspace_server import sandbox
+from workspace_server.guards import workspace_dir
+from workspace_server.server import COMPOSE_ENV, _checkout, _compose_up
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+QA_DIR = REPO_ROOT / "qa_agent"
+QA_MAIN = QA_DIR / "exploratory_test" / "main.py"
+PHASES = (("1차 탐색", "exploratory_result.json"), ("2차 요구사항", "requirement_result.json"))
+LOCKFILES = (
+    "package-lock.json", "frontend/package-lock.json", "yarn.lock", "frontend/yarn.lock", "pnpm-lock.yaml",
+    "requirements.txt", "backend/requirements.txt", "poetry.lock", "uv.lock", "Pipfile.lock",
+)
+SECRET = re.compile(r"TOKEN|KEY|SECRET|PASSWORD|CREDENTIAL", re.I)
+
+
+def qa_root(project_id: int, run_id: int) -> Path:
+    """이 실행의 QA 결과 폴더 (보고서, 결과 JSON)."""
+    return config.DATA_DIR / "qa" / f"p{project_id}" / f"run{run_id}"
+
+
+# ── QA 환경 ───────────────────────────────────────────────
+
+
+def _compose_down(folder: Path, project: str) -> None:
+    subprocess.run(
+        ["docker", "compose", "-p", project, "down", "-v", "--remove-orphans"],
+        cwd=folder, env=COMPOSE_ENV, capture_output=True, text=True,
+        encoding="utf-8", errors="replace", timeout=config.COMMAND_TIMEOUT,
+    )
+
+
+def _wait_ready(url: str, seconds: int = 180) -> None:
+    """QA 환경이 응답할 때까지 기다린다. 5xx·연결 실패면 다시 본다."""
+    end = time.time() + seconds
+    last = ""
+    while time.time() < end:
+        try:
+            r = httpx.get(url, timeout=5)
+            if r.status_code < 500:
+                return
+            last = f"HTTP {r.status_code}"
+        except httpx.HTTPError as e:
+            last = type(e).__name__
+        time.sleep(3)
+    raise RuntimeError(f"QA 환경({url})이 {seconds}초 안에 응답하지 않았습니다 ({last}).")
+
+
+# ── qa_agent 부르기 ───────────────────────────────────────
+
+
+def _write_context(ctx: dict, folder: Path) -> Path:
+    """2차 검사에 줄 확정 자료 (JSON만. qa_agent가 JSON/TXT/MD를 읽는다)."""
+    folder.mkdir(parents=True, exist_ok=True)
+    files = {
+        "planning.json": ctx["planning"],
+        "criteria.json": ctx["criteria"],
+        "screen_plan.json": ctx.get("screen_plan"),
+        "tech_spec.json": ctx.get("tech_spec"),
+    }
+    for name, data in files.items():
+        if data:
+            (folder / name).write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    return folder
+
+
+def _qa_env() -> dict:
+    """qa_agent 프로세스에 넘길 환경 변수. Orbit의 토큰·키는 넘기지 않는다 (Codex는 자기 로그인을 쓴다)."""
+    return {k: v for k, v in os.environ.items() if not SECRET.search(k)} | {"PYTHONIOENCODING": "utf-8"}
+
+
+def _run_qa(name: str, url: str, source: Path, context: Path, out: Path) -> Path:
+    """1차·2차 검사와 PDF를 만든다. 이번 검사의 결과 폴더(runs/...)를 돌려준다."""
+    out.mkdir(parents=True, exist_ok=True)
+    before = set((out / "runs").glob("*")) if (out / "runs").exists() else set()
+    cmd = [
+        sys.executable, "-X", "utf8", str(QA_MAIN), url,
+        "--program-name", name, "--source", str(source), "--context", str(context),
+        "--timeout", str(config.QA_TIMEOUT), "--output-dir", str(out),
+    ]
+    try:
+        r = subprocess.run(
+            cmd, cwd=QA_MAIN.parent, env=_qa_env(), capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=config.QA_TIMEOUT * 2 + 600,
+        )
+    except subprocess.TimeoutExpired as e:
+        raise RuntimeError("QA 검사가 제한 시간 안에 끝나지 않았습니다.") from e
+    (out / "qa_stdout.log").write_text((r.stdout or "") + "\n--- stderr ---\n" + (r.stderr or ""), encoding="utf-8")
+    if r.returncode != 0:
+        tail = [line for line in (r.stdout or "").splitlines() if line.strip()][-3:]
+        raise RuntimeError("QA 검사 실패: " + (" / ".join(tail) or (r.stderr or "")[-500:]))
+    new = sorted(set((out / "runs").glob("*")) - before, key=lambda p: p.stat().st_mtime)
+    if not new:
+        raise RuntimeError("QA 검사 결과 폴더를 찾지 못했습니다.")
+    return new[-1]
+
+
+def _report_pdf(out: Path, stdout_log: Path) -> Path | None:
+    m = re.search(r"\[QA 완료\] (.+\.pdf)", stdout_log.read_text(encoding="utf-8")) if stdout_log.exists() else None
+    if m and Path(m.group(1).strip()).exists():
+        return Path(m.group(1).strip())
+    pdfs = sorted(out.glob("*.pdf"), key=lambda p: p.stat().st_mtime)
+    return pdfs[-1] if pdfs else None
+
+
+# ── 결함과 이슈 ───────────────────────────────────────────
+
+
+def _defects(run_dir: Path) -> tuple[list[dict], dict]:
+    """FAIL 판정을 결함으로 모은다. 단계별 판정 수도 센다."""
+    defects, counts = [], {}
+    for phase, file in PHASES:
+        path = run_dir / file
+        results = json.loads(path.read_text(encoding="utf-8"))["results"] if path.exists() else []
+        counts[phase] = dict(Counter(r["status"] for r in results))
+        for r in results:
+            if r["status"] == "FAIL":
+                defects.append({
+                    "id": r["id"], "name": r["test_name"], "phase": phase, "note": r.get("note", ""),
+                    "body": "\n".join([
+                        f"- 검사: {phase} · {r['id']} {r['test_name']}",
+                        f"- 입력과 행동: {r.get('input_action', '-')}",
+                        f"- 기대 결과: {r.get('expected_result', '-')}",
+                        f"- 실제 결과: {r.get('actual_result', '-')}",
+                        f"- 비고: {r.get('note', '-')}",
+                    ]),
+                })
+    return defects, counts
+
+
+def _security(folder: Path, sha: str) -> tuple[str, list[dict]]:
+    """osv-scanner로 잠금 파일을 검사한다. 상태와 결함(취약 의존성) 목록."""
+    if not shutil.which("osv-scanner"):
+        return "not_run", []
+    sys.path.insert(0, str(QA_DIR))
+    try:
+        from qa_security import build_osv_issue_drafts, run_osv_scan
+    finally:
+        sys.path.remove(str(QA_DIR))
+
+    statuses, defects = [], []
+    for lockfile in [p for p in LOCKFILES if (folder / p).is_file()]:
+        scan = run_osv_scan(folder, lockfile, timeout_seconds=300)
+        statuses.append(scan["status"])
+        for d in build_osv_issue_drafts(scan, tested_sha=sha, lockfile=lockfile):
+            defects.append({"id": "OSV", "name": d["title"], "phase": "보안", "note": lockfile, "body": d["body"], "title": d["title"]})
+    if "error" in statuses:
+        return "error", defects
+    if "fail" in statuses:
+        return "fail", defects
+    return ("pass" if "pass" in statuses else "not_run"), defects
+
+
+def _publish(repository: str | None, project_id: int, sha: str, defects: list[dict]) -> int:
+    """결함마다 이슈를 남긴다. 이미 같은 기록 ID의 이슈가 있으면 그 주소를 쓴다. 실패한 수를 돌려준다."""
+    failed = 0
+    for d in defects:
+        d["issue_url"] = None
+        if not repository:
+            failed += 1
+            continue
+        marker = f"orbit-qa:p{project_id}:{sha[:12]}:{d['id']}:{d['name'][:60]}"
+        title = d.get("title") or f"[QA] {d['id']} {d['name']}"
+        body = (
+            f"Orbit QA(A06)가 커밋 `{sha[:12]}`을 검사하다 찾은 결함입니다.\n\n{d['body']}\n\n<!-- {marker} -->"
+        )
+        try:
+            d["issue_url"] = github.find_issue(repository, marker) or github.create_issue(repository, title, body)
+        except Exception:
+            failed += 1
+    return failed
+
+
+# ── A06 ───────────────────────────────────────────────────
+
+
+def qa(ctx: dict, sha: str) -> dict:
+    pid, run_id = ctx["project_id"], ctx["run_id"]
+    if not re.fullmatch(r"[0-9a-f]{40}", sha or ""):
+        raise RuntimeError("A04가 통과시킨 커밋 SHA가 없습니다.")
+
+    root = workspace_dir(pid)
+    out = qa_root(pid, run_id) / sha[:12]
+    folder = config.DATA_DIR / "qa" / "checkout" / root.name
+    project = f"orbit-qa-p{pid}"
+    port = config.QA_PORT_BASE + pid
+    url = f"http://{config.DEPLOY_HOST}:{port}"
+
+    _checkout(root, folder, sha)
+    if not (folder / "docker-compose.yml").exists():
+        raise RuntimeError("저장소 최상위에 docker-compose.yml이 없어 QA 환경을 띄울 수 없습니다.")
+    env = {"ORBIT_PORT": str(port), "GIT_SHA": sha}
+    try:
+        if config.USE_CONTAINER:
+            sandbox.check_compose(folder, project, env, port)
+        _compose_up(folder, project, env)
+        _wait_ready(url)
+
+        context = _write_context(ctx, out / "context")
+        name = (ctx["planning"].get("overview") or {}).get("project_name") or f"p{pid}"
+        run_dir = _run_qa(name, url, folder, context, out)
+        defects, counts = _defects(run_dir)
+        security, sec_defects = _security(folder, sha)
+        defects += sec_defects
+    finally:
+        try:
+            _compose_down(folder, project)
+        except Exception:
+            pass
+
+    failed = _publish(ctx["target"].get("repository"), pid, sha, defects)
+    pdf = _report_pdf(out, out / "qa_stdout.log")
+    issue_urls = [d["issue_url"] for d in defects if d.get("issue_url")]
+
+    summary = f"QA 결함 {len(defects)}건"
+    if defects:
+        summary += f", 이슈 {len(issue_urls)}건 등록"
+        if failed:
+            summary += f" ({failed}건은 등록하지 못함)"
+    summary += f" · 보안 검사 {security}"
+    return {
+        "sha": sha, "url": url, "defect_count": len(defects),
+        "defects": [{k: d.get(k) for k in ("id", "name", "phase", "note", "issue_url")} for d in defects],
+        "issue_urls": issue_urls, "security_status": security, "counts": counts,
+        "report_path": str(pdf) if pdf else None, "summary": summary,
+    }

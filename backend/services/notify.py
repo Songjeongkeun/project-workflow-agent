@@ -32,7 +32,7 @@ GATE_ASK = {
     "G3": ("계획에 없던 변경을 확인해 주세요", "바뀐 코드 확인하기", "A03"),
     "G4": ("배포를 승인해 주세요", "배포 내용 확인하기", "A05"),
 }
-AGENT_NAME = {"A01": "기획", "A02": "화면 설계", "A03": "개발", "A04": "테스트", "A05": "배포"}
+AGENT_NAME = {"A01": "기획", "A02": "화면 설계", "A03": "개발", "A04": "테스트", "A06": "QA", "A05": "배포"}
 
 
 # ── 쌓기 ───────────────────────────────────────────────────
@@ -373,8 +373,9 @@ def _publish_notion(row: dict, notion) -> None:
     page = page_of(kind) or make(kind, project["page_id"], notion_docs.TITLES.get(kind, kind))
 
     pdf = None
-    if kind == "planning":  # A01이 만든 기획서 PDF
-        pdf = (config.DATA_DIR / "planning_agent" / "outputs" / f"p{pid}_planning.pdf").read_bytes()
+    pdf_path = config.DATA_DIR / "planning_agent" / "outputs" / f"p{pid}_planning.pdf"
+    if kind == "planning" and pdf_path.exists():  # A01이 만든 기획서 PDF (임시 A01은 만들지 않는다)
+        pdf = pdf_path.read_bytes()
 
     try:
         notion.replace_markdown(page["page_id"], row["payload"]["markdown"])

@@ -71,6 +71,14 @@ A04_USE_CONTAINER = os.getenv("ORBIT_A04_USE_CONTAINER", "false") == "true"
 # A05 배포 에이전트: "stub"(임시, 기본) 또는 "deployer"(실제 GitHub 게시 + 테스트 환경 배포)
 A05_AGENT = os.getenv("ORBIT_A05_AGENT", "stub")
 
+# A06 QA 에이전트: "stub"(임시, 기본) 또는 "qa_agent"(저장소의 qa_agent. Codex CLI 로그인과 Playwright MCP 필요)
+# A04를 통과한 커밋을 QA 전용 Docker 환경에 띄워 검사하고, 결함은 프로젝트 저장소에 GitHub 이슈로 남긴 뒤 G4로 넘어간다
+A06_AGENT = os.getenv("ORBIT_A06_AGENT", "stub")
+# QA 환경 주소: http://{DEPLOY_HOST}:{QA_PORT_BASE + 프로젝트 번호}. 배포 주소(DEPLOY_PORT_BASE)와 겹치지 않게 한다
+QA_PORT_BASE = int(os.getenv("ORBIT_QA_PORT_BASE", "9500"))
+# QA 1차·2차 검사 각각의 제한 시간(초)
+QA_TIMEOUT = int(os.getenv("ORBIT_QA_TIMEOUT", "1800"))
+
 # -- 게시와 배포 대상 (04 6장, 7.3) --
 # 생성 서비스를 올릴 GitHub 테스트 저장소 "owner/name". 비어 있으면 게시(push)를 막는다
 DEPLOY_REPOSITORY = os.getenv("ORBIT_DEPLOY_REPOSITORY", "")

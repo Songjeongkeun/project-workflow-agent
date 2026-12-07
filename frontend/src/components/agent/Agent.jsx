@@ -8,7 +8,7 @@ import Icon from "../icon/Icon";
 import Scene from "../scene/Scene";
 import styles from "./Agent.module.css";
 
-// 에이전트 화면 다섯 개가 같이 쓰는 부품
+// 에이전트 화면 여섯 개가 같이 쓰는 부품
 // 왼쪽(children) = 결과물, 오른쪽(side) = 말하고 정하는 곳
 // title = 오른쪽 맨 위 제목
 export function AgentLayout({ side, title = "프로젝트 대화", children }) {
@@ -139,7 +139,7 @@ export function Composer({ placeholder, disabled, onSend, label }) {
 export function Decide({ agent, project, run, reload, children, note }) {
   const [busy, error, act] = useAction(reload);
   const ask = run.ask;
-  const mine = ask && (ask.agent === agent || (agent === "A04" && ask.kind === "G4"));
+  const mine = ask && (ask.agent === agent || (["A04", "A06"].includes(agent) && ask.kind === "G4"));
 
   if (!mine) {
     const i = AGENTS.findIndex((a) => a.id === agent);

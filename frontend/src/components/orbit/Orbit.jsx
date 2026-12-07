@@ -2,7 +2,7 @@ import { Link, useLocation } from "react-router-dom";
 import { AGENTS, currentAgent, namesText, WAIT_FOR } from "../../utils/agents";
 import styles from "./Orbit.module.css";
 
-// 위쪽 줄 아래의 다섯 단계. 밝은 점 = 지금 일이 있는 단계, 굵은 글자 = 보고 있는 화면, 노란 글자 = 사람을 기다리는 단계
+// 위쪽 줄 아래의 여섯 단계. 밝은 점 = 지금 일이 있는 단계, 굵은 글자 = 보고 있는 화면, 노란 글자 = 사람을 기다리는 단계
 export default function Orbit({ project, run }) {
   const { pathname } = useLocation();
   const done = run?.status === "done" && !run.ask;

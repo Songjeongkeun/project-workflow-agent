@@ -7,6 +7,7 @@ import PlanPage from "./pages/agent/PlanPage";
 import DesignPage from "./pages/agent/DesignPage";
 import CodePage from "./pages/agent/CodePage";
 import TestPage from "./pages/agent/TestPage";
+import QaPage from "./pages/agent/QaPage";
 import DeployPage from "./pages/agent/DeployPage";
 import CurrentAgent from "./pages/agent/CurrentAgent";
 import RunsPage from "./pages/runs/RunsPage";
@@ -38,6 +39,7 @@ const router = createBrowserRouter([
               { path: "agents/A02", element: <DesignPage /> },
               { path: "agents/A03", element: <CodePage /> },
               { path: "agents/A04", element: <TestPage /> },
+              { path: "agents/A06", element: <QaPage /> },
               { path: "agents/A05", element: <DeployPage /> },
               // 예전 주소 (이미 보낸 Slack·Notion 링크)
               { path: "chat", element: <Navigate to="../agents/A01" replace /> },

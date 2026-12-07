@@ -1,10 +1,9 @@
 # Orbit: 프로젝트 진행 지원 AI 에이전트
 
-기획(A01) → 화면 설계(A02) → 개발(A03) → 테스트(A04) → 배포(A05)를 에이전트가 맡고,
-사람은 승인 지점(G1~G4)에서 확인하는 서비스입니다.
-테스트와 배포 승인 사이에 QA 에이전트(A06)를 둘 계획입니다 (아래 "계획: QA 에이전트").
+기획(A01) → 화면 설계(A02) → 개발(A03) → 테스트(A04) → QA(A06) → 배포(A05)를 에이전트가 맡고,
+사람은 승인 지점(G1~G4)에서 확인하는 서비스입니다. QA는 번호만 A06이고 테스트와 배포 승인 사이에 들어갑니다 (아래 "QA 에이전트").
 
-에이전트 다섯 개가 모두 연결되어 있고, `.env`에서 에이전트마다 임시 구현(stub)과 실제 구현 중 하나를 고릅니다.
+에이전트 여섯 개가 모두 연결되어 있고, `.env`에서 에이전트마다 임시 구현(stub)과 실제 구현 중 하나를 고릅니다.
 아무것도 설정하지 않으면 모두 임시 구현이라, 키 없이도 G1~G4 전체 흐름을 화면에서 끝까지 돌려볼 수 있습니다.
 
 기준 문서는 이 폴더의 docx 6개입니다. v2.0은 처음 계획을 적은 것이고, v2.1은 지금 코드에 맞게 고친 것입니다.
@@ -25,10 +24,10 @@ backend/                  FastAPI 서버
   routers/                API 40개 (auth, projects, planning, runs, approvals, changes)
   services/               DB 작업과 흐름
     planning.py           명세서·대화 접수, A01 실행, G1 확정, 변경 요청 분석
-    controller.py         ★ LangGraph 실행 제어기: A02 → G2 → A03 → (G3) → A04 → G4 → A05 → 배포 후 검사
+    controller.py         ★ LangGraph 실행 제어기: A02 → G2 → A03 → (G3) → A04 → A06 → G4 → A05 → 배포 후 검사
     approvals.py          승인 요청과 결정
     jobs.py               에이전트를 백그라운드 스레드에서 돌린다
-    agent_screen.py       에이전트 화면 다섯 개에 줄 데이터
+    agent_screen.py       에이전트 화면 여섯 개에 줄 데이터
     views.py              실행 상태 조회 모양
     notify.py             Slack 알림과 Notion 게시를 쌓고 보낸다
     notion_docs.py        Notion 페이지 내용
@@ -38,7 +37,7 @@ backend/                  FastAPI 서버
     schemas.py            ★ 에이전트 입출력 모양 (TypedDict)
     stubs.py              임시 에이전트
     __init__.py           ★ 어떤 에이전트를 쓸지 고르는 곳 (AGENTS)
-    a01_planner.py ~ a05_deployer.py   실제 에이전트를 서버에 맞춰 부르는 연결 코드
+    a01_planner.py ~ a06_qa.py   실제 에이전트를 서버에 맞춰 부르는 연결 코드
   integrations/           GitHub, Slack, Notion, Figma, workspace 서버 호출
   workspace_server/       ★ 파일 작업·명령·커밋·게시·배포를 검사한 뒤 대신 하는 MCP 서버
   scripts/                Slack·Notion 연결 확인
@@ -49,6 +48,7 @@ planning_agent/           A01 실제 에이전트
 design_agent/             A02 실제 에이전트 (화면 계획은 Claude, Figma 작업은 Codex)
 code_agent/               A03 실제 에이전트
 A04/                      A04 실제 에이전트 (배포 전 검사)
+qa_agent/                 A06 실제 에이전트 (feature/QA-agent 브랜치에서 가져옴: 탐색 QA, OSV 검사)
 frontend/                 React + Vite (JavaScript)
   src/
     main.jsx, App.jsx     시작점, createBrowserRouter로 화면 연결
@@ -153,6 +153,7 @@ python create_user.py kim --name 김기획
 | `ORBIT_A03_AGENT` | `code_agent` | `ANTHROPIC_API_KEY` |
 | `ORBIT_A04_AGENT` | `test_agent` | `ANTHROPIC_API_KEY`. 배포 전 검사만 실제이고 배포 후 검사는 임시 구현 |
 | `ORBIT_A05_AGENT` | `deployer` | Docker, `GITHUB_TOKEN`(또는 `GITHUB_PUSH_TOKEN`), 배포 저장소 설정 |
+| `ORBIT_A06_AGENT` | `qa_agent` | Docker, Codex CLI 로그인, Node.js의 `npx`와 Playwright 브라우저, `reportlab`, Issues 쓰기 권한이 있는 GitHub 토큰. 보안 검사는 `osv-scanner`가 있을 때만 |
 
 - 모델은 Claude입니다. 기본은 `claude-sonnet-5-5`이고 A04만 `claude-opus-5-5`입니다 (`ANTHROPIC_MODEL`, A04는 `ORBIT_A04_MODEL`로 바꾼다). A05는 모델을 쓰지 않습니다.
 - 실제 에이전트는 오래 걸리므로 백그라운드에서 돌고, 화면은 3초마다 다시 조회합니다. 동시에 도는 수는 `ORBIT_AGENT_WORKERS`(기본 2)입니다.
@@ -195,8 +196,9 @@ API 서버와 workspace 서버는 systemd 서비스(`orbit-api`, `orbit-workspac
 | A03 개발 | `develop(ctx)` | RunContext → DevelopOutput (`out_of_plan`이 있으면 G3를 거친다) |
 | A04 테스트 | `test(ctx, phase, sha, url)`, `answer(question, report)` | RunContext → TestOutput, 검사 결과에 대한 질문 → 답 |
 | A05 배포 | `deploy(ctx, sha)` | RunContext → DeployOutput |
+| A06 QA | `qa(ctx, sha)` | RunContext → QAOutput (결함이 있어도 실패로 보지 않는다) |
 
-2. 같은 모양으로 함수를 만들고 `agents/__init__.py`에서 설정 값에 따라 `AGENTS`의 해당 자리에 넣습니다 (`a01_planner.py` ~ `a05_deployer.py`가 예시).
+2. 같은 모양으로 함수를 만들고 `agents/__init__.py`에서 설정 값에 따라 `AGENTS`의 해당 자리에 넣습니다 (`a01_planner.py` ~ `a06_qa.py`가 예시).
    LangGraph로 만들었다면 `graph.invoke(...)` 결과에서 필요한 키를 꺼내 dict로 돌려주면 됩니다.
 3. 에이전트는 DB를 건드리지 않습니다. 결과만 돌려주면 버전·해시·승인 요청·기록은 서버가 만듭니다.
    실패하면 `raise Exception("이유")`. 실행이 실패로 기록되고 담당 역할에게 [다시 시도]가 보입니다.
@@ -206,7 +208,7 @@ API 서버와 workspace 서버는 systemd 서비스(`orbit-api`, `orbit-workspac
 
 `services/controller.py`의 `build_run_graph()`가 그래프를 만듭니다.
 
-- 노드: `A02_scope`, `A02`, `G2`, `A03`, `G3`, `A04`, `G4`, `A05`, `A04_post` (단계 하나 = 노드 하나)
+- 노드: `A02_scope`, `A02`, `G2`, `A03`, `G3`, `A04`, `A06`, `G4`, `A05`, `A04_post` (단계 하나 = 노드 하나)
 - 상태: `RunState(TypedDict)` = `run_id`, `step`(다음 단계), `stop`(멈춘 이유)
 - `START`에서 DB의 `runs.current_step`을 보고 시작 노드를 고르고(`add_conditional_edges`),
   각 노드 뒤에서는 `stop`이 있으면 `END`, 없으면 `step`의 노드로 갑니다.
@@ -217,19 +219,22 @@ API 서버와 workspace 서버는 systemd 서비스(`orbit-api`, `orbit-workspac
   실패 횟수가 `ORBIT_FIX_RETRY_LIMIT`(기본 5)에 닿으면 한도에 닿았다고 알리고, 다시 개발을 누르면 횟수를 0부터 다시 셉니다.
 - 변경 요청을 등록하면 진행 중인 실행은 무효가 되고, 기획서를 다시 확정한 뒤 새 실행이 시작됩니다.
 
-## 계획: QA 에이전트 (A06)
+## QA 에이전트 (A06)
 
-아직 실행 흐름에 연결하지 않은 계획입니다. v2.1 문서에는 `(계획)`으로 적었습니다(02 1.6, 05 SCR-015).
+실행 흐름에 연결했습니다. 연결 코드는 `backend/agents/a06_qa.py`이고, 검사 도구는 `qa_agent/`(`feature/QA-agent` 브랜치)를 고치지 않고 부릅니다.
+v2.1 문서에는 아직 `(계획)`으로 적혀 있습니다(02 1.6, 05 SCR-015).
 
 - **위치**: A04 테스트를 통과한 다음, G4 배포 승인 앞입니다. 순서는 `A04 → A06 → G4 → A05`이고, A01~A05 번호는 그대로 둡니다.
-- **하는 일**: A04가 검사한 커밋을 QA용 Docker Compose 환경에 띄워 기능과 보안을 검사합니다.
-  - 기능: 기획서 없이 먼저 써 보는 블라인드 탐색을 한 뒤, 요구사항을 확인합니다 (Claude CLI, Playwright MCP).
-  - 보안: 의존성 검사(OSV-Scanner), 소스 정적 분석, 인증·권한·세션 확인을 합니다.
-- **결함이 나오면**: 실행을 멈추지 않고, 결함마다 GitHub 이슈를 남긴 뒤 G4로 넘어갑니다. 배포 담당이 G4에서 결함 수, 이슈 링크, 보안 검사 상태를 보고 승인이나 반려를 정합니다. 반려하면 A03으로 돌아가고, 고친 커밋은 A04와 A06을 다시 거칩니다.
-- **화면**: 단계 줄의 테스트와 배포 사이에 QA 화면(SCR-015)을 둡니다.
-- **설정**: `QA_ISSUE_REPO`(이슈를 올릴 저장소), `QA_ISSUE_STATE_DIR`(발행 기록 폴더), `GH_TOKEN`(이슈 생성 토큰)이 필요합니다. 서버에는 OSV-Scanner v2와 GitHub CLI가 있어야 합니다.
-- **코드**: 검사 도구 일부를 `feature/QA-agent` 브랜치에서 만들고 있습니다. 커밋에서 실행 파일 꺼내기, OSV 의존성 검사, `gh`로 이슈 올리기가 여기에 들어 있습니다.
-- **맞춰야 할 것**: QA 브랜치의 `can_open_g4()`는 결함이 0건이고 보안 검사가 `pass`여야 G4를 엽니다. 위의 흐름(결함이 있어도 G4로)과 다르므로 연결하기 전에 맞춥니다.
+- **하는 일**: A04가 검사한 커밋을 QA 전용 Docker Compose 프로젝트(`orbit-qa-p{번호}`, 포트 `ORBIT_QA_PORT_BASE`+번호)로 띄웁니다.
+  `qa_agent/exploratory_test/main.py`가 Codex와 Playwright MCP로 화면을 눌러 보며 1차 탐색과 2차 요구사항 확인을 하고, 끝나면 QA 환경을 내립니다.
+  `osv-scanner`가 있으면 잠금 파일의 의존성도 검사합니다. QA 도구에는 Orbit의 토큰·키 환경 변수를 넘기지 않습니다.
+- **결함이 나오면**: 실행을 멈추지 않습니다. 결함(FAIL)마다 Orbit의 GitHub 연결(REST API)로 프로젝트 저장소에 이슈를 남기고 G4로 넘어갑니다.
+  같은 커밋·같은 결함은 이슈 본문의 표시로 찾아 다시 만들지 않습니다. 배포 담당이 G4에서 결함 수, 이슈 링크, 보안 검사 상태를 보고 승인이나 반려를 정합니다.
+  반려하면 A03으로 돌아가고, 고친 커밋은 A04와 A06을 다시 거칩니다.
+- **실패하면**: QA 환경이 뜨지 않거나 도구가 멈추면 실행이 실패로 멈추고, 개발 담당이 [다시 시도]를 누르면 A06부터 다시 합니다.
+- **화면**: 단계 줄의 테스트와 배포 사이에 QA 화면이 있습니다. 결함 목록, 이슈 링크, 단계별 통과·실패 수, QA 보고서(PDF)를 봅니다. 배포 화면과 G4 승인 상세에도 결과가 나옵니다.
+- **QA 브랜치와 다르게 정한 것**: 이슈는 `gh` 대신 Orbit의 GitHub 토큰으로 올립니다. `can_open_g4()`(결함 0건이어야 G4)는 쓰지 않습니다.
+- **시간과 비용**: 1차·2차 각각 최대 `ORBIT_QA_TIMEOUT`초(기본 30분)이고, Codex(OpenAI 계정)를 씁니다.
 
 ## 테스트
 

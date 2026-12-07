@@ -18,6 +18,7 @@
 .soft { fill: #d9deea; }
 .violet { fill: var(--primary); }
 .lilac { fill: #d3d9f0; }
+.lens { fill: rgb(211 217 240 / 55%); }
 .white { fill: #fff; }
 .night { fill: var(--night); }
 .dim { fill: #56607a; }
@@ -30,10 +31,10 @@
 .sealTick { fill: none; stroke: var(--primary); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .strike { fill: none; stroke: var(--muted); stroke-width: 2; }
 
-/* 다섯 단계 */
+/* 여섯 단계 */
 .journey { width: min(1080px, 100%); margin-bottom: 20px; }
 .journey svg { display: block; width: 100%; height: auto; overflow: visible; }
-.journey ol { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin: 14px 0 0; padding: 0; list-style: none; text-align: center; word-break: keep-all; }
+.journey ol { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); margin: 14px 0 0; padding: 0; list-style: none; text-align: center; word-break: keep-all; }
 .journey li { padding: 0 10px; }
 .journey b { display: block; font-size: 16px; font-weight: 600; }
 .journey span { color: var(--muted); font-size: 14px; line-height: 21px; display: block; }

@@ -27,8 +27,8 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "NOTIFY_ENABLED", False)  # .env에서 켜 두었어도 테스트는 Slack에 보내지 않는다
     monkeypatch.setattr(config, "PUBLISH_BRANCHES", False)  # 테스트는 GitHub에 올리지 않는다
     monkeypatch.setattr(config, "AGENT_INLINE", True)  # 에이전트를 요청 안에서 바로 실행
-    # .env에서 실제 A01~A04를 켜 두어도 테스트는 임시 에이전트 (실제 API를 부르지 않게)
-    for name in ("plan", "propose_scope", "design", "develop", "test", "answer"):
+    # .env에서 실제 A01~A06을 켜 두어도 테스트는 임시 에이전트 (실제 API를 부르지 않게)
+    for name in ("plan", "propose_scope", "design", "develop", "test", "answer", "qa"):
         monkeypatch.setitem(AGENTS, name, getattr(stubs, name))
     # 서버 .env의 주소 값과 상관없이 같은 결과가 나오게 고정한다
     monkeypatch.setattr(config, "DEPLOY_HOST", "localhost")
@@ -136,14 +136,17 @@ def test_full_flow(client):
     g2b = ok(client.get(f"/api/approvals/{st['waiting']['approval_id']}", headers=lee))
     ok(client.post(f"/api/approvals/{g2b['id']}/approve", json={"target_hash": g2b["target_hash"]}, headers=lee))
 
-    # A03 → (G3 건너뜀) → A04 → G4 → A05 → 배포 후 검사 → 완료
+    # A03 → (G3 건너뜀) → A04 → A06(QA) → G4 → A05 → 배포 후 검사 → 완료
     st = ok(client.get(f"/api/projects/{pid}/run", headers=choi))
     assert st["waiting"]["gate"] == "G4"
     g4 = ok(client.get(f"/api/approvals/{st['waiting']['approval_id']}", headers=choi))
     assert g4["g4"]["sha"] == g4["target_hash"] and all(r["result"] == "pass" for r in g4["g4"]["results"])
+    assert g4["g4"]["qa"]["defect_count"] == 0 and g4["g4"]["qa"]["security_status"] == "not_run"  # A06 QA (임시)
+    qa_view = ok(client.get(f"/api/projects/{pid}/agents/A06", headers=choi))["qa"]
+    assert qa_view["sha"] == g4["target_hash"] and qa_view["report_url"] is None
     ok(client.post(f"/api/approvals/{g4['id']}/approve", json={"target_hash": g4["target_hash"]}, headers=choi))
     st = ok(client.get(f"/api/projects/{pid}/run", headers=kim))
-    assert st["status"] == "done" and st["deployment_url"] and [s["status"] for s in st["steps"]] == ["completed"] * 5
+    assert st["status"] == "done" and st["deployment_url"] and [s["status"] for s in st["steps"]] == ["completed"] * 6
 
     detail = ok(client.get(f"/api/runs/{run_id}", headers=kim))
     assert detail["trace"]["sha"] == g4["target_hash"] and detail["trace"]["planning_version"] == 2
@@ -615,3 +618,107 @@ def test_github_collaborator_invites(client, monkeypatch):
     with get_connection() as conn:  # 초대 알림 하나에 역할과 GitHub 수락 링크가 같이 들어간다
         rows = conn.execute("select event, payload from notifications where recipient = 'UCHOI'").fetchall()
     assert [r["event"] for r in rows] == ["member_joined"] and "배포" in rows[0]["payload"] and "invitations" in rows[0]["payload"]
+
+
+# ── A06 QA ────────────────────────────────────────────────
+
+
+def _qa_with_defects(ctx, sha):
+    return {
+        "sha": sha, "url": "http://localhost:9501", "defect_count": 2,
+        "defects": [
+            {"id": "EXP-02-01", "name": "필수 입력 검증", "phase": "1차 탐색", "note": "빈 값이 저장된다", "issue_url": "https://github.com/team/demo/issues/1"},
+            {"id": "REQ-01-03", "name": "중복 예약", "phase": "2차 요구사항", "note": "같은 시간대가 두 번 예약된다", "issue_url": None},
+        ],
+        "issue_urls": ["https://github.com/team/demo/issues/1"], "security_status": "not_run",
+        "counts": {"1차 탐색": {"PASS": 10, "FAIL": 1}}, "report_path": None, "summary": "QA 결함 2건, 이슈 1건 등록 (1건은 등록하지 못함)",
+    }
+
+
+def test_qa_defects_do_not_stop_the_run(client, monkeypatch):
+    """결함이 있어도 G4로 넘어가고, G4와 QA 화면에 결함 수와 이슈가 보인다."""
+    monkeypatch.setitem(AGENTS, "qa", _qa_with_defects)
+    pid, rid, kim, choi = _to_g4(client, monkeypatch)
+    st = ok(client.get(f"/api/projects/{pid}/run", headers=kim))
+    qa_step = next(s for s in st["steps"] if s["agent"] == "A06")
+    assert qa_step["label"] == "QA" and qa_step["status"] == "completed" and "결함 2건" in qa_step["summary"]
+    assert [l["url"] for l in qa_step["links"]] == ["https://github.com/team/demo/issues/1"]
+
+    detail = _approve_g4(client, rid, choi)
+    assert detail["g4"]["qa"]["defect_count"] == 2 and detail["g4"]["qa"]["issue_urls"] == ["https://github.com/team/demo/issues/1"]
+    qa_view = ok(client.get(f"/api/projects/{pid}/agents/A06", headers=kim))["qa"]
+    assert [d["id"] for d in qa_view["defects"]] == ["EXP-02-01", "REQ-01-03"] and "report_path" not in qa_view
+    assert ok(client.get(f"/api/projects/{pid}/agents/A05", headers=kim))["qa"]["defect_count"] == 2
+    err(client.get(f"/api/projects/{pid}/runs/{rid}/qa/report", headers=kim), 404, "QA 보고서")
+    assert ok(client.get(f"/api/projects/{pid}/run", headers=kim))["status"] == "done"
+
+
+def test_qa_report_download(client, monkeypatch, tmp_path):
+    pdf = tmp_path / "qa.pdf"
+    pdf.write_bytes(b"%PDF-1.4 test")
+    monkeypatch.setitem(AGENTS, "qa", lambda ctx, sha: {**stubs.qa(ctx, sha), "report_path": str(pdf)})
+    pid, rid, kim, choi = _to_g4(client, monkeypatch)
+    view = ok(client.get(f"/api/projects/{pid}/agents/A06", headers=kim))["qa"]
+    assert view["report_url"] == f"/api/projects/{pid}/runs/{rid}/qa/report"
+    r = client.get(view["report_url"], headers=kim)
+    assert r.status_code == 200 and r.content == b"%PDF-1.4 test"
+    err(client.get(f"/api/projects/{pid + 1}/runs/{rid}/qa/report", headers=kim), 404)
+
+
+def test_qa_error_stops_and_retry_resumes(client, monkeypatch):
+    """QA 도구가 실패하면 멈추고, 개발 담당이 [다시 시도]하면 A06부터 다시 한다."""
+    def broken(ctx, sha):
+        raise RuntimeError("QA 환경이 응답하지 않았습니다.")
+
+    monkeypatch.setattr(config, "DEPLOY_REPOSITORY", "team/demo")
+    monkeypatch.setitem(AGENTS, "qa", broken)
+    kim, park = login(client, "kim"), login(client, "park")
+    pid = ok(client.post("/api/projects", json={"name": "p"}, headers=kim), 201)["id"]
+    ok(client.post(f"/api/projects/{pid}/members", json={"login_id": "park", "roles": ["developer"]}, headers=kim), 201)
+    ok(client.post(f"/api/projects/{pid}/messages", json={"kind": "description", "body": "메모장"}, headers=kim), 202)
+    q = next(q for q in ok(client.get(f"/api/projects/{pid}/messages", headers=kim))["questions"] if q["status"] == "open")
+    ok(client.post(f"/api/projects/{pid}/messages", json={"kind": "answer", "body": "나", "answers": [{"question_id": q["id"]}]}, headers=kim), 202)
+    plan = ok(client.get(f"/api/projects/{pid}/planning", headers=kim))
+    with get_connection() as conn:
+        update(conn, "projects", pid, has_ui=0)
+    rid = ok(client.post(f"/api/projects/{pid}/planning/confirm", json={"version": plan["version"], "hash": plan["hash"]}, headers=kim))["run_id"]
+
+    st = ok(client.get(f"/api/projects/{pid}/run", headers=park))
+    assert st["status"] == "failed" and st["failure"]["step"] == "A06" and st["failure"]["can_retry"] is True
+    assert "응답하지 않았습니다" in st["failure"]["reason"]
+    monkeypatch.setitem(AGENTS, "qa", stubs.qa)
+    ok(client.post(f"/api/runs/{rid}/retry", headers=park))
+    assert ok(client.get(f"/api/projects/{pid}/run", headers=park))["waiting"]["gate"] == "G4"
+
+
+def test_qa_must_check_the_tested_commit(client, monkeypatch):
+    monkeypatch.setitem(AGENTS, "qa", lambda ctx, sha: {**stubs.qa(ctx, sha), "sha": "0" * 40})
+    monkeypatch.setattr(config, "DEPLOY_REPOSITORY", "team/demo")
+    kim = login(client, "kim")
+    pid = ok(client.post("/api/projects", json={"name": "p"}, headers=kim), 201)["id"]
+    ok(client.post(f"/api/projects/{pid}/messages", json={"kind": "description", "body": "메모장"}, headers=kim), 202)
+    q = next(q for q in ok(client.get(f"/api/projects/{pid}/messages", headers=kim))["questions"] if q["status"] == "open")
+    ok(client.post(f"/api/projects/{pid}/messages", json={"kind": "answer", "body": "나", "answers": [{"question_id": q["id"]}]}, headers=kim), 202)
+    plan = ok(client.get(f"/api/projects/{pid}/planning", headers=kim))
+    with get_connection() as conn:
+        update(conn, "projects", pid, has_ui=0)
+    ok(client.post(f"/api/projects/{pid}/planning/confirm", json={"version": plan["version"], "hash": plan["hash"]}, headers=kim))
+    st = ok(client.get(f"/api/projects/{pid}/run", headers=kim))
+    assert st["status"] == "failed" and st["failure"]["step"] == "A06" and "커밋이" in st["failure"]["reason"]
+
+
+def test_old_run_steps_table_is_upgraded(tmp_path, monkeypatch):
+    """A06을 넣기 전에 만든 DB도 기록을 그대로 두고 A06 기록을 받게 바뀐다."""
+    import sqlite3
+
+    import db
+
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "old.db")
+    with sqlite3.connect(config.DB_PATH) as conn:
+        conn.executescript(db.SCHEMA.replace(", 'A06'", ""))  # A06이 없던 예전 표 모양
+        conn.execute("insert into run_steps (project_id, agent, status, summary, created_at) values (1, 'A04', 'completed', '예전 기록', 'x')")
+    init_db()
+    init_db()  # 두 번 불러도 괜찮다
+    with sqlite3.connect(config.DB_PATH) as conn:  # 프로젝트 1은 만들지 않아서 외래 키 검사 없이 연다
+        assert [r[0] for r in conn.execute("select summary from run_steps")] == ["예전 기록"]
+        conn.execute("insert into run_steps (project_id, agent, status, created_at) values (1, 'A06', 'completed', 'y')")

@@ -3,8 +3,9 @@
 from db import fetch_all, fetch_one
 from services import agent_screen, artifacts, controller, members, planning
 
-AGENTS = ["A01", "A02", "A03", "A04", "A05"]
-AGENT_LABEL = {"A01": "기획", "A02": "화면 설계", "A03": "개발", "A04": "테스트", "A05": "배포"}
+# 화면의 단계 줄 순서. A06(QA)은 테스트와 배포 사이에 온다
+AGENTS = ["A01", "A02", "A03", "A04", "A06", "A05"]
+AGENT_LABEL = {"A01": "기획", "A02": "화면 설계", "A03": "개발", "A04": "테스트", "A06": "QA", "A05": "배포"}
 
 
 def latest_run(conn, project_id: int) -> dict | None:
@@ -73,8 +74,8 @@ def run_view(conn, project: dict, user_id: int) -> dict:
     }]
     for a in AGENTS[1:]:
         st = last_by_agent.get(a)
-        if a == "A02" and "A02" not in plan["steps"]:
-            status = "skipped"
+        if a in ("A02", "A06") and a not in plan["steps"]:
+            status = "skipped"  # 화면이 없는 서비스, QA를 넣기 전에 만든 실행
         elif run["status"] == "done":
             status = "completed"
         elif a == current:

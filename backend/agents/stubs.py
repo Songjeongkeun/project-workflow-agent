@@ -1,13 +1,13 @@
-"""A05 에이전트. LLM과 외부 도구를 부르지 않고 정해진 모양의 결과를 바로 돌려준다.
+"""A01~A06 임시 에이전트. LLM과 외부 도구를 부르지 않고 정해진 모양의 결과를 바로 돌려준다.
 
-화면과 서버의 전체 흐름(기획 → G1 → 화면 → G2 → 개발 → 테스트 → G4 → 배포)을 확인하기 위한 것이다.
+화면과 서버의 전체 흐름(기획 → G1 → 화면 → G2 → 개발 → 테스트 → QA → G4 → 배포)을 확인하기 위한 것이다.
 팀원의 실제 에이전트가 준비되면 agents/__init__.py의 AGENTS에서 하나씩 바꿔 끼운다.
 """
 
 import uuid
 
 from agents.schemas import (
-    DeployOutput, DesignOutput, DevelopOutput, FigmaScope, PlanningInput, PlanningOutput, RunContext, TestOutput,
+    DeployOutput, DesignOutput, DevelopOutput, FigmaScope, PlanningInput, PlanningOutput, QAOutput, RunContext, TestOutput,
 )
 
 TARGET_USER_Q = "이 서비스를 주로 쓰는 사람은 누구인가요?"
@@ -52,9 +52,11 @@ def plan(inp: PlanningInput) -> PlanningOutput:
         })
 
     target_users = [answer["body"].strip()] if answer else []
+    # 실제 A02(design_agent)의 입력 모양에 맞춘다: 맨 위 8개 칸이 모두 있어야 하고, 화면마다 screen_or_step이 있어야 한다
     planning = {
         "overview": {"project_name": None, "summary": sources[0]["body"].strip() if sources else None},
         "user_problem": {"target_users": target_users},
+        "goals": {"success_criteria": [f"{f['name']}을(를) 쓸 수 있다." for f in features]},
         "release_scope": {
             "features": features,
             "out_of_scope": [],
@@ -67,10 +69,14 @@ def plan(inp: PlanningInput) -> PlanningOutput:
         },
         "user_experience": {
             "screens": [
-                {"screen_id": f"SCR-{i + 1:03d}", "name": f["name"], "related_features": [f["id"]]}
+                {"id": f"SCR-{i + 1:03d}", "screen_id": f"SCR-{i + 1:03d}", "name": f["name"], "screen_or_step": f["name"],
+                 "displayed_information": f["behavior_and_value"], "related_features": [f["id"]]}
                 for i, f in enumerate(features)
             ]
         },
+        "policies": {"eligibility_and_permissions": None, "behavior_and_state_changes": None, "exceptions": []},
+        "data_rules": {},
+        "release_plan": {},
     }
     questions = [] if answer else [{"body": TARGET_USER_Q, "field_path": "user_problem.target_users", "required": True}]
 
@@ -171,4 +177,15 @@ def deploy(ctx: RunContext, sha: str) -> DeployOutput:
         "deployment_id": f"dep-{ctx['run_id']}",
         "deployment_url": ctx["target"].get("url") or f"http://localhost:8080/p{ctx['project_id']}",
         "summary": "테스트 환경에 배포 (임시)",
+    }
+
+
+# ── A06 QA ────────────────────────────────────────────────
+
+
+def qa(ctx: RunContext, sha: str) -> QAOutput:
+    """결함이 없다고 돌려준다. 실제 QA는 agents/a06_qa.py."""
+    return {
+        "sha": sha, "url": None, "defect_count": 0, "defects": [], "issue_urls": [],
+        "security_status": "not_run", "counts": {}, "report_path": None, "summary": "QA 결함 0건 (임시)",
     }

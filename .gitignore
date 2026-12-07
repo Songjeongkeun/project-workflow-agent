@@ -28,3 +28,9 @@ code_agent/_old/
 # A04 (test-agent 브랜치에서 온 것)
 /examples
 A04/llm_usage.jsonl
+
+# QA 에이전트 (feature/QA-agent 브랜치에서 온 것)
+qa_agent/.playwright-mcp/
+qa_agent/exploratory_test/outputs/
+qa_agent/exploratory_test/data/
+qa_agent/exploratory_test/workspace/

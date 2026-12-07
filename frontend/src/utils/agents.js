@@ -1,4 +1,4 @@
-// 에이전트 다섯 단계와 "사람을 기다리는 일"에 쓰는 말
+// 에이전트 여섯 단계와 "사람을 기다리는 일"에 쓰는 말
 import { ROLE_LABEL } from "./labels";
 
 export const AGENTS = [
@@ -6,6 +6,7 @@ export const AGENTS = [
   { id: "A02", name: "화면 설계" },
   { id: "A03", name: "개발" },
   { id: "A04", name: "테스트" },
+  { id: "A06", name: "QA" },
   { id: "A05", name: "배포" },
 ];
 
