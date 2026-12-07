@@ -6,13 +6,19 @@ __pycache__/
 # 환경 변수
 .env
 .env.*
+!.env.example
 
 # Playwright MCP
 .playwright-mcp/
 
-# 탐색 테스트 실행 결과
+# 탐색 테스트 실행 결과 및 테스트용 자료
 /exploratory_test/outputs/
-
-# 탐색 테스트용 자료
 /exploratory_test/data/
 /exploratory_test/workspace/
+/exploratory_test/tool_logs/
+
+# 보안 테스트 실행 결과 및 테스트용 자료
+/security_test/outputs/
+/security_test/tool_logs/
+/security_test/data/
+/security_test/workspace/
