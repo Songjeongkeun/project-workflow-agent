@@ -1,3 +1,6 @@
+"""
+발견한 취약점을 Github 이슈로 등록
+"""
 import hashlib
 import json
 import os

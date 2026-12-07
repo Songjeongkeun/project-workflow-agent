@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# 환경 변수
+.env
+.env.*
+
+# Playwright MCP
+.playwright-mcp/
+
+# 탐색 테스트 실행 결과
+/exploratory_test/outputs/
+
+# 탐색 테스트용 자료
+/exploratory_test/data/
+/exploratory_test/workspace/
+
+# 보안 테스트 실행 결과
+/exploratory_test/outputs/
+/security_test/outputs/
