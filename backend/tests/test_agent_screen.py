@@ -83,7 +83,7 @@ def test_screens_code_request_and_test_question(client):  # noqa: F811
 
     approve(client, pid, choi)
     a05 = ok(client.get(f"/api/projects/{pid}/agents/A05", headers=lee))
-    assert a05["approval"]["name"] == "최배포" and a05["post"] and a05["target"]["url"]
+    assert a05["approval"]["name"] == "최배포" and a05["check"] == "배포 확인 생략 (임시)" and a05["target"]["url"]
     assert client.post(path, json={"body": "또 고쳐 줘"}, headers=park).status_code == 409  # 이미 배포했다
 
 

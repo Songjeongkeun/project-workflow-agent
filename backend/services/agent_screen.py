@@ -315,7 +315,7 @@ def agent_view(conn, project: dict, run: dict | None, agent: str) -> dict:
 def _deploy(conn, run: dict | None) -> dict:
     """배포 화면: 배포할(배포한) 대상, 검사 결과, 승인한 사람, Slack으로 알린 곳."""
     if run is None:
-        return {"target": None, "sha": None, "results": {}, "confirmed": {}, "post": {}, "approval": None, "notified": [], "qa": None}
+        return {"target": None, "sha": None, "results": {}, "confirmed": {}, "check": None, "post": {}, "approval": None, "notified": [], "qa": None}
     pre, post = _rounds(conn, run), _rounds(conn, run, "post")
     approval = fetch_one(
         conn,
@@ -330,7 +330,8 @@ def _deploy(conn, run: dict | None) -> dict:
         "sha": run["pushed_sha"] or run["tested_sha"],
         "results": pre[-1]["results"] if pre else {},
         "confirmed": pre[-1]["confirmed"] if pre else {},  # 실패했지만 사람이 직접 확인한 조건
-        "post": post[-1]["results"] if post else {},
+        "check": run["deploy_check"],  # A05의 배포 확인 (첫 화면 응답, 떠 있는 커밋)
+        "post": post[-1]["results"] if post else {},  # 예전 실행의 배포 후 검사 결과 (지금은 A05가 확인한다)
         "approval": approval,
         "notified": [names.get(r["recipient"], "프로젝트 채널") for r in rows if r["status"] == "sent"],
         "qa": _qa(run),  # 배포 담당이 G4에서 볼 QA 결과

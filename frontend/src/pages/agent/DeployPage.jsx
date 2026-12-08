@@ -13,7 +13,7 @@ import styles from "./AgentPages.module.css";
 const STEPS = [
   ["GitHub에 올리기", "승인한 커밋만 올립니다"],
   ["서버에서 실행", "테스트 서버에 띄웁니다"],
-  ["실제 주소로 검사", "통과하면 배포가 끝납니다"],
+  ["응답 확인", "첫 화면과 커밋이 맞으면 배포가 끝납니다"],
 ];
 
 const passText = (results, confirmed = {}) => {
@@ -70,7 +70,7 @@ export default function DeployPage() {
     ? [
         ["주소", run.deployment_url?.replace(/^https?:\/\//, "")],
         ["승인", data.approval && `${data.approval.name}, ${sentText(data.approval.created_at)}`],
-        ["배포 후 검사", passText(data.post)],
+        ["배포 확인", data.check || (Object.keys(data.post).length ? `배포 후 검사 ${passText(data.post)}` : null)],
         ["QA", data.qa?.summary],
         ["저장소", repo],
         ["Slack으로 알린 곳", data.notified.join(", ")],

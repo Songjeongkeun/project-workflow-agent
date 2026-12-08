@@ -136,7 +136,7 @@ def test_full_flow(client):
     g2b = ok(client.get(f"/api/approvals/{st['waiting']['approval_id']}", headers=lee))
     ok(client.post(f"/api/approvals/{g2b['id']}/approve", json={"target_hash": g2b["target_hash"]}, headers=lee))
 
-    # A03 → (G3 건너뜀) → A04 → A06(QA) → G4 → A05 → 배포 후 검사 → 완료
+    # A03 → (G3 건너뜀) → A04 → A06(QA) → G4 → A05(배포와 배포 확인) → 완료
     st = ok(client.get(f"/api/projects/{pid}/run", headers=choi))
     assert st["waiting"]["gate"] == "G4"
     g4 = ok(client.get(f"/api/approvals/{st['waiting']['approval_id']}", headers=choi))
@@ -151,7 +151,7 @@ def test_full_flow(client):
     detail = ok(client.get(f"/api/runs/{run_id}", headers=kim))
     assert detail["trace"]["sha"] == g4["target_hash"] and detail["trace"]["planning_version"] == 2
     assert [a["gate"] + a["decision"] for a in detail["approvals"]] == ["G1approve", "G2reject", "G2approve", "G4approve"]
-    assert {t["phase"] for t in detail["test_results"]} == {"pre", "post"}
+    assert {t["phase"] for t in detail["test_results"]} == {"pre"}  # 배포 뒤에는 A05가 응답을 확인한다
     assert ok(client.get("/api/approvals?view=done", headers=lee))["items"][0]["decision"] == "approve"
 
     # 재배포: 같은 커밋으로 새 실행, G4부터

@@ -6,7 +6,7 @@ A04 순서 (배포 전 검사만): 테스트 계획(T01) -> 테스트 코드 작
   USE_WORKSPACE=true면 Orbit workspace 서버로 보내고(tool_calls 기록), 아니면 작업 공간 git에 직접 쓴다 (A03 어댑터와 같은 방식).
 - pytest는 ORBIT_A04_USE_CONTAINER=true면 컨테이너(orbit-runner)에서 실행한다 (설치만 네트워크, 테스트는 네트워크 없이).
   false면 A04 코드대로 이 서버에서 직접 실행한다 (후보 커밋을 임시 폴더에 풀고 Orbit 백엔드의 Python으로 실행).
-- 배포 후 검사(post)는 완료 조건별 검사 함수가 아직 없어 임시 에이전트를 쓴다.
+- 배포 뒤에는 다시 검사하지 않는다. A05가 띄운 서비스의 응답과 커밋을 확인한다.
 - 모델은 ANTHROPIC_API_KEY로 Claude를 쓴다. 모델 이름: ORBIT_A04_MODEL > ANTHROPIC_MODEL > claude-opus-5-5
 """
 

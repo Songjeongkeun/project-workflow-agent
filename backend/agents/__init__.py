@@ -39,7 +39,7 @@ if config.A03_AGENT == "code_agent":
 
     AGENTS["develop"] = a03_developer.develop
 
-# A04를 실제 test agent로 (배포 전 검사만. 배포 후 검사는 임시 에이전트)
+# A04를 실제 test agent로 (배포 전 검사. 배포 뒤 확인은 A05가 한다)
 if config.A04_AGENT == "test_agent":
     from agents import a04_tester
 

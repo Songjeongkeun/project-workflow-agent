@@ -253,20 +253,19 @@ def failed(conn, run: dict, failure: dict) -> None:
     enqueue(conn, p["id"], "failed", f"run{run['id']}-fail-{n}", text, run_id=run["id"], roles=(failure["role"],))
 
 
-def deployed(conn, run: dict, results: list[dict]) -> None:
-    """A05 배포와 배포 후 검사 완료 → 배포 담당, 프로젝트 채널."""
+def deployed(conn, run: dict, check: str) -> None:
+    """A05 배포와 배포 확인 완료 → 배포 담당, 프로젝트 채널. check: 배포 확인 결과 한 줄."""
     p = _project(conn, run["project_id"])
-    passed = sum(1 for r in results if r["result"] == "pass")
     text = (
         f"[{p['name']}] 배포가 끝났습니다\n"
-        f"{run['deployment_url']}에서 쓸 수 있습니다. 배포 후 검사 {len(results)}개 중 {passed}개를 통과했습니다.\n"
+        f"{run['deployment_url']}에서 쓸 수 있습니다. 배포 확인: {check}\n"
         + slack_link(agent_page(p["id"], "A05"), "배포 결과 보기")
     )
     enqueue(conn, p["id"], "deployed", f"run{run['id']}-done", text, run_id=run["id"],
             roles=("deployer",), to_channel=True)
     record = link("/projects/" + str(p["id"]) + "/runs/" + str(run["id"]))
     publish(conn, p["id"], "deployed", f"run{run['id']}-deploy", "deploy",
-            notion_docs.deploy(run, results, _criteria(conn, p["id"]), record), run_id=run["id"])
+            notion_docs.deploy(run, check, record), run_id=run["id"])
 
 
 PR_STATUS = {"opened": "새로 엶", "already": "이미 열려 있음"}

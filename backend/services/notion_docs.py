@@ -82,18 +82,15 @@ def checks(sha: str, results: list[dict], criteria: dict[str, dict], link: str) 
     return "\n".join(lines + _results(results, criteria)) + "\n"
 
 
-def deploy(run: dict, results: list[dict], criteria: dict[str, dict], link: str) -> str:
-    """A05 배포 결과와 배포 후 검사."""
-    passed = sum(1 for r in results if r["result"] == "pass")
+def deploy(run: dict, check: str, link: str) -> str:
+    """A05 배포 결과와 배포 확인 (완료 조건 검사 결과는 배포 전 검사 문서에 있다)."""
     lines = [
-        _head(f"배포 완료 · 배포 후 검사 {passed}/{len(results)} 통과", link, _color(results)),
+        _head("배포 완료", link, "green_bg"),
         "## 배포",
         "",
         f"- 주소: {run['deployment_url']}",
         f"- 커밋: `{(run['pushed_sha'] or '')[:12]}`",
         f"- 배포 ID: {run['deployment_id']}",
-        "",
-        "## 배포 후 검사",
-        "",
+        f"- 배포 확인: {check}",
     ]
-    return "\n".join(lines + _results(results, criteria)) + "\n"
+    return "\n".join(lines) + "\n"

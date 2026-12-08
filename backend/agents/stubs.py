@@ -176,6 +176,7 @@ def deploy(ctx: RunContext, sha: str) -> DeployOutput:
         "pushed_sha": sha,
         "deployment_id": f"dep-{ctx['run_id']}",
         "deployment_url": ctx["target"].get("url") or f"http://localhost:8080/p{ctx['project_id']}",
+        "check": "배포 확인 생략 (임시)",
         "summary": "테스트 환경에 배포 (임시)",
     }
 

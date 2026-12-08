@@ -136,6 +136,8 @@ function Detail({ detail, project, canRedeploy, blocked, busy, onRedeploy }) {
     byAc[r.ac_id] = byAc[r.ac_id] ?? { pre: null, post: null };
     byAc[r.ac_id][r.phase] = r.result;
   }
+  // 배포 후 검사는 예전 실행에만 있다 (지금은 A05가 배포 뒤 응답과 커밋을 확인한다)
+  const hasPost = Object.values(byAc).some((r) => r.post);
 
   return (
     <>
@@ -186,7 +188,7 @@ function Detail({ detail, project, canRedeploy, blocked, busy, onRedeploy }) {
               <tr>
                 <th>조건</th>
                 <th>배포 전</th>
-                <th>배포 후</th>
+                {hasPost && <th>배포 후</th>}
               </tr>
             </thead>
             <tbody>
@@ -194,7 +196,7 @@ function Detail({ detail, project, canRedeploy, blocked, busy, onRedeploy }) {
                 <tr key={ac}>
                   <td className={styles.strong}>{ac}</td>
                   <td className={r.pre === "fail" ? styles.fail : ""}>{r.pre ? RESULT_LABEL[r.pre] : "미실행"}</td>
-                  <td className={r.post === "fail" ? styles.fail : ""}>{r.post ? RESULT_LABEL[r.post] : "미실행"}</td>
+                  {hasPost && <td className={r.post === "fail" ? styles.fail : ""}>{r.post ? RESULT_LABEL[r.post] : "미실행"}</td>}
                 </tr>
               ))}
             </tbody>

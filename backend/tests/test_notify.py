@@ -219,7 +219,7 @@ def test_notion_pages_follow_the_run(client, monkeypatch):
     # 프로젝트 페이지 하나 아래에 문서 페이지 네 개
     assert fake.titled("회의실 예약")["parent"] == "parent"
     assert sorted(p["title"] for p in fake.pages.values() if p["parent"] == "page1") == ["검사 결과", "기술 명세", "기획서와 완료 조건", "배포 기록"]
-    assert "통과" in fake.titled("배포 기록")["markdown"]
+    assert "배포 확인: 배포 확인 생략 (임시)" in fake.titled("배포 기록")["markdown"]
     assert fake.titled("기획서와 완료 조건")["markdown"] is None
 
     # 시각이 지나면 다시 게시한다. 이미 만든 페이지에 쓰므로 페이지가 늘지 않는다

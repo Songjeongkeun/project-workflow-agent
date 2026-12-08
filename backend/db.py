@@ -283,6 +283,7 @@ create table if not exists runs (
     pushed_sha varchar(64),
     deployment_id varchar(64),
     deployment_url varchar(500),
+    deploy_check varchar(300),     -- A05의 배포 확인 결과 한 줄 (첫 화면 응답, 떠 있는 커밋)
     finished_at varchar(40),
     failure text,
     waiting_input text,
@@ -430,6 +431,7 @@ def init_db() -> None:
         conn.executescript(SCHEMA)
         _add_column(conn, "users", "github_login", "varchar(100)")
         _add_column(conn, "projects", "repository", "varchar(200)")  # 프로젝트마다 만든 GitHub 저장소 "owner/name"
+        _add_column(conn, "runs", "deploy_check", "varchar(300)")
 
 
 def _add_column(conn, table: str, column: str, kind: str) -> None:

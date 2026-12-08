@@ -299,7 +299,6 @@ function G4({ data }) {
             <tr>
               <th>완료 조건</th>
               <th>배포 전 검사</th>
-              <th>배포 후 확인</th>
             </tr>
           </thead>
           <tbody>
@@ -307,7 +306,6 @@ function G4({ data }) {
               <tr key={r.ac_id}>
                 <td className={styles.strong}>{r.ac_id}</td>
                 <td className={r.result === "fail" ? styles.failText : ""}>{RESULT_LABEL[r.result]}</td>
-                <td>배포 후 실제 주소에서 다시 검사</td>
               </tr>
             ))}
           </tbody>

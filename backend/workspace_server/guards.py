@@ -34,7 +34,7 @@ TOOL_AGENT = {
 }
 
 # 에이전트 -> 그 에이전트가 일할 수 있는 실행 단계
-AGENT_STEPS = {"A03": ("A03",), "A04": ("A04", "A04_post"), "A05": ("A05",)}
+AGENT_STEPS = {"A03": ("A03",), "A04": ("A04",), "A05": ("A05",)}
 
 
 def check_run(conn, run_id: int, agent: str, tool: str) -> dict:

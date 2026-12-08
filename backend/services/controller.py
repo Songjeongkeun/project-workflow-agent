@@ -1,7 +1,7 @@
 """실행 제어기 (LangGraph). G1 확정 뒤 실행 계획에 따라 에이전트를 부르고 승인 지점에서 멈춘다.
 
 단계 순서 (화면이 있는 프로젝트):
-    A02_scope(범위 확인 대기) → A02 → G2 → A03 → G3(계획 밖 변경이 있을 때만) → A04 → A06(QA) → G4 → A05 → A04_post → 완료
+    A02_scope(범위 확인 대기) → A02 → G2 → A03 → G3(계획 밖 변경이 있을 때만) → A04 → A06(QA) → G4 → A05(배포와 배포 확인) → 완료
     A06은 결함이 있어도 멈추지 않는다. 결함은 GitHub 이슈로 남기고 G4에서 배포 담당이 결과를 보고 정한다.
 
 - 단계 하나가 그래프의 노드 하나다. 노드는 일을 마치면 다음 단계(state["step"])를 정하고,
@@ -32,7 +32,7 @@ STEP_AGENT = {
     "A02_scope": "A02", "A02": "A02", "G2": "A02",
     "A03": "A03", "G3": "A03",
     "A04": "A04", "A06": "A06", "G4": "A04",
-    "A05": "A05", "A04_post": "A05",
+    "A05": "A05",
 }
 # 에이전트 → 실패했을 때 [다시 시도]를 누를 역할
 STEP_ROLE = {"A01": "planner", "A02": "designer", "A03": "developer", "A04": "developer", "A05": "deployer", "A06": "developer"}
@@ -71,7 +71,7 @@ def sequence(steps: list[str]) -> list[str]:
         seq += ["A04"]
     if "A06" in steps:
         seq += ["A06"]
-    return seq + ["G4", "A05", "A04_post"]
+    return seq + ["G4", "A05"]
 
 
 def next_step(plan: dict, step: str) -> str | None:
@@ -202,8 +202,6 @@ def _call_agent(step: str, ctx: dict, run: dict) -> dict:
         return AGENTS["qa"](ctx, run["tested_sha"] or "")
     if step == "A05":
         return AGENTS["deploy"](ctx, run["tested_sha"] or "")
-    if step == "A04_post":
-        return AGENTS["test"](ctx, "post", run["pushed_sha"] or "", run["deployment_url"])
     raise ValueError(step)
 
 
@@ -388,20 +386,13 @@ def _apply(conn, run: dict, step: str, out: dict) -> None:
         if problem:
             _fail(conn, run, step, problem)
             return
-        update(conn, "runs", run["id"], pushed_sha=out["pushed_sha"], deployment_id=out["deployment_id"], deployment_url=out["deployment_url"])
+        # A05가 띄운 서비스의 응답과 커밋까지 확인했으므로(실패면 예외로 멈춤) 여기서 실행이 끝난다
         _add_step(conn, run, "A05", "completed", out["summary"], out, [{"label": "배포 주소", "url": out["deployment_url"]}])
-        _move(conn, run, step)
-
-    elif step == "A04_post":
-        _record_tests(conn, run, out, "post")
-        if _all_required_pass(conn, run, out):
-            _add_step(conn, run, "A04", "completed", out["summary"], out)
-            update(conn, "runs", run["id"], status="done", current_step=None, finished_at=now())
-            notify.deployed(conn, run, out["results"])
-            if run["change_request_id"]:
-                update(conn, "change_requests", run["change_request_id"], status="done")
-        else:
-            _fail(conn, run, step, "배포 후 검사에서 필수 완료 조건이 실패했습니다.")
+        update(conn, "runs", run["id"], pushed_sha=out["pushed_sha"], deployment_id=out["deployment_id"],
+               deployment_url=out["deployment_url"], deploy_check=out.get("check"), status="done", current_step=None, finished_at=now())
+        notify.deployed(conn, get_run(conn, run["id"]), out.get("check", ""))
+        if run["change_request_id"]:
+            update(conn, "change_requests", run["change_request_id"], status="done")
 
 
 def _open_gate(conn, run: dict, gate: str) -> None:
@@ -484,7 +475,7 @@ class RunState(TypedDict):
     stop: str  # 멈춘 이유. 비어 있으면 계속 진행한다
 
 
-NODES = ["A02_scope", "A02", "G2", "A03", "G3", "A04", "A06", "G4", "A05", "A04_post"]
+NODES = ["A02_scope", "A02", "G2", "A03", "G3", "A04", "A06", "G4", "A05"]
 
 
 def _next_state(conn, run_id: int) -> dict:
@@ -562,7 +553,7 @@ def make_agent_node(step: str):
             state = _next_state(conn, run_id)
         if step in BRANCH_STEPS:
             publish.publish(run["project_id"], step, run_id)
-        if step == "A04_post" and state["stop"] == "done":
+        if step == "A05" and state["stop"] == "done":
             _open_pull_requests(run["project_id"], run_id)
         return state
     return node
@@ -674,7 +665,7 @@ def retry(conn, run: dict, user_id: int) -> None:
     if role not in members.require_member(conn, run["project_id"], user_id):
         raise HTTPException(status_code=403, detail=f"{members.role_label(role)} 담당만 다시 시도할 수 있습니다.")
 
-    step = run["current_step"] or "A04_post"
+    step = run["current_step"] or "A05"
     retry_count = run["retry_count"]
     if run["failure"].get("kind") in TEST_FAILED and step == "A04":
         if run["failure"]["kind"] == "fix_limit":

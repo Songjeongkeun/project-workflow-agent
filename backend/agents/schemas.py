@@ -123,6 +123,7 @@ class DeployOutput(TypedDict, total=False):
     pushed_sha: str         # 올린 커밋
     deployment_id: str
     deployment_url: str     # 테스트 환경 주소
+    check: str              # 배포 확인 결과 한 줄 (첫 화면 응답, 떠 있는 커밋)
     summary: str
     usage: Usage
 

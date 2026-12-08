@@ -24,7 +24,7 @@ backend/                  FastAPI 서버
   routers/                API 40개 (auth, projects, planning, runs, approvals, changes)
   services/               DB 작업과 흐름
     planning.py           명세서·대화 접수, A01 실행, G1 확정, 변경 요청 분석
-    controller.py         ★ LangGraph 실행 제어기: A02 → G2 → A03 → (G3) → A04 → A06 → G4 → A05 → 배포 후 검사
+    controller.py         ★ LangGraph 실행 제어기: A02 → G2 → A03 → (G3) → A04 → A06 → G4 → A05(배포·응답 확인)
     approvals.py          승인 요청과 결정
     jobs.py               에이전트를 백그라운드 스레드에서 돌린다
     agent_screen.py       에이전트 화면 여섯 개에 줄 데이터
@@ -137,7 +137,7 @@ python create_user.py kim --name 김기획
 1. 프로젝트 목록에서 회의실 예약 프로젝트를 열거나 [새 프로젝트]로 만들면 **기획** 화면이 열립니다. 요구사항 명세서(txt)를 올립니다. 양식은 같은 화면의 [빈 양식 받기]로 받습니다.
 2. 임시 A01이 "주로 쓰는 사람"을 묻습니다. 오른쪽 대화에 답하면 기획서 v2가 나오고 [기획서 확정](G1)을 누를 수 있습니다. 확정 전에는 대화로 고칠 내용을 말해 초안을 다듬습니다.
 3. **화면 설계**에서 그릴 화면을 보고 [이대로 그리기] → 화면이 나오면 [화면 승인](G2). 고칠 곳이 있으면 화면을 고르고 수정 요청을 보냅니다.
-4. **개발**과 **테스트**가 이어서 돌고, 검사를 통과하면 **배포**에서 [배포 승인](G4) → 배포와 배포 후 검사까지 끝나면 완료입니다.
+4. **개발**과 **테스트**가 이어서 돌고, 검사를 통과하면 **배포**에서 [배포 승인](G4) → 배포하고 서비스가 응답하는지 확인하면 완료입니다.
 5. 위쪽 줄의 **실행 기록**에서 추적 경로·검사 결과·승인 이력을, **변경 요청**에서 확정 뒤 변경과 영향 범위를 봅니다.
 
 위쪽 줄 아래의 다섯 단계 줄에서 어느 단계가 일하는 중이고 누구의 승인을 기다리는지 볼 수 있습니다.
@@ -151,7 +151,7 @@ python create_user.py kim --name 김기획
 | `ORBIT_A01_AGENT` | `planning_agent` | `ANTHROPIC_API_KEY`. 기획서 PDF를 만들려면 LibreOffice |
 | `ORBIT_A02_AGENT` | `design_agent` | `ANTHROPIC_API_KEY`, Codex CLI 로그인과 Figma MCP 연결 (`design_agent/README.md`) |
 | `ORBIT_A03_AGENT` | `code_agent` | `ANTHROPIC_API_KEY` |
-| `ORBIT_A04_AGENT` | `test_agent` | `ANTHROPIC_API_KEY`. 배포 전 검사만 실제이고 배포 후 검사는 임시 구현 |
+| `ORBIT_A04_AGENT` | `test_agent` | `ANTHROPIC_API_KEY`. 배포 전 검사. 배포 뒤에는 A05가 첫 화면과 `/version` 커밋을 확인 |
 | `ORBIT_A05_AGENT` | `deployer` | Docker, `GITHUB_TOKEN`(또는 `GITHUB_PUSH_TOKEN`), 배포 저장소 설정 |
 | `ORBIT_A06_AGENT` | `qa_agent` | Docker, Codex CLI 로그인, Node.js의 `npx`와 Playwright 브라우저, `reportlab`, Issues 쓰기 권한이 있는 GitHub 토큰. 보안 검사는 `osv-scanner`가 있을 때만 |
 
@@ -208,7 +208,7 @@ API 서버와 workspace 서버는 systemd 서비스(`orbit-api`, `orbit-workspac
 
 `services/controller.py`의 `build_run_graph()`가 그래프를 만듭니다.
 
-- 노드: `A02_scope`, `A02`, `G2`, `A03`, `G3`, `A04`, `A06`, `G4`, `A05`, `A04_post` (단계 하나 = 노드 하나)
+- 노드: `A02_scope`, `A02`, `G2`, `A03`, `G3`, `A04`, `A06`, `G4`, `A05` (단계 하나 = 노드 하나)
 - 상태: `RunState(TypedDict)` = `run_id`, `step`(다음 단계), `stop`(멈춘 이유)
 - `START`에서 DB의 `runs.current_step`을 보고 시작 노드를 고르고(`add_conditional_edges`),
   각 노드 뒤에서는 `stop`이 있으면 `END`, 없으면 `step`의 노드로 갑니다.
@@ -263,7 +263,7 @@ npm run build
 - **테스트 실패 (01, 02)**: 개발과 테스트를 자동으로 반복하지 않고, 실패할 때마다 멈춰 사람이 고릅니다.
 - **화면 설계 도구 (02, 04)**: Figma 작업은 Claude Code가 아니라 Codex가 합니다. 디자인 기준 CSS 올리기와 화면 수정 요청이 생겼습니다.
 - **배포 (02, 04)**: A05가 같은 서버에서 Docker Compose로 띄웁니다 (`deploy_local`).
-- **아직 없는 것**: Notion 일정 표, 생성 프로젝트의 `docs` 폴더 커밋, 뼈대 생성 단계, 실제 배포 후 검사.
+- **아직 없는 것**: Notion 일정 표, 생성 프로젝트의 `docs` 폴더 커밋, 뼈대 생성 단계, 배포된 주소에서 완료 조건을 다시 검사하는 E2E 검사.
 
 06 데이터 모델에 아래 필드를 더했습니다 (06 4장: 필드가 더 필요하면 문서를 함께 고친다).
 
