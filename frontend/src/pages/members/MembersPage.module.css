@@ -33,6 +33,14 @@
 .form { display: flex; flex-direction: column; gap: 16px; }
 .field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; line-height: 21px; }
 .field input { height: 40px; padding: 0 10px; font-size: 14px; font-weight: 400; }
+/* 아이디 칸 아래 찾은 사람 목록 */
+.idBox { position: relative; display: flex; flex-direction: column; }
+.suggest { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 5; max-height: 248px; overflow-y: auto; margin: 0; padding: 4px; list-style: none; border: 1px solid var(--line); border-radius: 8px; background: #fff; box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12); }
+.suggest button { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 7px 10px; border: 0; border-radius: 6px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.suggest button:hover, .suggest .suggestActive { background: var(--primary-weak); }
+.suggestName { font-size: 14px; font-weight: 600; }
+.suggestName .login { display: inline; margin: 0 0 0 6px; }
+.suggestIds { color: var(--muted); font-size: 12px; font-weight: 400; overflow-wrap: anywhere; }
 .readOnly { background: var(--canvas) !important; color: var(--muted); }
 .hint { color: var(--muted); font-size: 12px; font-weight: 400; line-height: 19px; margin: -4px 0 0; }
 .buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }

@@ -285,6 +285,15 @@ def get_members(pid: int, request: Request):
         }
 
 
+@router.get("/{pid}/members/candidates")
+def member_candidates(pid: int, request: Request, q: str = ""):
+    """초대 창의 아이디 칸: 사내 아이디나 이름 일부로 찾고, Slack과 GitHub 아이디를 같이 돌려준다"""
+    with get_connection() as conn:
+        user = sessions.get_login_user(conn, request)
+        project, _ = members.project_access(conn, pid, user)
+        return {"users": members.search_users(conn, project, user, q)}
+
+
 @router.post("/{pid}/members", status_code=201)
 def invite_member(pid: int, body: InviteRequest, request: Request):
     with get_connection() as conn:

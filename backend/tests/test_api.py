@@ -737,3 +737,25 @@ def test_old_change_request_steps_get_qa(client):
         rid = controller.start_run(conn, project, planning, steps=["A03", "A04", "A05"])
         steps = fetch_one(conn, "select p.steps from runs r join run_plans p on p.id = r.plan_id where r.id = ?", (rid,))["steps"]
     assert steps == ["A03", "A04", "A06", "A05"]
+
+
+def test_member_candidates_fill_slack_and_github(client):
+    """초대 창: 사내 아이디나 이름으로 찾으면 Slack, GitHub 아이디가 같이 온다. 이미 멤버인 사람은 빠진다."""
+    kim, lee = login(client, "kim"), login(client, "lee")
+    pid = ok(client.post("/api/projects", json={"name": "p"}, headers=kim), 201)["id"]
+    with get_connection() as conn:
+        choi = fetch_one(conn, "select id from users where login_id = 'choi'")["id"]
+        update(conn, "users", choi, slack_user_id="UCHOI", github_login="choi-gh")
+    url = f"/api/projects/{pid}/members/candidates"
+
+    found = ok(client.get(url, params={"q": "ch"}, headers=kim))["users"]
+    assert [(u["login_id"], u["name"], u["slack_user_id"], u["github_login"]) for u in found] == [("choi", "최배포", "UCHOI", "choi-gh")]
+    assert [u["login_id"] for u in ok(client.get(url, params={"q": "디자인"}, headers=kim))["users"]] == ["lee"]  # 이름으로도
+    assert ok(client.get(url, params={"q": "%"}, headers=kim))["users"] == []  # %, _ 는 글자 그대로 찾는다
+    assert ok(client.get(url, params={"q": "  "}, headers=kim))["users"] == []
+    assert "kim" not in [u["login_id"] for u in ok(client.get(url, params={"q": "i"}, headers=kim))["users"]]  # 생성자는 이미 멤버
+
+    ok(client.post(f"/api/projects/{pid}/members", json={"login_id": "lee", "roles": ["designer"]}, headers=kim), 201)
+    assert ok(client.get(url, params={"q": "lee"}, headers=kim))["users"] == []  # 초대한 사람은 빠진다
+    err(client.get(url, params={"q": "ch"}, headers=lee), 403, "만든 사람만")  # 멤버여도 생성자가 아니면 못 찾는다
+    err(client.get(url, params={"q": "ch"}, headers=login(client, "out")), 403)

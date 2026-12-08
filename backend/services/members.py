@@ -114,6 +114,28 @@ def _require_owner(project: dict, user: dict, action: str) -> None:
         raise HTTPException(status_code=403, detail=f"프로젝트를 만든 사람만 {action} 수 있습니다.")
 
 
+def search_users(conn, project: dict, by: dict, q: str, limit: int = 10) -> list[dict]:
+    """초대할 팀원을 사내 아이디나 이름으로 찾는다. 이미 이 프로젝트 멤버인 사람은 뺀다.
+    다른 사람의 Slack, GitHub 아이디가 보이므로 초대할 수 있는 사람(생성자)만 찾을 수 있다."""
+    _require_owner(project, by, "멤버를 찾을")
+    q = q.strip()
+    if not q:
+        return []
+    like = "%" + q.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%"  # 찾는 말의 % _ 는 글자 그대로
+    return fetch_all(
+        conn,
+        """
+        select u.id as user_id, u.login_id, u.name, u.slack_user_id, u.github_login
+        from users u
+        where (u.login_id like ? escape '!' or u.name like ? escape '!')
+          and u.id not in (select user_id from project_members where project_id = ?)
+        order by u.login_id = ? desc, u.login_id
+        limit ?
+        """,
+        (like, like, project["id"], q, limit),
+    )
+
+
 def invite(conn, project: dict, by: dict, login_id: str, roles: list[str], slack_user_id: str | None,
            github_login: str | None = None) -> int:
     _require_owner(project, by, "멤버를 초대할")

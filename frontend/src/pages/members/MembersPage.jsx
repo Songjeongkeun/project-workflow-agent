@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
-import { patchJson, postJson } from "../../api/client";
+import { getJson, patchJson, postJson } from "../../api/client";
 import useApi from "../../hooks/useApi";
 import Button from "../../components/button/Button";
 import ErrorBox from "../../components/errorbox/ErrorBox";
@@ -28,11 +28,43 @@ export default function MembersPage() {
   const [actionError, setActionError] = useState("");
   // GitHub 협력자 초대가 실패한 사람 (저장소에 초대하지 못했다는 안내)
   const [githubFailures, setGithubFailures] = useState([]);
+  // 초대 창 아이디 칸 아래 찾은 사람 목록. picked = 목록에서 고른 아이디 (고른 뒤에는 다시 찾지 않는다)
+  const [candidates, setCandidates] = useState([]);
+  const [active, setActive] = useState(-1);
+  const [picked, setPicked] = useState("");
+
+  const inviting = dialog?.mode === "invite";
+  const query = inputs.login_id.trim();
+
+  // 아이디를 입력하고 잠깐 멈추면 사내 아이디와 이름으로 찾는다
+  useEffect(() => {
+    if (!inviting || !query || query === picked) {
+      setCandidates([]);
+      return;
+    }
+    let stale = false;
+    const timer = setTimeout(async () => {
+      try {
+        const r = await getJson(`/projects/${project.id}/members/candidates?q=${encodeURIComponent(query)}`);
+        if (!stale) {
+          setCandidates(r.users);
+          setActive(-1);
+        }
+      } catch {
+        if (!stale) setCandidates([]);
+      }
+    }, 250);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
+  }, [inviting, query, picked, project.id]);
 
   if (!data) return <div className={styles.page}>{error ? <ErrorBox error={error} /> : <Loading />}</div>;
 
   const openInvite = () => {
     setInputs(EMPTY);
+    setPicked("");
     setActionError("");
     setDialog({ mode: "invite" });
   };
@@ -47,6 +79,34 @@ export default function MembersPage() {
     setDialog({ mode: "edit", member });
   };
   const close = () => setDialog(null);
+
+  // 찾은 사람을 고르면 아이디, Slack 사용자 ID, GitHub 아이디를 채운다
+  const pick = (u) => {
+    setInputs((p) => ({
+      ...p,
+      login_id: u.login_id,
+      slack_user_id: u.slack_user_id ?? "",
+      github_login: u.github_login ?? "",
+    }));
+    setPicked(u.login_id);
+    setCandidates([]);
+  };
+
+  // 목록이 열려 있으면 위아래 화살표로 고르고 Enter로 채운다. Esc는 목록만 닫는다
+  const handleIdKey = (e) => {
+    if (!candidates.length) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const step = e.key === "ArrowDown" ? 1 : -1;
+      setActive((i) => (i + step + candidates.length) % candidates.length);
+    } else if (e.key === "Enter" && active >= 0) {
+      e.preventDefault();
+      pick(candidates[active]);
+    } else if (e.key === "Escape") {
+      e.stopPropagation();
+      setCandidates([]);
+    }
+  };
 
   // 초대 또는 역할 수정 저장
   const handleSubmit = async (e) => {
@@ -79,8 +139,6 @@ export default function MembersPage() {
       setBusy(false);
     }
   };
-
-  const inviting = dialog?.mode === "invite";
 
   return (
     <div className={styles.page}>
@@ -195,17 +253,53 @@ export default function MembersPage() {
               : `${dialog.member.name}의 역할, Slack 사용자 ID, GitHub 아이디를 바꿉니다.`}
           </p>
           <form className={styles.form} onSubmit={handleSubmit}>
-            <label className={styles.field}>
-              아이디
-              <input
-                value={inputs.login_id}
-                onChange={(e) => setInputs((p) => ({ ...p, login_id: e.target.value }))}
-                placeholder="팀원의 사내 아이디"
-                readOnly={!inviting}
-                className={!inviting ? styles.readOnly : ""}
-                autoFocus={inviting}
-              />
-            </label>
+            <div className={styles.field}>
+              <label htmlFor="member-login-id">아이디</label>
+              <div className={styles.idBox}>
+                <input
+                  id="member-login-id"
+                  value={inputs.login_id}
+                  onChange={(e) => setInputs((p) => ({ ...p, login_id: e.target.value }))}
+                  onKeyDown={inviting ? handleIdKey : undefined}
+                  onBlur={() => setTimeout(() => setCandidates([]), 150)}
+                  placeholder={inviting ? "사내 아이디나 이름으로 찾기" : "팀원의 사내 아이디"}
+                  readOnly={!inviting}
+                  className={!inviting ? styles.readOnly : ""}
+                  autoFocus={inviting}
+                  autoComplete="off"
+                  role={inviting ? "combobox" : undefined}
+                  aria-expanded={inviting ? candidates.length > 0 : undefined}
+                  aria-controls={inviting ? "member-candidates" : undefined}
+                />
+                {inviting && candidates.length > 0 && (
+                  <ul id="member-candidates" className={styles.suggest} role="listbox">
+                    {candidates.map((u, i) => (
+                      <li key={u.user_id} role="option" aria-selected={i === active}>
+                        <button
+                          type="button"
+                          className={i === active ? styles.suggestActive : ""}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => pick(u)}
+                        >
+                          <span className={styles.suggestName}>
+                            {u.name}
+                            <span className={styles.login}>{u.login_id}</span>
+                          </span>
+                          <span className={styles.suggestIds}>
+                            Slack {u.slack_user_id || "미등록"} · GitHub {u.github_login || "미등록"}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+              {inviting && picked && picked === query && (
+                <span className={styles.hint}>
+                  등록된 Slack 사용자 ID와 GitHub 아이디를 채웠습니다. 고치면 이 팀원의 다른 프로젝트에도 같이 바뀝니다.
+                </span>
+              )}
+            </div>
             <div className={styles.field}>
               역할 · 여러 개 선택 가능
               <RolePicker value={inputs.roles} onChange={(roles) => setInputs((p) => ({ ...p, roles }))} />
