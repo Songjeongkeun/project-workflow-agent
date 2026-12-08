@@ -1,4 +1,5 @@
-"""Recorded relation failure, bounded supporting evidence, and recovery guidance."""
+# 다중 원문 근거의 관계 증명과 원래 교정 권한 보존을 검증한다. 기록된 입력·응답은 실행 데이터로 그대로 유지한다.
+
 from copy import deepcopy
 from pathlib import Path
 from types import SimpleNamespace
@@ -11,7 +12,7 @@ from core.planning_schema import Template, ProjectState, CoverageTarget
 from core.user_response import verification_next_action, blocker_details, result_message
 from extraction.structured_candidate import inspect_candidate
 from extraction.structured_contracts import (StructuredDraft, StructuredPatch, StructuredField,
-    CoverageVerdict, IssueAuditVerdict, StructuredVerdict, issue_id)
+    CoverageVerdict, AccuracyVerdict, IssueAuditVerdict, StructuredVerdict, issue_id)
 from extraction.semantic_validator import apply_assessments, _source_claim_matches
 from extraction.semantic_reviewer import SemanticReviewer
 from extraction.structured_initial import ingest_initial
@@ -41,7 +42,7 @@ def test_recorded_confirmed_relation_keeps_only_original_write_target(replay):
     assert issue_id(out.issues[0]) == issue_id(r.verdict.issues[0])
     assert len(out.issues[0].targets) == 1
     assert out.issues[0].targets[0].path == LINK
-    # Old behavior is reproducible: the second valid citation is outside [27].
+    
     c = r.audit.assessments[0]
     assert not _source_claim_matches(c.source_claim, set(c.source_indices), r.segments,
                                     original_refs={27})
@@ -67,7 +68,7 @@ def test_unproven_or_uncertain_relation_never_gets_write_permission(replay, faul
 
 def test_extra_source_number_alone_does_not_ground_multi_quote(replay):
     r = replay; a = r.audit.model_copy(deep=True)
-    # Without the actual feature read location, source 6 is not proved.
+    
     a.assessments[0].locations = [CoverageTarget(path=LINK, item='R0020')]
     assert not assess(r, a).issues[0].targets
 
@@ -86,17 +87,30 @@ class RecordedRelationAdapter:
     supports_scoped_semantic_review = True
     supports_field_semantic_audit = True
     supports_completion_coverage = False
-    def __init__(self): self.corrections = []; self.adjudications = 0
+    def __init__(self, submitted=None):
+        from tests.initial_form_fixtures import RecordedSourceRefs
+        self.corrections = []; self.adjudications = 0
+        self.source_refs = RecordedSourceRefs(FIX['source_text'], submitted)
+        original = CoverageVerdict.model_validate(FIX['combined']).issues
+        self.issues = [self.source_refs.issue(i) for i in original]
+        ids = {issue_id(a):issue_id(b) for a,b in zip(original,self.issues)}
+        self.audit = IssueAuditVerdict.model_validate(FIX['adjudicate'])
+        for check in self.audit.assessments:
+            check.issue_id = ids[check.issue_id]
+            check.source_indices = [self.source_refs.ref(i) for i in check.source_indices]
     def structured_extract(self, p): return StructuredDraft.model_validate(FIX['draft'])
     def structured_review(self, p):
         phase = p['review_phase']
         if phase == 'adjudicate':
             self.adjudications += 1
-            return IssueAuditVerdict.model_validate(FIX['adjudicate'])
+            return self.audit.model_copy(deep=True)
         if phase == 'recheck': return recheck_response(p)
         field = next(f for f in p['candidate_json']['data_rules']['fields'] if f['name']=='신청 일시')
-        issues = CoverageVerdict.model_validate(FIX['combined']).issues if 'FEAT-001' not in field['related_features'] else []
-        out = coverage_from_request(p, issues)
+        issues = [i.model_copy(deep=True) for i in self.issues] if 'FEAT-001' not in field['related_features'] else []
+        if phase == 'coverage':
+            return coverage_from_request(p, [i for i in issues if i.kind == 'missing'])
+        out = (AccuracyVerdict(valid=not issues,issues=issues,missing_checks=[])
+               if phase == 'accuracy' else coverage_from_request(p, issues))
         from extraction.structured_contracts import FieldAudit, FieldProblemReceipt
         problem = [i for i,f in enumerate(p['current_draft']) if issues and f['path']==LINK and f['local_key']=='신청 일시']
         out.field_audit = FieldAudit(supported=[i for i in range(len(p['current_draft'])) if i not in problem],
@@ -131,10 +145,13 @@ def test_real_graph_document_generation_and_restart_after_relation_repair(tmp_pa
     from core.rule_catalog import expand_requirements
     from document.document_flow import document_status, document_paths, approve_document
     from docx import Document
+    from tests.initial_form_fixtures import recorded_form
+    document = recorded_form(tmp_path, FIX['source_text'])
     class ManagedModel(RecordedRelationAdapter, ClaudeExtractor):
+        supports_partitioned_initial = False
         def structured_extract(self, p):
-            # Controlled response for the shared explicit-technology instruction;
-            # the recorded draft lacked these two source-explicit technology rows.
+            
+            
             d = super().structured_extract(p)
             quote = review_segments(FIX['source_text'])[33]
             for key,area,choice in [('auth','인증','서버 관리 세션 기반 인증'),
@@ -147,13 +164,16 @@ def test_real_graph_document_generation_and_restart_after_relation_repair(tmp_pa
             return RequestPlan(actions=[RequestAction(action='requirements', source_text=p['source_text'])])
         def review_request(self, p):
             return RequestReview(valid=True, issues=[], reviewed_action_indices=[0])
-    t = Template(ROOT/'templates/planning-template.json'); model = ManagedModel()
+    t = Template(ROOT/'templates/planning-template.json'); model = ManagedModel(submitted=document.text)
     model.runtime = SimpleNamespace(settings=SimpleNamespace(model='test-recorded',review_model='test-recorded'))
     processor = build_processor(t); processor.model = model
     processor.plan_request = model.plan_request; processor.review_request = model.review_request
     processor.assess = None; processor.suggest = None
     project = Project(tmp_path,'RELATION_FIRST',t,processor,diagnostics=True)
-    result = project.chat(FIX['source_text'])
+    result = project.chat(document)
+    assert project.read().initial_input_status == 'accepted'
+    assert project.read().initial_analysis_status == 'completed'
+    assert project._registered_document(project.read()).raw == document.raw
     assert all(a['status']=='success' for a in result['actions']), result['message']
     assert project.read().source_review_status=='verified'
     saved = t.export(project.read())

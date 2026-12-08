@@ -157,7 +157,7 @@ def normalize_plan(plan,state=None,evidence=None):
 
 # 모델에 실제 허용 참조만 주고 내부 행 ID를 임의로 만들지 못하게 한다.
 def registry(payload):
-    from planning_agent import windows
+    from storage.file_reader import windows
     targets, evidence = {}, {}
     for i, candidate in enumerate(payload['candidates'], 1):
         targets[f'FC{i}'] = {'fixed': candidate}
@@ -404,7 +404,7 @@ def apply_question_revisions(state, assessment):
 # 추가 질문 계획과 독립 검토를 수행하고 유효한 질문·등급·수정만 반영한다.
 def assess_simple(model,payload,template,state,original,budget,trace,check,*,incremental=False):
     from planning_graph import run_model_stage
-    from planning_agent import ModelError
+    from core.model_runtime import ModelError
     from questions.required_check import dynamic_targets
     from hashlib import sha256
     targets,evidence,context = registry(payload)

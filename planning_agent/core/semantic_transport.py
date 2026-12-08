@@ -55,3 +55,61 @@ def compact_semantic_payload(payload, contract, *, review):
     if size - len(_key(wire)) - len(INSTRUCTION) < max(1000, size * .05):
         return payload
     return wire
+
+
+SOURCE_FORMAT = 'semantic_recheck_source_v1'
+SOURCE_INSTRUCTION = (
+    '전송 형식 semantic_recheck_source_v1: payload.source_segments에 원문 전체가 번호와 순서대로 한 번 기록되어 있다. '
+    'source_gaps는 첫 구간 앞, 각 구간 사이, 마지막 구간 뒤의 공백과 줄바꿈이다. '
+    'source_text는 첫 공백부터 각 구간의 text와 다음 공백을 순서대로 연결한 값이다. '
+    '모든 구간을 읽고 기존 source_indices는 구간 index를 그대로 사용한다. '
+    '구간 안의 문구만 인용하거나 전체 원문 문맥을 비교할 때도 기존 검토 규칙을 따른다.'
+)
+
+
+def expand_recheck_source(wire):
+    """Restore the exact source and the existing semantic value references."""
+    restored = expand_shared_values(wire['payload'], wire['shared_values']) if wire['shared_values'] else deepcopy(wire['payload'])
+    gaps = wire['source_gaps']
+    segments = restored['source_segments']
+    restored['source_text'] = gaps[0] + ''.join(row['text'] + gap for row, gap in zip(segments, gaps[1:], strict=True))
+    return restored
+
+
+def compact_recheck_source(payload, wire, instruction):
+    """Avoid sending two copies of the source when numbered spans are complete."""
+    from core.planning_logic import review_segments
+
+    source = payload.get('source_text')
+    segments = payload.get('source_segments')
+    if (payload.get('review_phase') != 'recheck' or payload.get('recovery_feedback')
+            or 'transport_format' in payload or not isinstance(source, str)
+            or not isinstance(segments, list) or not segments
+            or segments != [{'index': i, 'text': text} for i, text in enumerate(review_segments(source))]):
+        return wire, instruction
+
+    gaps = []
+    cursor = 0
+    for row in segments:
+        start = source.find(row['text'], cursor)
+        if start < 0 or source[cursor:start].strip():
+            return wire, instruction
+        gaps.append(source[cursor:start])
+        cursor = start + len(row['text'])
+    if source[cursor:].strip():
+        return wire, instruction
+    gaps.append(source[cursor:])
+
+    shared = wire is not payload and wire.get('transport_format') == FORMAT
+    body = dict(wire['payload'] if shared else payload)
+    del body['source_text']
+    compact = {'transport_format': SOURCE_FORMAT, 'payload': body, 'source_gaps': gaps,
+               'shared_values': wire['shared_values'] if shared else []}
+    # Existing semantic instructions apply to the reconstructed payload and its value table.
+    shared_guidance = instruction.removeprefix('입력 전송 형식 semantic_values_v1: ')
+    guidance = SOURCE_INSTRUCTION + ('\n' + shared_guidance if shared else '')
+    old_bytes = len(_key(wire).encode('utf-8')) + (len(instruction.encode('utf-8')) if wire is not payload else 0)
+    new_bytes = len(_key(compact).encode('utf-8')) + len(guidance.encode('utf-8'))
+    if old_bytes - new_bytes < 1000 or _key(expand_recheck_source(compact)) != _key(payload):
+        return wire, instruction
+    return compact, guidance

@@ -7,7 +7,10 @@ from core.request_planning import RequestAction as A, RequestPlan as P, RequestR
 from core.planning_schema import (TurnPlan,TurnOperation,TurnReview,PendingInput,Cell,AdvisoryBatch,AdvisoryDraft,SuggestedException)
 from core.model_runtime import ModelError
 from proposals.proposal_flow import digest
-from planning_agent import build_processor,ClaudeExtractor
+from experiment import ExperimentPlanningProcessor
+from planning_agent import build_processor
+from providers.claude.adapter import ClaudeExtractor
+from providers.gpt.adapter import GPTExtractor
 from tests.test_v1867_regression import ready_project
 
 
@@ -34,8 +37,12 @@ def test_unrestricted_natural_reads_use_reviewed_structure_not_regex(tmp_path,te
  assert planner.call_count==review.call_count==1;m.assert_not_called()
 
 
-def test_standard_production_adapter_uses_two_request_roles(tmp_path):
- p,_=ready_project(tmp_path);p.processor=build_processor(p.template)
+@pytest.mark.parametrize('processor_factory,adapter', [
+ (build_processor, GPTExtractor),
+ (lambda template: ExperimentPlanningProcessor(template, provider='claude'), ClaudeExtractor),
+])
+def test_standard_adapter_uses_two_request_roles(tmp_path,processor_factory,adapter):
+ p,_=ready_project(tmp_path);p.processor=processor_factory(p.template)
  text='이번에 제외하기로 한 기능들을 알려 줄래?'
  calls=[]
  def request(payload,prompt,schema,**kwargs):
@@ -43,7 +50,7 @@ def test_standard_production_adapter_uses_two_request_roles(tmp_path):
   if schema is P:return P(actions=[A(action='read',source_text=text,query_kind='excluded')])
   if schema is R:return R(valid=True,issues=[],reviewed_action_indices=[0])
   raise AssertionError(schema)
- with patch.object(ClaudeExtractor,'request',side_effect=request),patch('planning_graph.plan_actions',side_effect=AssertionError('no production regex fallback')):
+ with patch.object(adapter,'request',side_effect=request),patch('planning_graph.plan_actions',side_effect=AssertionError('no production regex fallback')):
   out=p.chat(text)
  assert out['actions'][0]['status']=='success'
  assert calls==[('RequestPlan',False),('RequestReview',True)]

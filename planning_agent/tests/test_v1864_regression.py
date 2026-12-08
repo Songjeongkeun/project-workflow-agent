@@ -1,9 +1,5 @@
-"""18.64: recorded incident inputs/receipts, scoped proof boundaries and response safety.
+# 의미 검토 재현과 원문 세부 조건 보존을 검증한다. 기록된 입력·응답은 실행 데이터로 그대로 유지한다.
 
-The replay uses the actual V1863_FINAL01 source and model responses. Any
-responses to a correction which did not occur in that run are explicitly mocked.
-No live model calls are made by these tests.
-"""
 import json
 from copy import deepcopy
 from hashlib import sha256
@@ -76,7 +72,7 @@ def validate(r,verdict,patch,draft=None,state=None):
 
 
 def criteria_patch(r, draft=None):
-    # These two new values are a simulated model repair of the recorded missing condition.
+    
     d=draft or r.draft
     fields=[]
     for key in KEYS:
@@ -95,7 +91,7 @@ def test_recorded_first_audit_accepts_all_exact_targets(replay):
     plan=build_correction_plan(out,r.template,len(r.segments),r.draft,r.candidate.state,scoped=True)
     assert plan.original_allowed=={(t.path,t.local_key,t.action) for i in r.initial.issues for t in i.targets}
     assert r.candidate.state.model_dump()==before
-    # The empty destination was accepted as a target location, not readable evidence.
+    
     assert not actual_location(CoverageTarget(path=GOAL,item=None),r.template,r.candidate.state,candidate_aliases(r.draft,r.candidate.state))
 
 
@@ -130,7 +126,7 @@ def test_invalid_multi_completion_proof_never_grants_authority(replay,fault):
     elif fault=='wrong_source_index':c.source_indices=[1];c.source_claim=r.segments[1]
     elif fault=='uncertain':c.decision='uncertain'
     elif fault=='remove':
-        # An actual removal is not the new multi-upsert proof; use an ungrounded combined claim.
+        
         i.targets[0].action='remove';c.current_claim='위조된 현재 값'
     c.issue_id=issue_id(i)
     result=apply(r,v,a)
@@ -178,7 +174,7 @@ def test_actual_partial_patch_recheck_does_not_discard_unresolved_completion(rep
     assert not result.valid and len(result.issues)==1
     assert result.issues[0].targets==r.initial.issues[2].targets
     assert issue_id(result.issues[0])==issue_id(r.initial.issues[2])
-    # Replay the later actual independent finding against the actual partial candidate.
+    
     later=CoverageVerdict.model_validate(r.data['final_review']);audit=IssueAuditVerdict.model_validate(r.data['final_audit'])
     assert not assessment_errors(audit,later.issues,r.source.text,r.template,p.draft,p.candidate.state)
     result=apply(r,later,audit,state=p.candidate.state,draft=p.draft)
@@ -189,11 +185,11 @@ def test_valid_rejection_of_existing_or_empty_criteria_not_globally_blocked(repl
     r=replay;v=apply(r);p=validate(r,v,StructuredPatch.model_validate(r.data['relation_patch']))
     assert not p.errors,p.errors
     raw=RecheckVerdict.model_validate(r.data['recheck']);check=raw.issue_checks[2]
-    # Existing-criterion locations can support a legitimate false-positive verdict.
+    
     check.locations.extend(CoverageTarget(path=PATH,item=rid) for rid in IDS)
     result=retain_unproven_completion_findings(raw,v.issues,r.template,p.draft,p.candidate.state)
     assert result.issue_checks[2].status=='false_positive'
-    # Empty fields cannot be read; do not require fictitious evidence to reject a mistaken classification.
+    
     s=p.candidate.state.model_copy(deep=True)
     for rid in IDS:s.cells.pop(PATH+'@'+rid)
     raw=RecheckVerdict.model_validate(r.data['recheck'])
@@ -250,7 +246,7 @@ def test_recorded_failure_path_reaches_final_review_with_simulated_corrected_res
     for k,f in zip(KEYS,criteria_patch(r).upsert):
         next(row for row in expected['release_scope']['features'] if row['name']==k)['done_criteria']=f.value
     assert r.template.export(candidate.state)==expected
-    # Simulated successful assessment. No live API or document rendering is asserted here.
+    
     record_source_review(r.template,r.base,TurnResult(state=candidate.state,saved=1,source_review_verified=True,reviewed_project=True))
     assert handoff_status(r.template,candidate.state)['status']=='ready'
     assert not candidate.state.advisory_batches
@@ -291,13 +287,16 @@ def test_cli_chat_hides_paths_but_developer_mode_keeps_them(monkeypatch,tmp_path
     path=tmp_path/'secret-output.json';log=tmp_path/'secret-diagnostic.jsonl'
     class StubProject:
         def __init__(self,*a,**kw):self.output_path=path;self.last_diagnostic=None
-        def turn(self,source):
+        def read(self):
+            # 이 테스트는 이미 등록된 프로젝트의 CLI 출력 경계를 검증한다.
+            return ProjectState(initial_input_status='legacy',initial_analysis_status='completed')
+        def turn(self,source,*,report_sink=None):
             self.last_diagnostic=log
             if source_kind=='error':raise OSError(str(path))
             return '개발자 결과'
         def chat(self,source):
             self.turn(source)
-            return {'message':'사용자 결과'}
+            return {'message':'사용자 결과','actions':[{'status':'success'}]}
     monkeypatch.setattr(cli,'Project',StubProject)
     monkeypatch.setattr(cli,'build_processor',lambda *_:None)
     args=['--once','--diagnostics','--data-dir',str(tmp_path)]

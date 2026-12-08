@@ -20,6 +20,7 @@ CHANNEL_LABELS = {
     'messenger': '메신저', 'slack': '슬랙', 'teams': 'Teams', 'phone': '전화',
 }
 DELIVERY_ERROR = 'delivery_detail_invalid_or_conflicting'
+CONDITIONAL_REQUIRED_ERROR = 'proposal_conditional_required_cannot_be_unconditional:'
 
 PATCH_FIELDS = {
     'release_scope.features.behavior_and_value', 'release_scope.features.done_criteria',
@@ -35,7 +36,7 @@ PATCH_FIELDS = {
 
 # 유일하게 확인되는 기존 행만 실제 ID로 연결하고 승인까지 같은 ID를 유지한다.
 def normalize_patch_targets(draft, state, template):
-    from planning_agent import ModelError
+    from core.model_runtime import ModelError
     result = draft.model_copy(deep=True)
     for patch in result.patches:
         for change in [patch, *patch.dependents]:
@@ -136,7 +137,7 @@ def patch_issues(draft, state, template, document):
         if (target.path=='data_rules.fields.required' and value is True
                 and patch.previous_value is not True
                 and re.search(r'(?:시|때|경우|상태에서|상태인)\s*(?:에만|만|에는)?\s*(?:반드시|필수|입력)|(?:반드시|필수).{0,20}(?:시|때|경우)',patch.reason)):
-            issues.append('proposal_conditional_required_cannot_be_unconditional:'+key)
+            issues.append(CONDITIONAL_REQUIRED_ERROR + key)
         valid_type = detail_value_valid(kind,value)
         strings = value if isinstance(value,list) else [value] if isinstance(value,str) else []
         scoped = ((parent in template.rows and row is not None and row.path == parent)
@@ -182,6 +183,23 @@ def patch_issues(draft, state, template, document):
     if len(draft.patches) > 30:
         issues.append('proposal_count_limit')
     return issues
+
+
+def quarantine_conditional_proposal_patches(draft, state, template, document, trace=None):
+    """Drop independent optional candidates that the existing validator rejects."""
+    errors = patch_issues(draft, state, template, document)
+    if not errors or any(not error.startswith(CONDITIONAL_REQUIRED_ERROR) for error in errors):
+        return draft
+    rejected = {error.removeprefix(CONDITIONAL_REQUIRED_ERROR) for error in errors}
+    if any(patch.dependents and (patch.target.key() in rejected or
+                                any(dep.target.key() in rejected for dep in patch.dependents))
+           for patch in draft.patches):
+        return draft
+    remaining = [patch for patch in draft.patches if patch.target.key() not in rejected]
+    if trace:
+        trace('proposal_conditional_patches_quarantined', {'targets': sorted(rejected),
+                                                          'remaining_patch_count': len(remaining)})
+    return draft.model_copy(update={'patches': remaining})
 
 
 # 모델의 선택값을 승인 및 저장에 사용하는 기존 형식으로 변환한다.
@@ -292,7 +310,9 @@ def handoff_status(template, state):
     document = template.export(state)
     revision = digest(document)
     unresolved = [request for request in state.input_requests if request.status == 'pending']
-    if unresolved:
+    if state.initial_input_status == 'accepted' and state.initial_analysis_status != 'completed':
+        status = 'verification_failed' if state.initial_analysis_status == 'failed' else 'semantic_review_required'
+    elif unresolved:
         status = 'pending_input'
     elif state.source_review_status == 'failed' or state.source_review_issues:
         status = 'verification_failed'
@@ -551,7 +571,7 @@ def check_draft(draft, document, state=None, template=None, *, require_missing_t
 # 요구사항을 변경하지 않고 제안 후보를 생성한다.
 def create_proposal(processor, result, budget, trace=None, *, force=False, recommendation_request=None):
     from core.model_runtime import run_model_stage, validated_model_response
-    from planning_agent import ModelError
+    from core.model_runtime import GPT_USAGE_BUDGET_EXHAUSTED, ModelError
     state=result.state; document=processor.template.export(state)
     invalidate_stale(processor.template,state)
     if not proposal_ready(document,state):
@@ -642,7 +662,11 @@ def create_proposal(processor, result, budget, trace=None, *, force=False, recom
         response = restrict_draft(response,document,state,scope.request,trace=trace)
         normalized = normalize_redundant_completion_patches(
             normalize_patch_targets(response, state, processor.template), state, trace)
-        return quarantine_unverified_relation_patches(normalized, state, trace)
+        candidate = quarantine_unverified_relation_patches(normalized, state, trace)
+        if not missing and 'data_rules.' in scope.patch_prefixes:
+            candidate = quarantine_conditional_proposal_patches(candidate, state, processor.template,
+                                                               document, trace)
+        return candidate
 
     review = None
     review_attempts = 0
@@ -699,6 +723,8 @@ def create_proposal(processor, result, budget, trace=None, *, force=False, recom
             state.advisory_batches.append(AdvisoryBatch(id=f'P{len(state.advisory_batches)+1:04d}',base_digest=base,draft=draft,status='empty',
                 proposal_policy_version=POLICY_VERSION,recommendation_request=scope.request))
             if force: result.updates.append('추가로 제안할 항목이 없어.')
+            if trace:
+                trace('proposal_empty', {'recommendation_request': scope.request})
             return
         batch=AdvisoryBatch(id=f'P{len(state.advisory_batches)+1:04d}', base_digest=base, draft=draft.model_copy(deep=True),
                             review_digest=review_key(document, draft), delivery_updates=review.delivery_updates, reviewed_patch_ids=review.reviewed_patch_ids,
@@ -714,6 +740,8 @@ def create_proposal(processor, result, budget, trace=None, *, force=False, recom
         current_errors=list(getattr(exc,'issues',())) or [getattr(exc,'kind',type(exc).__name__)]
         prior_errors=list(getattr(exc,'prior_candidate_issues',()))
         state.proposal_error_codes=list(dict.fromkeys(current_errors+prior_errors))
+        if getattr(exc, 'kind', None) == GPT_USAGE_BUDGET_EXHAUSTED:
+            result.usage_limit = current_errors[0]
         result.add_advisory_review('AI 제안 생성 또는 검증에 실패했어. 확정된 요구사항은 그대로 유지했어. /propose로 다시 시도할 수 있어.')
         if trace: trace('proposal_failed',{'type':type(exc).__name__,'kind':getattr(exc,'kind',None),
             'issues':current_errors,'prior_candidate_issues':prior_errors})

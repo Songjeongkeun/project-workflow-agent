@@ -19,7 +19,7 @@ AGENTS = {
     "qa": stubs.qa,                        # A06 QA
 }
 
-# A01을 실제 planning_agent로 (.env: ORBIT_A01_AGENT=planning_agent, ANTHROPIC_API_KEY 사용)
+# A01을 실제 planning_agent로 (.env: ORBIT_A01_AGENT=planning_agent, OPENAI_API_KEY 사용. 모델은 gpt-6-luna)
 # 설정하지 않으면 임시 에이전트를 쓴다. 테스트와 개발 PC가 모르게 OpenAI를 부르지 않게 하려는 것.
 if config.A01_AGENT == "planning_agent":
     from agents import a01_planner

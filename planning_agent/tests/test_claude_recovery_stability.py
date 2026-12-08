@@ -19,7 +19,7 @@ from extraction.structured_candidate import inspect_candidate
 from extraction.structured_contracts import (StructuredDraft, StructuredPatch, StructuredField, StructuredVerdict,
     SemanticIssue, SemanticTarget, CoverageVerdict, AccuracyVerdict, IssueAuditVerdict, IssueAssessment,
     RecheckVerdict, PriorIssueCheck, ChangeCheck, issue_id, issue_records, issue_locations, hold_issue, unique_issues)
-from planning_agent import PlanningProcessor
+from experiment import ExperimentPlanningProcessor
 from tests.test_claude_runtime import runtime_for, Result, DEFAULT_REVIEW_MODEL, claude_message
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -174,7 +174,7 @@ class SafetyTests(unittest.TestCase):
                 self.assertEqual(not errors,ok)
                 if not ok:self.assertIn('semantic_recheck_relation_not_added',errors)
     def test_diagnostic_context_restored_even_after_exception(self):
-        processor=PlanningProcessor(self.t); a=lambda *args:None; b=lambda *args:None
+        processor=ExperimentPlanningProcessor(self.t); a=lambda *args:None; b=lambda *args:None
         processor.model._usage_trace=a
         with self.assertRaises(RuntimeError):
             with processor.model_diagnostics(b):

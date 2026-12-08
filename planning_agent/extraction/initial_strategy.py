@@ -71,6 +71,7 @@ def extract_initial_window(model, payload, budget, trace):
     else:
         parts = initial_partitions(payload)
     combined = []
+    form_completion_preserved = False
     for part in parts:
         name = part.get('extraction_part', 'all')
         request = dict(part, revision=0, correction_feedback=[], previous_draft=None)
@@ -89,7 +90,9 @@ def extract_initial_window(model, payload, budget, trace):
         draft = run_model_stage(model.structured_extract, request, StructuredDraft, stage,
                                 trace=trace, budget=budget, check=check)
         combined.extend(draft.fields)
+        form_completion_preserved |= draft._form_completion_preserved
     result = StructuredDraft(fields=combined)
+    result._form_completion_preserved = form_completion_preserved
     if trace and getattr(model, 'supports_partitioned_initial', False):
         # 후속 단계가 바꾼 결과와 최초 응답을 구분하여 진단할 수 있도록 기록한다.
         trace('structured_initial_extracted', {'parts': len(parts), 'field_count': len(combined),

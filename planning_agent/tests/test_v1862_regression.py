@@ -1,4 +1,5 @@
-"""Offline incident replay and boundary tests; model responses are not live API calls."""
+# 기능 삭제와 전용 참조 정리·공통 데이터 보존을 검증한다. 기록된 입력·응답은 실행 데이터로 그대로 유지한다.
+
 import json
 from pathlib import Path
 from copy import deepcopy
@@ -25,10 +26,6 @@ FIXTURE=json.loads((ROOT/'tests/fixtures/v1862_delete_replay.json').read_text(en
 
 
 def replay_state():
-    """Reconstruct state from captured exported JSON, with synthetic historical evidence.
-    The two recorded internal IDs are retained. Other IDs are fixture-local.
-    This is not a claim that the original persisted State was uploaded.
-    """
     t=Template(ROOT/'templates/planning-template.json');s=ProjectState()
     before=FIXTURE['requirements_before'];seq=100
     for section, fields in before.items():
@@ -51,7 +48,7 @@ def replay_state():
             elif value not in (None, [], ''):
                 s.cells[path]=cell(value)
     s.next_row=seq+1
-    # The export labels tech origin based on evidence sources. Preserve it for replay.
+    
     command='/approve P0001'
     tech=[SuggestedTechnology(choice=r['choice'],area=r['area'],reason=r['reason']) for r in before['release_scope']['tech_stack']]
     s.advisory_batches=[AdvisoryBatch(id='P0001',base_digest='0'*64,draft=AdvisoryDraft(completion=[],technology=tech,project_type=None,flow=None,exceptions=[]),status='approved',selected=[f'T{i+1}' for i in range(len(tech))],decision_text=command)]
@@ -144,6 +141,7 @@ def test_source_with_slash_prefix_not_treated_as_command():
 def test_legacy_malformed_pending_input_retry_blocked(tmp_path):
     t,s=replay_state();p=Project(tmp_path,'OLD',t,Mock(),diagnostics=True)
     record_failed_input(s,'/pending-inputs\\','legacy invalid command')
+    s.initial_input_status='legacy';s.initial_analysis_status='completed'
     p.read=Mock(return_value=s);p._commit=Mock(side_effect=AssertionError('must not persist'))
     assert '철회' in p.turn('/retry-input I0001')
     assert s.input_requests[0].status=='pending'

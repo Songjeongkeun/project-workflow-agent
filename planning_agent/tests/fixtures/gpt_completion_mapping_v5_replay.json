@@ -1,0 +1,4331 @@
+{
+  "provenance": {
+    "project": "GPT6LUNA_FIX03",
+    "log": "20261205T173651_837761Z_bd5b86bb.jsonl",
+    "inventory_recorded": false,
+    "candidate": "saved requirements feature rows; exact criterion strings verified",
+    "source": "same SHA-256 as earlier gpt_completion_conflict_replay.json",
+    "simulation": "Any inventory combined with these receipts is from an earlier run or explicitly simulated; not an exact replay of the missing inventory response."
+  },
+  "source_sha256": "b8bf96cdbf5fc6dff69a1c2bbe4b93e586be3579d477adb1f772a8bb1ead28c3",
+  "candidate_requirements": {
+    "release_scope": {
+      "features": [
+        {
+          "id": "FEAT-001",
+          "name": "장비 예약 신청",
+          "behavior_and_value": "직원이 장비 코드, 사용 시작 일시, 사용 종료 일시를 입력하여 예약을 신청하면 승인 대기 상태로 저장한다. 같은 직원이 같은 장비와 동일한 시작 및 종료 일시로 승인 대기 또는 승인 상태의 예약을 다시 신청하면 기존 예약을 유지하고 신규 예약을 저장하지 않는다.",
+          "priority": "P0",
+          "included_in_release": true,
+          "done_criteria": [
+            "필수 입력 항목이 모두 유효하면 신청 내역이 한 건 저장된다.",
+            "사용 종료 일시는 사용 시작 일시보다 늦어야 한다.",
+            "저장 결과와 승인 대기 상태를 신청자에게 표시한다.",
+            "같은 직원이 같은 장비와 동일한 시작 및 종료 일시로 승인 대기 또는 승인 상태의 예약을 다시 신청하면 신규 예약을 저장하지 않는다."
+          ]
+        },
+        {
+          "id": "FEAT-002",
+          "name": "예약 신청 취소",
+          "behavior_and_value": "직원이 자신의 승인 대기 상태 예약을 취소한다.",
+          "priority": "P0",
+          "included_in_release": true,
+          "done_criteria": [
+            "본인의 승인 대기 예약만 취소할 수 있다.",
+            "취소에 성공하면 상태를 취소로 변경하고 결과를 표시한다."
+          ]
+        },
+        {
+          "id": "FEAT-003",
+          "name": "예약 승인",
+          "behavior_and_value": "장비 관리자가 승인 대기 예약을 승인한다.",
+          "priority": "P0",
+          "included_in_release": true,
+          "done_criteria": [
+            "같은 장비에 이미 승인된 예약과 사용 시간이 겹치지 않을 때만 승인할 수 있다.",
+            "승인에 성공하면 상태를 승인으로 변경한다."
+          ]
+        },
+        {
+          "id": "FEAT-004",
+          "name": "예약 반려",
+          "behavior_and_value": "장비 관리자가 반려 사유를 입력하여 승인 대기 예약을 반려한다.",
+          "priority": "P0",
+          "included_in_release": true,
+          "done_criteria": [
+            "반려 사유를 입력한 경우에만 반려할 수 있다.",
+            "반려에 성공하면 상태와 반려 사유를 신청자에게 표시한다."
+          ]
+        },
+        {
+          "id": "FEAT-005",
+          "name": "예약 내역 조회",
+          "behavior_and_value": "직원은 자신의 예약 내역을 조회하고 장비 관리자는 전체 예약 내역을 조회한다.",
+          "priority": "P0",
+          "included_in_release": true,
+          "done_criteria": [
+            "역할별 조회 권한에 맞는 예약만 표시한다.",
+            "장비 코드, 사용 시작 및 종료 일시, 예약 상태를 표시한다."
+          ]
+        }
+      ]
+    }
+  },
+  "rejected_reviews": [
+    {
+      "attempt": 1,
+      "review": {
+        "checks": [
+          {
+            "fact_id": "S2-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "프로젝트명: 사내 촬영 장비 예약 관리"
+            ],
+            "reason": "프로젝트 식별 정보다."
+          },
+          {
+            "fact_id": "S3-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "프로젝트 유형: 사내 업무용 웹서비스"
+            ],
+            "reason": "프로젝트 유형 정보다."
+          },
+          {
+            "fact_id": "S4-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "팀명: 테스트 기획팀"
+            ],
+            "reason": "작성 팀 정보다."
+          },
+          {
+            "fact_id": "S6-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "작성일: 2026-12-04"
+            ],
+            "reason": "문서 메타데이터다."
+          },
+          {
+            "fact_id": "S7-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "요약: 직원의 촬영 장비 예약부터 관리자 승인 및 반려까지 한 곳에서 관리하여 중복 예약을 줄인다."
+            ],
+            "reason": "프로젝트 전체 목적 요약이다."
+          },
+          {
+            "fact_id": "S9-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "대상 사용자: 사내 직원, 장비 관리자"
+            ],
+            "reason": "서비스의 사용자 범위 정보다."
+          },
+          {
+            "fact_id": "S10-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "이용 상황: 직원이 업무용 카메라 또는 마이크를 사용하기 전에 예약한다."
+            ],
+            "reason": "이용 배경이다."
+          },
+          {
+            "fact_id": "S11-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "현재 방식: 사내 메신저로 예약을 신청하고 관리자가 스프레드시트에 기록한다."
+            ],
+            "reason": "현재 업무 방식에 관한 배경이다."
+          },
+          {
+            "fact_id": "S12-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "문제점: 예약 일정이 겹치거나 신청 처리 결과를 확인하기 어렵다."
+            ],
+            "reason": "문제 상황에 관한 배경이다."
+          },
+          {
+            "fact_id": "S13-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "문제의 근거: 가상 테스트 사례로 최근 4주간 예약 충돌 12건이 발생했다고 가정한다."
+            ],
+            "reason": "프로젝트 배경의 가상 수치다."
+          },
+          {
+            "fact_id": "S15-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "기대하는 변화: 예약 충돌을 줄이고 직원이 자신의 신청 상태를 직접 확인할 수 있게 한다."
+            ],
+            "reason": "프로젝트 전체 기대 효과다."
+          },
+          {
+            "fact_id": "S16-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "지표: 4주간 예약 충돌 건수"
+            ],
+            "reason": "프로젝트 수준의 성공 지표다."
+          },
+          {
+            "fact_id": "S17-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "현재값: 12건"
+            ],
+            "reason": "프로젝트 지표의 현재값이다."
+          },
+          {
+            "fact_id": "S18-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "목표값: 3건 이하"
+            ],
+            "reason": "프로젝트 수준의 목표 지표다."
+          },
+          {
+            "fact_id": "S19-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "측정 방법: 관리자가 예약 충돌 이력을 집계한다."
+            ],
+            "reason": "프로젝트 지표의 측정 방법이다."
+          },
+          {
+            "fact_id": "S20-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "확인 시점: 출시 4주 후"
+            ],
+            "reason": "프로젝트 지표 확인 일정이다."
+          },
+          {
+            "fact_id": "S22-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "기능명: 장비 예약 신청"
+            ],
+            "reason": "기능 식별 정보다."
+          },
+          {
+            "fact_id": "S23-F0",
+            "decision": "missing",
+            "bindings": [
+              {
+                "feature_id": "FEAT-001",
+                "criterion_index": 0,
+                "criterion_quote": "필수 입력 항목이 모두 유효하면 신청 내역이 한 건 저장된다."
+              },
+              {
+                "feature_id": "FEAT-001",
+                "criterion_index": 2,
+                "criterion_quote": "저장 결과와 승인 대기 상태를 신청자에게 표시한다."
+              }
+            ],
+            "missing_feature_ids": [
+              "FEAT-001"
+            ],
+            "source_quotes": [
+              "핵심 동작: 직원이 장비 코드, 사용 시작 일시, 사용 종료 일시를 입력하여 예약을 신청하면 승인 대기 상태로 저장한다."
+            ],
+            "reason": "기준들은 저장과 표시를 나누어 다루지만, 저장된 예약의 상태가 승인 대기임을 완료 기준에서 확인하지 않는다."
+          },
+          {
+            "fact_id": "S24-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "출시 포함: 포함"
+            ],
+            "reason": "출시 범위 정보다."
+          },
+          {
+            "fact_id": "S25-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "우선순위: P0"
+            ],
+            "reason": "우선순위 메타데이터다."
+          },
+          {
+            "fact_id": "S26-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "완료 기준:"
+            ],
+            "reason": "표제이며 독립 검증 조건이 없다."
+          },
+          {
+            "fact_id": "S27-F0",
+            "decision": "covered",
+            "bindings": [
+              {
+                "feature_id": "FEAT-001",
+                "criterion_index": 0,
+                "criterion_quote": "필수 입력 항목이 모두 유효하면 신청 내역이 한 건 저장된다."
+              }
+            ],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "- 필수 입력 항목이 모두 유효하면 신청 내역이 한 건 저장된다."
+            ],
+            "reason": "유효한 필수 입력에 대한 저장 결과가 기준에 있다."
+          },
+          {
+            "fact_id": "S28-F0",
+            "decision": "covered",
+            "bindings": [
+              {
+                "feature_id": "FEAT-001",
+                "criterion_index": 2,
+                "criterion_quote": "저장 결과와 승인 대기 상태를 신청자에게 표시한다."
+              }
+            ],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "- 저장 결과와 승인 대기 상태를 신청자에게 표시한다."
+            ],
+            "reason": "신청자에게 저장 결과와 승인 대기 상태를 표시하도록 기준에 있다."
+          },
+          {
+            "fact_id": "S29-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "기능명: 예약 신청 취소"
+            ],
+            "reason": "기능 식별 정보다."
+          },
+          {
+            "fact_id": "S30-F0",
+            "decision": "covered",
+            "bindings": [
+              {
+                "feature_id": "FEAT-002",
+                "criterion_index": 0,
+                "criterion_quote": "본인의 승인 대기 예약만 취소할 수 있다."
+              }
+            ],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "핵심 동작: 직원이 자신의 승인 대기 상태 예약을 취소한다."
+            ],
+            "reason": "본인의 승인 대기 예약을 취소하는 조건이 기준에 있다."
+          },
+          {
+            "fact_id": "S31-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "출시 포함: 포함"
+            ],
+            "reason": "출시 범위 정보다."
+          },
+          {
+            "fact_id": "S32-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "우선순위: P0"
+            ],
+            "reason": "우선순위 메타데이터다."
+          },
+          {
+            "fact_id": "S33-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "완료 기준:"
+            ],
+            "reason": "표제이며 독립 검증 조건이 없다."
+          },
+          {
+            "fact_id": "S34-F0",
+            "decision": "covered",
+            "bindings": [
+              {
+                "feature_id": "FEAT-002",
+                "criterion_index": 0,
+                "criterion_quote": "본인의 승인 대기 예약만 취소할 수 있다."
+              }
+            ],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "- 본인의 승인 대기 예약만 취소할 수 있다."
+            ],
+            "reason": "예약 소유자와 승인 대기 상태의 취소 경계가 기준에 있다."
+          },
+          {
+            "fact_id": "S35-F0",
+            "decision": "covered",
+            "bindings": [
+              {
+                "feature_id": "FEAT-002",
+                "criterion_index": 1,
+                "criterion_quote": "취소에 성공하면 상태를 취소로 변경하고 결과를 표시한다."
+              }
+            ],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "- 취소에 성공하면 상태를 취소로 변경하고 결과를 표시한다."
+            ],
+            "reason": "취소 성공 시 상태 변경과 결과 표시가 기준에 있다."
+          },
+          {
+            "fact_id": "S36-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "기능명: 예약 승인"
+            ],
+            "reason": "기능 식별 정보다."
+          },
+          {
+            "fact_id": "S37-F0",
+            "decision": "missing",
+            "bindings": [],
+            "missing_feature_ids": [
+              "FEAT-003"
+            ],
+            "source_quotes": [
+              "핵심 동작: 장비 관리자가 승인 대기 예약을 승인한다."
+            ],
+            "reason": "완료 기준에 승인 행위는 있으나 관리자 주체와 승인 대기 상태 조건이 없다."
+          },
+          {
+            "fact_id": "S38-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "출시 포함: 포함"
+            ],
+            "reason": "출시 범위 정보다."
+          },
+          {
+            "fact_id": "S39-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "우선순위: P0"
+            ],
+            "reason": "우선순위 메타데이터다."
+          },
+          {
+            "fact_id": "S40-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "완료 기준:"
+            ],
+            "reason": "표제이며 독립 검증 조건이 없다."
+          },
+          {
+            "fact_id": "S41-F0",
+            "decision": "covered",
+            "bindings": [
+              {
+                "feature_id": "FEAT-003",
+                "criterion_index": 0,
+                "criterion_quote": "같은 장비에 이미 승인된 예약과 사용 시간이 겹치지 않을 때만 승인할 수 있다."
+              }
+            ],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "- 같은 장비에 이미 승인된 예약과 사용 시간이 겹치지 않을 때만 승인할 수 있다."
+            ],
+            "reason": "동일 장비의 승인된 예약과 시간 충돌이 없을 때만 승인한다."
+          },
+          {
+            "fact_id": "S42-F0",
+            "decision": "covered",
+            "bindings": [
+              {
+                "feature_id": "FEAT-003",
+                "criterion_index": 1,
+                "criterion_quote": "승인에 성공하면 상태를 승인으로 변경한다."
+              }
+            ],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "- 승인에 성공하면 상태를 승인으로 변경한다."
+            ],
+            "reason": "승인 성공 후 상태 변경이 기준에 있다."
+          },
+          {
+            "fact_id": "S43-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "기능명: 예약 반려"
+            ],
+            "reason": "기능 식별 정보다."
+          },
+          {
+            "fact_id": "S44-F0",
+            "decision": "missing",
+            "bindings": [
+              {
+                "feature_id": "FEAT-004",
+                "criterion_index": 0,
+                "criterion_quote": "반려 사유를 입력한 경우에만 반려할 수 있다."
+              }
+            ],
+            "missing_feature_ids": [
+              "FEAT-004"
+            ],
+            "source_quotes": [
+              "핵심 동작: 장비 관리자가 반려 사유를 입력하여 승인 대기 예약을 반려한다."
+            ],
+            "reason": "사유 입력은 기준에 있으나 관리자 주체와 승인 대기 상태 조건이 없다."
+          },
+          {
+            "fact_id": "S45-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "출시 포함: 포함"
+            ],
+            "reason": "출시 범위 정보다."
+          },
+          {
+            "fact_id": "S46-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "우선순위: P0"
+            ],
+            "reason": "우선순위 메타데이터다."
+          },
+          {
+            "fact_id": "S47-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "완료 기준:"
+            ],
+            "reason": "표제이며 독립 검증 조건이 없다."
+          },
+          {
+            "fact_id": "S48-F0",
+            "decision": "covered",
+            "bindings": [
+              {
+                "feature_id": "FEAT-004",
+                "criterion_index": 0,
+                "criterion_quote": "반려 사유를 입력한 경우에만 반려할 수 있다."
+              }
+            ],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "- 반려 사유를 입력한 경우에만 반려할 수 있다."
+            ],
+            "reason": "반려 사유 입력을 반려 가능 조건으로 둔다."
+          },
+          {
+            "fact_id": "S49-F0",
+            "decision": "covered",
+            "bindings": [
+              {
+                "feature_id": "FEAT-004",
+                "criterion_index": 1,
+                "criterion_quote": "반려에 성공하면 상태와 반려 사유를 신청자에게 표시한다."
+              }
+            ],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "- 반려에 성공하면 상태와 반려 사유를 신청자에게 표시한다."
+            ],
+            "reason": "반려 성공 후 상태와 사유의 신청자 표시가 기준에 있다."
+          },
+          {
+            "fact_id": "S50-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "기능명: 예약 내역 조회"
+            ],
+            "reason": "기능 식별 정보다."
+          },
+          {
+            "fact_id": "S51-F0",
+            "decision": "missing",
+            "bindings": [
+              {
+                "feature_id": "FEAT-005",
+                "criterion_index": 0,
+                "criterion_quote": "역할별 조회 권한에 맞는 예약만 표시한다."
+              }
+            ],
+            "missing_feature_ids": [
+              "FEAT-005"
+            ],
+            "source_quotes": [
+              "핵심 동작: 직원은 자신의 예약 내역을 조회하고 장비 관리자는 전체 예약 내역을 조회한다."
+            ],
+            "reason": "기준이 역할별 권한을 일반적으로 언급하지만 직원의 본인 예약과 관리자의 전체 예약 범위를 구체적으로 확정하지 않는다."
+          },
+          {
+            "fact_id": "S52-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "출시 포함: 포함"
+            ],
+            "reason": "출시 범위 정보다."
+          },
+          {
+            "fact_id": "S53-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "우선순위: P0"
+            ],
+            "reason": "우선순위 메타데이터다."
+          },
+          {
+            "fact_id": "S54-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "완료 기준:"
+            ],
+            "reason": "표제이며 독립 검증 조건이 없다."
+          },
+          {
+            "fact_id": "S55-F0",
+            "decision": "covered",
+            "bindings": [
+              {
+                "feature_id": "FEAT-005",
+                "criterion_index": 0,
+                "criterion_quote": "역할별 조회 권한에 맞는 예약만 표시한다."
+              }
+            ],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "- 역할별 조회 권한에 맞는 예약만 표시한다."
+            ],
+            "reason": "조회 결과를 역할별 권한 범위로 제한하도록 기준에 있다."
+          },
+          {
+            "fact_id": "S56-F0",
+            "decision": "covered",
+            "bindings": [
+              {
+                "feature_id": "FEAT-005",
+                "criterion_index": 1,
+                "criterion_quote": "장비 코드, 사용 시작 및 종료 일시, 예약 상태를 표시한다."
+              }
+            ],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "- 장비 코드, 사용 시작 및 종료 일시, 예약 상태를 표시한다."
+            ],
+            "reason": "요구된 네 가지 조회 표시 항목이 기준에 있다."
+          },
+          {
+            "fact_id": "S57-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "제외할 범위: 장비 반납 관리, 결제, 자동 알림, 모바일 앱"
+            ],
+            "reason": "프로젝트에서 제외한 범위다."
+          },
+          {
+            "fact_id": "S58-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "지원 플랫폼: PC 웹"
+            ],
+            "reason": "서비스의 플랫폼 범위다."
+          },
+          {
+            "fact_id": "S59-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "기술 영역: 프론트엔드"
+            ],
+            "reason": "기술 구성 정보다."
+          },
+          {
+            "fact_id": "S60-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "사용 기술: React"
+            ],
+            "reason": "기술 선택 정보다."
+          },
+          {
+            "fact_id": "S61-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "선택 이유: 예약 목록과 입력 화면을 컴포넌트로 구성하기 위해 사용한다."
+            ],
+            "reason": "기술 선택 이유다."
+          },
+          {
+            "fact_id": "S62-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "기술 영역: 백엔드"
+            ],
+            "reason": "기술 구성 정보다."
+          },
+          {
+            "fact_id": "S63-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "사용 기술: FastAPI"
+            ],
+            "reason": "기술 선택 정보다."
+          },
+          {
+            "fact_id": "S64-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "선택 이유: 예약 처리 및 권한 검사 API를 구현하기 위해 사용한다."
+            ],
+            "reason": "기술 선택 이유다."
+          },
+          {
+            "fact_id": "S65-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "기술 영역: 데이터베이스"
+            ],
+            "reason": "기술 구성 정보다."
+          },
+          {
+            "fact_id": "S66-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "사용 기술: PostgreSQL"
+            ],
+            "reason": "기술 선택 정보다."
+          },
+          {
+            "fact_id": "S67-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "선택 이유: 예약 정보와 상태를 관계형 데이터로 관리하기 위해 사용한다."
+            ],
+            "reason": "기술 선택 이유다."
+          },
+          {
+            "fact_id": "S68-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "구성 요소 및 외부 연동: 사내 계정 로그인 연동."
+            ],
+            "reason": "서비스 수준의 연동 구성 정보다."
+          },
+          {
+            "fact_id": "S69-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "구체적인 인증 연동 방식은 미정이다."
+            ],
+            "reason": "인증 방식이 미정이며 확정 조건이 아니다."
+          },
+          {
+            "fact_id": "S70-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "접근·설치 및 실행: 사내 PC 브라우저에서 회사 계정으로 로그인하여 이용한다."
+            ],
+            "reason": "서비스 접근 환경 설명이다."
+          },
+          {
+            "fact_id": "S72-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "사용 흐름: 직원은 로그인 후 장비 예약을 신청하고 자신의 신청 상태를 확인한다."
+            ],
+            "reason": "서비스 사용 흐름의 요약이다."
+          },
+          {
+            "fact_id": "S73-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "관리자는 승인 대기 목록에서 신청을 승인하거나 반려한다."
+            ],
+            "reason": "사용 흐름의 요약이다."
+          },
+          {
+            "fact_id": "S74-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "화면: 예약 신청 화면"
+            ],
+            "reason": "화면 식별 정보다."
+          },
+          {
+            "fact_id": "S75-F0",
+            "decision": "missing",
+            "bindings": [],
+            "missing_feature_ids": [
+              "FEAT-001"
+            ],
+            "source_quotes": [
+              "표시 정보: 장비 목록, 예약 입력 항목"
+            ],
+            "reason": "신청 화면에 장비 목록과 예약 입력 항목을 표시한다는 완료 기준이 없다."
+          },
+          {
+            "fact_id": "S76-F0",
+            "decision": "missing",
+            "bindings": [],
+            "missing_feature_ids": [
+              "FEAT-001"
+            ],
+            "source_quotes": [
+              "입력 항목: 장비 코드, 사용 시작 일시, 사용 종료 일시"
+            ],
+            "reason": "완료 기준에서 필수 입력의 구체 항목을 확인할 수 없다."
+          },
+          {
+            "fact_id": "S77-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "사용자 행동: 예약 신청 버튼을 누른다."
+            ],
+            "reason": "화면 흐름상의 사용자 행동 설명이다."
+          },
+          {
+            "fact_id": "S78-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "다음 화면: 예약 내역 화면"
+            ],
+            "reason": "화면 흐름 정보다."
+          },
+          {
+            "fact_id": "S79-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "관련 기능: 장비 예약 신청"
+            ],
+            "reason": "기능 연결 정보다."
+          },
+          {
+            "fact_id": "S80-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "화면: 예약 내역 화면"
+            ],
+            "reason": "화면 식별 정보다."
+          },
+          {
+            "fact_id": "S81-F0",
+            "decision": "missing",
+            "bindings": [
+              {
+                "feature_id": "FEAT-005",
+                "criterion_index": 1,
+                "criterion_quote": "장비 코드, 사용 시작 및 종료 일시, 예약 상태를 표시한다."
+              }
+            ],
+            "missing_feature_ids": [
+              "FEAT-005"
+            ],
+            "source_quotes": [
+              "표시 정보: 장비 코드, 사용 시작 및 종료 일시, 상태, 반려 사유"
+            ],
+            "reason": "기준에 반려 사유의 표시가 없다."
+          },
+          {
+            "fact_id": "S82-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "입력 항목: 없음"
+            ],
+            "reason": "화면 구성 정보이며 기능별 완료 조건은 아니다."
+          },
+          {
+            "fact_id": "S83-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "사용자 행동: 자신의 승인 대기 예약을 선택하여 취소한다."
+            ],
+            "reason": "화면 흐름상의 사용자 행동이며 취소 경계는 별도 기준에 있다."
+          },
+          {
+            "fact_id": "S84-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "다음 화면: 갱신된 예약 내역 화면"
+            ],
+            "reason": "화면 흐름 정보다."
+          },
+          {
+            "fact_id": "S85-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "관련 기능: 예약 내역 조회, 예약 신청 취소"
+            ],
+            "reason": "기능 연결 정보다."
+          },
+          {
+            "fact_id": "S86-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "화면: 관리자 예약 관리 화면"
+            ],
+            "reason": "화면 식별 정보다."
+          },
+          {
+            "fact_id": "S87-F0",
+            "decision": "missing",
+            "bindings": [
+              {
+                "feature_id": "FEAT-005",
+                "criterion_index": 0,
+                "criterion_quote": "역할별 조회 권한에 맞는 예약만 표시한다."
+              },
+              {
+                "feature_id": "FEAT-005",
+                "criterion_index": 1,
+                "criterion_quote": "장비 코드, 사용 시작 및 종료 일시, 예약 상태를 표시한다."
+              }
+            ],
+            "missing_feature_ids": [
+              "FEAT-005"
+            ],
+            "source_quotes": [
+              "표시 정보: 전체 예약 내역, 신청자 사번, 예약 상태"
+            ],
+            "reason": "관리자의 전체 예약과 상태 표시는 일부 기준에 연결되지만 신청자 사번 표시가 빠져 있다."
+          },
+          {
+            "fact_id": "S88-F0",
+            "decision": "missing",
+            "bindings": [
+              {
+                "feature_id": "FEAT-004",
+                "criterion_index": 0,
+                "criterion_quote": "반려 사유를 입력한 경우에만 반려할 수 있다."
+              }
+            ],
+            "missing_feature_ids": [
+              "FEAT-004"
+            ],
+            "source_quotes": [
+              "입력 항목: 반려 사유"
+            ],
+            "reason": "반려 사유 입력은 기준에 있으나 관리자 화면의 입력 항목으로 제공된다는 조건은 확인되지 않는다."
+          },
+          {
+            "fact_id": "S89-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "사용자 행동: 승인 대기 예약을 승인하거나 반려한다."
+            ],
+            "reason": "화면 흐름상의 사용자 행동 설명이다."
+          },
+          {
+            "fact_id": "S90-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "다음 화면: 갱신된 관리자 예약 관리 화면"
+            ],
+            "reason": "화면 흐름 정보다."
+          },
+          {
+            "fact_id": "S91-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "관련 기능: 예약 승인, 예약 반려, 예약 내역 조회"
+            ],
+            "reason": "기능 연결 정보다."
+          },
+          {
+            "fact_id": "S94-F0",
+            "decision": "missing",
+            "bindings": [],
+            "missing_feature_ids": [
+              "FEAT-001",
+              "FEAT-002",
+              "FEAT-003",
+              "FEAT-004",
+              "FEAT-005"
+            ],
+            "source_quotes": [
+              "이용 조건 및 권한: 로그인한 직원과 장비 관리자만 이용할 수 있다."
+            ],
+            "reason": "활성 기능의 완료 기준에 로그인한 사용자로 이용을 제한하는 조건이 없다."
+          },
+          {
+            "fact_id": "S95-F0",
+            "decision": "missing",
+            "bindings": [
+              {
+                "feature_id": "FEAT-002",
+                "criterion_index": 0,
+                "criterion_quote": "본인의 승인 대기 예약만 취소할 수 있다."
+              },
+              {
+                "feature_id": "FEAT-005",
+                "criterion_index": 0,
+                "criterion_quote": "역할별 조회 권한에 맞는 예약만 표시한다."
+              }
+            ],
+            "missing_feature_ids": [
+              "FEAT-001",
+              "FEAT-002",
+              "FEAT-003",
+              "FEAT-004",
+              "FEAT-005"
+            ],
+            "source_quotes": [
+              "직원은 자신의 신청 및 조회와 취소만 가능하며 승인 및 반려는 장비 관리자만 가능하다."
+            ],
+            "reason": "일부 소유자·역할 경계는 언급되지만 직원/관리자별 허용 동작 전체를 완료 기준에서 확인할 수 없다."
+          },
+          {
+            "fact_id": "S96-F0",
+            "decision": "missing",
+            "bindings": [
+              {
+                "feature_id": "FEAT-001",
+                "criterion_index": 2,
+                "criterion_quote": "저장 결과와 승인 대기 상태를 신청자에게 표시한다."
+              }
+            ],
+            "missing_feature_ids": [
+              "FEAT-001"
+            ],
+            "source_quotes": [
+              "동작 규칙 및 상태 변화: 최초 상태는 승인 대기이다."
+            ],
+            "reason": "승인 대기 상태의 표시만 기준에 있고 생성된 예약의 최초 저장 상태를 확인하지 않는다."
+          },
+          {
+            "fact_id": "S97-F0",
+            "decision": "missing",
+            "bindings": [
+              {
+                "feature_id": "FEAT-002",
+                "criterion_index": 0,
+                "criterion_quote": "본인의 승인 대기 예약만 취소할 수 있다."
+              }
+            ],
+            "missing_feature_ids": [
+              "FEAT-003",
+              "FEAT-004"
+            ],
+            "source_quotes": [
+              "승인 대기에서 승인, 반려, 취소 중 하나로 변경할 수 있다."
+            ],
+            "reason": "취소의 승인 대기 조건은 있지만 승인 및 반려의 허용 전이 조건은 기준에 없다."
+          },
+          {
+            "fact_id": "S98-F0",
+            "decision": "missing",
+            "bindings": [],
+            "missing_feature_ids": [
+              "FEAT-002",
+              "FEAT-003",
+              "FEAT-004"
+            ],
+            "source_quotes": [
+              "승인, 반려, 취소 상태에서는 다시 상태를 변경할 수 없다."
+            ],
+            "reason": "종결 상태에서 추가 상태 변경을 막는 조건이 해당 기능들의 완료 기준에 없다."
+          },
+          {
+            "fact_id": "S99-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "취소 가능한 마감 시점은 미정이다."
+            ],
+            "reason": "취소 가능 마감 시점이 미정이다."
+          },
+          {
+            "fact_id": "S100-F0",
+            "decision": "missing",
+            "bindings": [],
+            "missing_feature_ids": [
+              "FEAT-001"
+            ],
+            "source_quotes": [
+              "발생 상황: 필수 입력 항목 누락"
+            ],
+            "reason": "필수 입력 누락 시나리오의 처리가 완료 기준에 없다."
+          },
+          {
+            "fact_id": "S101-F0",
+            "decision": "missing",
+            "bindings": [
+              {
+                "feature_id": "FEAT-001",
+                "criterion_index": 0,
+                "criterion_quote": "필수 입력 항목이 모두 유효하면 신청 내역이 한 건 저장된다."
+              }
+            ],
+            "missing_feature_ids": [
+              "FEAT-001"
+            ],
+            "source_quotes": [
+              "시스템 처리: 예약을 저장하지 않는다."
+            ],
+            "reason": "유효 입력의 저장 성공만 기준에 있고 필수 입력 누락 시 저장하지 않는다는 부정 조건이 없다."
+          },
+          {
+            "fact_id": "S102-F0",
+            "decision": "missing",
+            "bindings": [],
+            "missing_feature_ids": [
+              "FEAT-001"
+            ],
+            "source_quotes": [
+              "사용자 안내: 누락된 항목을 입력해 달라고 안내한다."
+            ],
+            "reason": "누락 항목 안내 조건이 완료 기준에 없다."
+          },
+          {
+            "fact_id": "S103-F0",
+            "decision": "missing",
+            "bindings": [],
+            "missing_feature_ids": [
+              "FEAT-001"
+            ],
+            "source_quotes": [
+              "복구 방법: 누락 항목을 입력하고 다시 신청한다."
+            ],
+            "reason": "누락 항목 입력 후 재신청 경로가 완료 기준에 없다."
+          },
+          {
+            "fact_id": "S104-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "관련 기능: 장비 예약 신청"
+            ],
+            "reason": "기능 연결 정보다."
+          },
+          {
+            "fact_id": "S105-F0",
+            "decision": "covered",
+            "bindings": [
+              {
+                "feature_id": "FEAT-001",
+                "criterion_index": 3,
+                "criterion_quote": "같은 직원이 같은 장비와 동일한 시작 및 종료 일시로 승인 대기 또는 승인 상태의 예약을 다시 신청하면 신규 예약을 저장하지 않는다."
+              }
+            ],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "발생 상황: 같은 직원이 같은 장비와 동일한 시작 및 종료 일시로 승인 대기 또는 승인 상태의 예약을 다시 신청한다."
+            ],
+            "reason": "재신청 대상, 장비, 시간과 기존 상태 조건이 기준에 포함되어 있다."
+          },
+          {
+            "fact_id": "S106-F0",
+            "decision": "missing",
+            "bindings": [
+              {
+                "feature_id": "FEAT-001",
+                "criterion_index": 3,
+                "criterion_quote": "같은 직원이 같은 장비와 동일한 시작 및 종료 일시로 승인 대기 또는 승인 상태의 예약을 다시 신청하면 신규 예약을 저장하지 않는다."
+              }
+            ],
+            "missing_feature_ids": [
+              "FEAT-001"
+            ],
+            "source_quotes": [
+              "시스템 처리: 기존 예약을 유지하고 신규 예약을 저장하지 않는다."
+            ],
+            "reason": "신규 저장 방지는 기준에 있으나 기존 예약을 유지한다는 보존 결과는 없다."
+          },
+          {
+            "fact_id": "S107-F0",
+            "decision": "missing",
+            "bindings": [],
+            "missing_feature_ids": [
+              "FEAT-001"
+            ],
+            "source_quotes": [
+              "사용자 안내: 중복 예약이라고 안내한다."
+            ],
+            "reason": "중복 신청 거절 시 안내 조건이 완료 기준에 없다."
+          },
+          {
+            "fact_id": "S108-F0",
+            "decision": "missing",
+            "bindings": [],
+            "missing_feature_ids": [
+              "FEAT-001"
+            ],
+            "source_quotes": [
+              "복구 방법: 기존 예약을 확인하거나 다른 사용 시간으로 신청한다."
+            ],
+            "reason": "기존 예약 확인 또는 다른 시간으로 재신청하는 복구 경로가 기준에 없다."
+          },
+          {
+            "fact_id": "S109-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "관련 기능: 장비 예약 신청"
+            ],
+            "reason": "기능 연결 정보다."
+          },
+          {
+            "fact_id": "S110-F0",
+            "decision": "covered",
+            "bindings": [
+              {
+                "feature_id": "FEAT-003",
+                "criterion_index": 0,
+                "criterion_quote": "같은 장비에 이미 승인된 예약과 사용 시간이 겹치지 않을 때만 승인할 수 있다."
+              }
+            ],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "발생 상황: 승인하려는 예약의 시간이 동일 장비의 승인된 예약 시간과 겹친다."
+            ],
+            "reason": "동일 장비의 승인 예약과 시간 중첩 여부를 승인 조건으로 확인한다."
+          },
+          {
+            "fact_id": "S111-F0",
+            "decision": "missing",
+            "bindings": [
+              {
+                "feature_id": "FEAT-003",
+                "criterion_index": 0,
+                "criterion_quote": "같은 장비에 이미 승인된 예약과 사용 시간이 겹치지 않을 때만 승인할 수 있다."
+              }
+            ],
+            "missing_feature_ids": [
+              "FEAT-003"
+            ],
+            "source_quotes": [
+              "시스템 처리: 승인을 차단하고 승인 대기 상태를 유지한다."
+            ],
+            "reason": "충돌 시 승인 차단은 기준에 반영되지만 승인 대기 상태 유지가 없다."
+          },
+          {
+            "fact_id": "S112-F0",
+            "decision": "missing",
+            "bindings": [],
+            "missing_feature_ids": [
+              "FEAT-003"
+            ],
+            "source_quotes": [
+              "사용자 안내: 승인된 예약과 시간이 겹친다고 안내한다."
+            ],
+            "reason": "시간 충돌에 대한 사용자 안내가 완료 기준에 없다."
+          },
+          {
+            "fact_id": "S113-F0",
+            "decision": "missing",
+            "bindings": [],
+            "missing_feature_ids": [
+              "FEAT-003",
+              "FEAT-004"
+            ],
+            "source_quotes": [
+              "복구 방법: 관리자가 다른 예약을 검토하거나 해당 신청을 반려한다."
+            ],
+            "reason": "다른 예약 검토 또는 해당 신청 반려라는 복구 경로가 완료 기준에 없다."
+          },
+          {
+            "fact_id": "S114-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "관련 기능: 예약 승인"
+            ],
+            "reason": "기능 연결 정보다."
+          },
+          {
+            "fact_id": "S115-F0",
+            "decision": "missing",
+            "bindings": [],
+            "missing_feature_ids": [
+              "FEAT-003",
+              "FEAT-004"
+            ],
+            "source_quotes": [
+              "발생 상황: 장비 관리자가 아닌 사용자가 승인 또는 반려를 요청한다."
+            ],
+            "reason": "관리자가 아닌 사용자의 승인·반려 요청을 제한하는 완료 기준이 없다."
+          },
+          {
+            "fact_id": "S116-F0",
+            "decision": "missing",
+            "bindings": [],
+            "missing_feature_ids": [
+              "FEAT-003",
+              "FEAT-004"
+            ],
+            "source_quotes": [
+              "시스템 처리: 요청을 거부하고 기존 상태를 유지한다."
+            ],
+            "reason": "권한 위반 요청 거절과 기존 상태 유지 조건이 기준에 없다."
+          },
+          {
+            "fact_id": "S117-F0",
+            "decision": "missing",
+            "bindings": [],
+            "missing_feature_ids": [
+              "FEAT-003",
+              "FEAT-004"
+            ],
+            "source_quotes": [
+              "사용자 안내: 처리 권한이 없다고 안내한다."
+            ],
+            "reason": "권한 위반 시 안내 조건이 기준에 없다."
+          },
+          {
+            "fact_id": "S118-F0",
+            "decision": "missing",
+            "bindings": [],
+            "missing_feature_ids": [
+              "FEAT-003",
+              "FEAT-004"
+            ],
+            "source_quotes": [
+              "복구 방법: 장비 관리자에게 처리를 요청한다."
+            ],
+            "reason": "권한이 없는 사용자의 복구 경로가 기준에 없다."
+          },
+          {
+            "fact_id": "S119-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "관련 기능: 예약 승인, 예약 반려"
+            ],
+            "reason": "기능 연결 정보다."
+          },
+          {
+            "fact_id": "S120-F0",
+            "decision": "covered",
+            "bindings": [
+              {
+                "feature_id": "FEAT-004",
+                "criterion_index": 0,
+                "criterion_quote": "반려 사유를 입력한 경우에만 반려할 수 있다."
+              }
+            ],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "발생 상황: 반려 사유 없이 반려를 요청한다."
+            ],
+            "reason": "사유가 입력된 경우에만 반려 가능하다는 조건이 사유 누락 상황을 제한한다."
+          },
+          {
+            "fact_id": "S121-F0",
+            "decision": "missing",
+            "bindings": [
+              {
+                "feature_id": "FEAT-004",
+                "criterion_index": 0,
+                "criterion_quote": "반려 사유를 입력한 경우에만 반려할 수 있다."
+              }
+            ],
+            "missing_feature_ids": [
+              "FEAT-004"
+            ],
+            "source_quotes": [
+              "시스템 처리: 상태를 변경하지 않는다."
+            ],
+            "reason": "사유 없이 반려할 수 없지만 상태를 그대로 유지한다는 결과는 기준에 없다."
+          },
+          {
+            "fact_id": "S122-F0",
+            "decision": "missing",
+            "bindings": [],
+            "missing_feature_ids": [
+              "FEAT-004"
+            ],
+            "source_quotes": [
+              "사용자 안내: 반려 사유가 필요하다고 안내한다."
+            ],
+            "reason": "사유 누락 시 사용자 안내가 기준에 없다."
+          },
+          {
+            "fact_id": "S123-F0",
+            "decision": "missing",
+            "bindings": [],
+            "missing_feature_ids": [
+              "FEAT-004"
+            ],
+            "source_quotes": [
+              "복구 방법: 반려 사유를 입력하여 다시 요청한다."
+            ],
+            "reason": "사유 입력 후 재요청하는 복구 경로가 기준에 없다."
+          },
+          {
+            "fact_id": "S124-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "관련 기능: 예약 반려"
+            ],
+            "reason": "기능 연결 정보다."
+          },
+          {
+            "fact_id": "S125-F0",
+            "decision": "missing",
+            "bindings": [],
+            "missing_feature_ids": [
+              "FEAT-001",
+              "FEAT-003"
+            ],
+            "source_quotes": [
+              "추가 고려 사항: 사용 시작 일시와 종료 일시는 분 단위로 관리한다."
+            ],
+            "reason": "신청 및 승인 기능의 시간 정밀도 조건이 완료 기준에 없다."
+          },
+          {
+            "fact_id": "S127-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "데이터 항목: 장비 코드"
+            ],
+            "reason": "데이터 항목 식별 정보다."
+          },
+          {
+            "fact_id": "S128-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "용도: 예약 대상 장비 식별"
+            ],
+            "reason": "데이터 용도 설명이다."
+          },
+          {
+            "fact_id": "S129-F0",
+            "decision": "missing",
+            "bindings": [],
+            "missing_feature_ids": [
+              "FEAT-001"
+            ],
+            "source_quotes": [
+              "출처: 직원이 등록된 장비 목록에서 선택"
+            ],
+            "reason": "등록된 장비 목록에서 장비 코드를 선택한다는 조건이 신청 완료 기준에 없다."
+          },
+          {
+            "fact_id": "S130-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "형식·구조: 문자열"
+            ],
+            "reason": "데이터 스키마 정보다."
+          },
+          {
+            "fact_id": "S131-F0",
+            "decision": "missing",
+            "bindings": [
+              {
+                "feature_id": "FEAT-001",
+                "criterion_index": 0,
+                "criterion_quote": "필수 입력 항목이 모두 유효하면 신청 내역이 한 건 저장된다."
+              }
+            ],
+            "missing_feature_ids": [
+              "FEAT-001"
+            ],
+            "source_quotes": [
+              "필수 여부: 필수"
+            ],
+            "reason": "필수 입력이라는 일반 표현은 있으나 장비 코드가 필수 항목임을 특정하지 않는다."
+          },
+          {
+            "fact_id": "S132-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "관련 기능: 장비 예약 신청, 예약 내역 조회"
+            ],
+            "reason": "데이터와 기능의 연결 정보다."
+          },
+          {
+            "fact_id": "S133-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "데이터 항목: 사용 시작 일시"
+            ],
+            "reason": "데이터 항목 식별 정보다."
+          },
+          {
+            "fact_id": "S134-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "용도: 예약 시작 시간 확인 및 충돌 검사"
+            ],
+            "reason": "데이터 용도 설명이며 시간 충돌 조건은 별도 기준에 있다."
+          },
+          {
+            "fact_id": "S135-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "출처: 직원 입력"
+            ],
+            "reason": "데이터 출처 설명이다."
+          },
+          {
+            "fact_id": "S136-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "형식·구조: 날짜와 시각"
+            ],
+            "reason": "데이터 스키마 정보다."
+          },
+          {
+            "fact_id": "S137-F0",
+            "decision": "missing",
+            "bindings": [
+              {
+                "feature_id": "FEAT-001",
+                "criterion_index": 0,
+                "criterion_quote": "필수 입력 항목이 모두 유효하면 신청 내역이 한 건 저장된다."
+              }
+            ],
+            "missing_feature_ids": [
+              "FEAT-001"
+            ],
+            "source_quotes": [
+              "필수 여부: 필수"
+            ],
+            "reason": "필수 입력이라는 일반 표현은 있으나 사용 시작 일시가 필수 항목임을 특정하지 않는다."
+          },
+          {
+            "fact_id": "S138-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "관련 기능: 장비 예약 신청, 예약 승인"
+            ],
+            "reason": "데이터와 기능의 연결 정보다."
+          },
+          {
+            "fact_id": "S139-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "데이터 항목: 사용 종료 일시"
+            ],
+            "reason": "데이터 항목 식별 정보다."
+          },
+          {
+            "fact_id": "S140-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "용도: 예약 종료 시간 확인 및 충돌 검사"
+            ],
+            "reason": "데이터 용도 설명이며 시간 충돌 조건은 별도 기준에 있다."
+          },
+          {
+            "fact_id": "S141-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "출처: 직원 입력"
+            ],
+            "reason": "데이터 출처 설명이다."
+          },
+          {
+            "fact_id": "S142-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "형식·구조: 날짜와 시각"
+            ],
+            "reason": "데이터 스키마 정보다."
+          },
+          {
+            "fact_id": "S143-F0",
+            "decision": "missing",
+            "bindings": [
+              {
+                "feature_id": "FEAT-001",
+                "criterion_index": 0,
+                "criterion_quote": "필수 입력 항목이 모두 유효하면 신청 내역이 한 건 저장된다."
+              }
+            ],
+            "missing_feature_ids": [
+              "FEAT-001"
+            ],
+            "source_quotes": [
+              "필수 여부: 필수"
+            ],
+            "reason": "필수 입력이라는 일반 표현은 있으나 사용 종료 일시가 필수 항목임을 특정하지 않는다."
+          },
+          {
+            "fact_id": "S144-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "관련 기능: 장비 예약 신청, 예약 승인"
+            ],
+            "reason": "데이터와 기능의 연결 정보다."
+          },
+          {
+            "fact_id": "S145-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "데이터 항목: 신청자 사번"
+            ],
+            "reason": "데이터 항목 식별 정보다."
+          },
+          {
+            "fact_id": "S146-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "용도: 신청자 식별 및 조회 권한 확인"
+            ],
+            "reason": "데이터 용도 설명이다."
+          },
+          {
+            "fact_id": "S147-F0",
+            "decision": "missing",
+            "bindings": [],
+            "missing_feature_ids": [
+              "FEAT-001",
+              "FEAT-002",
+              "FEAT-005"
+            ],
+            "source_quotes": [
+              "출처: 로그인한 회사 계정"
+            ],
+            "reason": "신청자 사번을 로그인 계정에서 가져온다는 조건이 해당 기능들의 완료 기준에 없다."
+          },
+          {
+            "fact_id": "S148-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "형식·구조: 문자열"
+            ],
+            "reason": "데이터 스키마 정보다."
+          },
+          {
+            "fact_id": "S149-F0",
+            "decision": "missing",
+            "bindings": [],
+            "missing_feature_ids": [
+              "FEAT-001",
+              "FEAT-002",
+              "FEAT-005"
+            ],
+            "source_quotes": [
+              "필수 여부: 필수"
+            ],
+            "reason": "신청자 사번이 필수라는 조건이 해당 기능들의 완료 기준에 없다."
+          },
+          {
+            "fact_id": "S150-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "관련 기능: 장비 예약 신청, 예약 신청 취소, 예약 내역 조회"
+            ],
+            "reason": "데이터와 기능의 연결 정보다."
+          },
+          {
+            "fact_id": "S151-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "데이터 항목: 예약 상태"
+            ],
+            "reason": "데이터 항목 식별 정보다."
+          },
+          {
+            "fact_id": "S152-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "용도: 예약 진행 상태 관리"
+            ],
+            "reason": "데이터 용도 설명이다."
+          },
+          {
+            "fact_id": "S153-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "출처: 시스템의 처리 결과"
+            ],
+            "reason": "데이터 출처 설명이다."
+          },
+          {
+            "fact_id": "S154-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "형식·구조: 승인 대기, 승인, 반려, 취소 중 하나"
+            ],
+            "reason": "허용 상태값 정의이며 상태 전이 조건은 별도 항목이다."
+          },
+          {
+            "fact_id": "S155-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "필수 여부: 필수"
+            ],
+            "reason": "데이터 스키마의 필수 여부다."
+          },
+          {
+            "fact_id": "S156-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "관련 기능: 장비 예약 신청, 예약 신청 취소, 예약 승인, 예약 반려, 예약 내역 조회"
+            ],
+            "reason": "데이터와 기능의 연결 정보다."
+          },
+          {
+            "fact_id": "S157-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "데이터 항목: 반려 사유"
+            ],
+            "reason": "데이터 항목 식별 정보다."
+          },
+          {
+            "fact_id": "S158-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "용도: 반려 결과 안내"
+            ],
+            "reason": "데이터 용도 설명이다."
+          },
+          {
+            "fact_id": "S159-F0",
+            "decision": "missing",
+            "bindings": [
+              {
+                "feature_id": "FEAT-004",
+                "criterion_index": 0,
+                "criterion_quote": "반려 사유를 입력한 경우에만 반려할 수 있다."
+              }
+            ],
+            "missing_feature_ids": [
+              "FEAT-004"
+            ],
+            "source_quotes": [
+              "출처: 장비 관리자 입력"
+            ],
+            "reason": "사유 입력은 기준에 있으나 입력 주체가 장비 관리자임을 명시하지 않는다."
+          },
+          {
+            "fact_id": "S160-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "형식·구조: 문자열"
+            ],
+            "reason": "데이터 스키마 정보다."
+          },
+          {
+            "fact_id": "S161-F0",
+            "decision": "covered",
+            "bindings": [
+              {
+                "feature_id": "FEAT-004",
+                "criterion_index": 0,
+                "criterion_quote": "반려 사유를 입력한 경우에만 반려할 수 있다."
+              }
+            ],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "필수 여부: 반려 시 필수"
+            ],
+            "reason": "반려 사유가 입력되어야만 반려할 수 있도록 기준에 있다."
+          },
+          {
+            "fact_id": "S162-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "관련 기능: 예약 반려"
+            ],
+            "reason": "데이터와 기능의 연결 정보다."
+          },
+          {
+            "fact_id": "S163-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "저장 및 관리 규칙: 사용 종료 일시부터 60일 동안 예약 정보를 보관한 뒤 삭제한다."
+            ],
+            "reason": "예약 정보의 수명 주기 보관·삭제 정책이며 활성 기능의 완료 기준으로 지정되지 않았다."
+          },
+          {
+            "fact_id": "S164-F0",
+            "decision": "covered",
+            "bindings": [
+              {
+                "feature_id": "FEAT-001",
+                "criterion_index": 1,
+                "criterion_quote": "사용 종료 일시는 사용 시작 일시보다 늦어야 한다."
+              }
+            ],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "입력·검증 규칙: 사용 종료 일시는 사용 시작 일시보다 늦어야 한다."
+            ],
+            "reason": "종료 일시가 시작 일시보다 늦어야 한다는 검증 기준이 있다."
+          },
+          {
+            "fact_id": "S165-F0",
+            "decision": "missing",
+            "bindings": [],
+            "missing_feature_ids": [
+              "FEAT-001",
+              "FEAT-002",
+              "FEAT-005"
+            ],
+            "source_quotes": [
+              "신청자 사번은 로그인 계정에서 가져오며 직원이 직접 변경할 수 없다."
+            ],
+            "reason": "계정에서 가져오고 직원이 변경할 수 없다는 조건이 해당 기능들의 완료 기준에 없다."
+          },
+          {
+            "fact_id": "S166-F0",
+            "decision": "missing",
+            "bindings": [],
+            "missing_feature_ids": [
+              "FEAT-003"
+            ],
+            "source_quotes": [
+              "오류 및 데이터 무결성 처리: 승인 충돌 검사와 상태 변경은 하나의 트랜잭션에서 처리하여 동시 승인으로 인한 중복 예약을 방지한다."
+            ],
+            "reason": "동시 승인 시 충돌 검사와 상태 변경을 원자적으로 처리하는 조건이 승인 완료 기준에 없다."
+          },
+          {
+            "fact_id": "S167-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "저장 실패 시 기존 데이터를 유지한다."
+            ],
+            "reason": "특정 활성 기능에 귀속되지 않은 일반 데이터 무결성 규칙이다."
+          },
+          {
+            "fact_id": "S169-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "단계: 1차 출시"
+            ],
+            "reason": "출시 단계 정보다."
+          },
+          {
+            "fact_id": "S170-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "일정: 개발 시작 후 4주 이내"
+            ],
+            "reason": "프로젝트 일정 정보다."
+          },
+          {
+            "fact_id": "S171-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "담당: 기획 및 개발팀"
+            ],
+            "reason": "프로젝트 담당 정보다."
+          },
+          {
+            "fact_id": "S172-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "산출물: PC 웹서비스와 요구사항 명세서"
+            ],
+            "reason": "프로젝트 산출물 정보다."
+          },
+          {
+            "fact_id": "S173-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "단계 완료 기준: 출시 대상 5개 기능의 완료 기준과 권한 및 예외 처리 테스트를 통과한다."
+            ],
+            "reason": "여러 기능을 포괄하는 프로젝트 단계 완료 조건이다."
+          },
+          {
+            "fact_id": "S174-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "출시 전 확인: 정상 신청, 중복 신청, 시간 충돌, 권한 위반, 반려 사유 누락, 상태 전이, 조회 범위를 검증한다."
+            ],
+            "reason": "프로젝트 전체의 출시 전 검증 목록이며 개별 기능 완료 기준이 아니다."
+          },
+          {
+            "fact_id": "S175-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "출시 후 확인: 출시 4주 후 예약 충돌 건수를 집계한다."
+            ],
+            "reason": "프로젝트 수준의 출시 후 지표 확인이다."
+          },
+          {
+            "fact_id": "S176-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "용어: 예약 충돌"
+            ],
+            "reason": "용어 표제다."
+          },
+          {
+            "fact_id": "S177-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "정의: 동일한 장비의 승인된 예약과 다른 예약의 사용 시간이 겹치는 상황"
+            ],
+            "reason": "용어 정의이며 특정 기능의 추가 완료 조건은 아니다."
+          },
+          {
+            "fact_id": "S0-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "요구사항 명세서"
+            ],
+            "reason": "검증된 양식의 제목·섹션 또는 내용 없는 필드"
+          },
+          {
+            "fact_id": "S1-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "[개요]"
+            ],
+            "reason": "검증된 양식의 제목·섹션 또는 내용 없는 필드"
+          },
+          {
+            "fact_id": "S5-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "팀원:"
+            ],
+            "reason": "검증된 양식의 제목·섹션 또는 내용 없는 필드"
+          },
+          {
+            "fact_id": "S8-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "[01 대상 사용자 및 문제]"
+            ],
+            "reason": "검증된 양식의 제목·섹션 또는 내용 없는 필드"
+          },
+          {
+            "fact_id": "S14-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "[02 목표 및 성공 지표]"
+            ],
+            "reason": "검증된 양식의 제목·섹션 또는 내용 없는 필드"
+          },
+          {
+            "fact_id": "S21-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "[03 주요 기능 및 출시 범위]"
+            ],
+            "reason": "검증된 양식의 제목·섹션 또는 내용 없는 필드"
+          },
+          {
+            "fact_id": "S71-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "[04 사용자 흐름 및 화면 구성]"
+            ],
+            "reason": "검증된 양식의 제목·섹션 또는 내용 없는 필드"
+          },
+          {
+            "fact_id": "S92-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "디자인 링크:"
+            ],
+            "reason": "검증된 양식의 제목·섹션 또는 내용 없는 필드"
+          },
+          {
+            "fact_id": "S93-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "[05 기능 정책 및 예외 처리]"
+            ],
+            "reason": "검증된 양식의 제목·섹션 또는 내용 없는 필드"
+          },
+          {
+            "fact_id": "S126-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "[06 데이터 요소 및 처리 규칙]"
+            ],
+            "reason": "검증된 양식의 제목·섹션 또는 내용 없는 필드"
+          },
+          {
+            "fact_id": "S168-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "[07 출시 계획 및 검증]"
+            ],
+            "reason": "검증된 양식의 제목·섹션 또는 내용 없는 필드"
+          },
+          {
+            "fact_id": "S178-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "참고 링크:"
+            ],
+            "reason": "검증된 양식의 제목·섹션 또는 내용 없는 필드"
+          }
+        ],
+        "additional_conditions": []
+      }
+    },
+    {
+      "attempt": 4,
+      "review": {
+        "checks": [
+          {
+            "fact_id": "S0-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "요구사항 명세서"
+            ],
+            "reason": "문서 제목이다."
+          },
+          {
+            "fact_id": "S1-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "[개요]"
+            ],
+            "reason": "섹션 제목이다."
+          },
+          {
+            "fact_id": "S2-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "프로젝트명: 사내 촬영 장비 예약 관리"
+            ],
+            "reason": "프로젝트 식별 정보다."
+          },
+          {
+            "fact_id": "S3-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "프로젝트 유형: 사내 업무용 웹서비스"
+            ],
+            "reason": "프로젝트 유형 정보다."
+          },
+          {
+            "fact_id": "S4-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "팀명: 테스트 기획팀"
+            ],
+            "reason": "작성 팀 정보다."
+          },
+          {
+            "fact_id": "S5-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "팀원:"
+            ],
+            "reason": "내용이 없는 필드다."
+          },
+          {
+            "fact_id": "S6-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "작성일: 2026-12-04"
+            ],
+            "reason": "문서 메타데이터다."
+          },
+          {
+            "fact_id": "S7-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "요약: 직원의 촬영 장비 예약부터 관리자 승인 및 반려까지 한 곳에서 관리하여 중복 예약을 줄인다."
+            ],
+            "reason": "프로젝트 전체 목적 요약이다."
+          },
+          {
+            "fact_id": "S8-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "[01 대상 사용자 및 문제]"
+            ],
+            "reason": "섹션 제목이다."
+          },
+          {
+            "fact_id": "S9-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "대상 사용자: 사내 직원, 장비 관리자"
+            ],
+            "reason": "서비스의 사용자 범위 정보다."
+          },
+          {
+            "fact_id": "S10-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "이용 상황: 직원이 업무용 카메라 또는 마이크를 사용하기 전에 예약한다."
+            ],
+            "reason": "이용 배경이다."
+          },
+          {
+            "fact_id": "S11-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "현재 방식: 사내 메신저로 예약을 신청하고 관리자가 스프레드시트에 기록한다."
+            ],
+            "reason": "현재 업무 방식에 관한 배경이다."
+          },
+          {
+            "fact_id": "S12-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "문제점: 예약 일정이 겹치거나 신청 처리 결과를 확인하기 어렵다."
+            ],
+            "reason": "문제 상황에 관한 배경이다."
+          },
+          {
+            "fact_id": "S13-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "문제의 근거: 가상 테스트 사례로 최근 4주간 예약 충돌 12건이 발생했다고 가정한다."
+            ],
+            "reason": "프로젝트 배경의 가상 수치다."
+          },
+          {
+            "fact_id": "S14-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "[02 목표 및 성공 지표]"
+            ],
+            "reason": "섹션 제목이다."
+          },
+          {
+            "fact_id": "S15-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "기대하는 변화: 예약 충돌을 줄이고 직원이 자신의 신청 상태를 직접 확인할 수 있게 한다."
+            ],
+            "reason": "프로젝트 전체 기대 효과다."
+          },
+          {
+            "fact_id": "S16-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "지표: 4주간 예약 충돌 건수"
+            ],
+            "reason": "프로젝트 수준의 성공 지표다."
+          },
+          {
+            "fact_id": "S17-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "현재값: 12건"
+            ],
+            "reason": "프로젝트 지표의 현재값이다."
+          },
+          {
+            "fact_id": "S18-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "목표값: 3건 이하"
+            ],
+            "reason": "프로젝트 수준의 목표 지표다."
+          },
+          {
+            "fact_id": "S19-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "측정 방법: 관리자가 예약 충돌 이력을 집계한다."
+            ],
+            "reason": "프로젝트 지표의 측정 방법이다."
+          },
+          {
+            "fact_id": "S20-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "확인 시점: 출시 4주 후"
+            ],
+            "reason": "프로젝트 수준의 지표 확인 일정이다."
+          },
+          {
+            "fact_id": "S21-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "[03 주요 기능 및 출시 범위]"
+            ],
+            "reason": "섹션 제목이다."
+          },
+          {
+            "fact_id": "S22-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "기능명: 장비 예약 신청"
+            ],
+            "reason": "기능 식별 정보다."
+          },
+          {
+            "fact_id": "S23-F0",
+            "decision": "missing",
+            "bindings": [
+              {
+                "feature_id": "FEAT-001",
+                "criterion_index": 0,
+                "criterion_quote": "필수 입력 항목이 모두 유효하면 신청 내역이 한 건 저장된다."
+              },
+              {
+                "feature_id": "FEAT-001",
+                "criterion_index": 2,
+                "criterion_quote": "저장 결과와 승인 대기 상태를 신청자에게 표시한다."
+              }
+            ],
+            "missing_feature_ids": [
+              "FEAT-001"
+            ],
+            "source_quotes": [
+              "핵심 동작: 직원이 장비 코드, 사용 시작 일시, 사용 종료 일시를 입력하여 예약을 신청하면 승인 대기 상태로 저장한다."
+            ],
+            "reason": "저장과 승인 대기 표시 기준은 있으나 저장된 예약의 초기 상태가 승인 대기임을 완료 기준에서 확인하지 않는다."
+          },
+          {
+            "fact_id": "S24-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "출시 포함: 포함"
+            ],
+            "reason": "출시 범위 정보다."
+          },
+          {
+            "fact_id": "S25-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "우선순위: P0"
+            ],
+            "reason": "우선순위 정보다."
+          },
+          {
+            "fact_id": "S26-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "완료 기준:"
+            ],
+            "reason": "표제이며 독립 검증 조건이 없다."
+          },
+          {
+            "fact_id": "S27-F0",
+            "decision": "covered",
+            "bindings": [
+              {
+                "feature_id": "FEAT-001",
+                "criterion_index": 0,
+                "criterion_quote": "필수 입력 항목이 모두 유효하면 신청 내역이 한 건 저장된다."
+              }
+            ],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "- 필수 입력 항목이 모두 유효하면 신청 내역이 한 건 저장된다."
+            ],
+            "reason": "유효한 필수 입력에 대한 저장 결과가 기준에 있다."
+          },
+          {
+            "fact_id": "S28-F0",
+            "decision": "covered",
+            "bindings": [
+              {
+                "feature_id": "FEAT-001",
+                "criterion_index": 2,
+                "criterion_quote": "저장 결과와 승인 대기 상태를 신청자에게 표시한다."
+              }
+            ],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "- 저장 결과와 승인 대기 상태를 신청자에게 표시한다."
+            ],
+            "reason": "신청자에게 저장 결과와 승인 대기 상태를 표시한다."
+          },
+          {
+            "fact_id": "S29-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "기능명: 예약 신청 취소"
+            ],
+            "reason": "기능 식별 정보다."
+          },
+          {
+            "fact_id": "S30-F0",
+            "decision": "covered",
+            "bindings": [
+              {
+                "feature_id": "FEAT-002",
+                "criterion_index": 0,
+                "criterion_quote": "본인의 승인 대기 예약만 취소할 수 있다."
+              }
+            ],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "핵심 동작: 직원이 자신의 승인 대기 상태 예약을 취소한다."
+            ],
+            "reason": "본인의 승인 대기 예약을 취소하도록 기준에 명시되어 있다."
+          },
+          {
+            "fact_id": "S31-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "출시 포함: 포함"
+            ],
+            "reason": "출시 범위 정보다."
+          },
+          {
+            "fact_id": "S32-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "우선순위: P0"
+            ],
+            "reason": "우선순위 정보다."
+          },
+          {
+            "fact_id": "S33-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "완료 기준:"
+            ],
+            "reason": "표제이며 독립 검증 조건이 없다."
+          },
+          {
+            "fact_id": "S34-F0",
+            "decision": "covered",
+            "bindings": [
+              {
+                "feature_id": "FEAT-002",
+                "criterion_index": 0,
+                "criterion_quote": "본인의 승인 대기 예약만 취소할 수 있다."
+              }
+            ],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "- 본인의 승인 대기 예약만 취소할 수 있다."
+            ],
+            "reason": "예약 소유자와 승인 대기 상태의 취소 경계가 기준에 있다."
+          },
+          {
+            "fact_id": "S35-F0",
+            "decision": "covered",
+            "bindings": [
+              {
+                "feature_id": "FEAT-002",
+                "criterion_index": 1,
+                "criterion_quote": "취소에 성공하면 상태를 취소로 변경하고 결과를 표시한다."
+              }
+            ],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "- 취소에 성공하면 상태를 취소로 변경하고 결과를 표시한다."
+            ],
+            "reason": "취소 성공 시 상태 변경과 결과 표시가 기준에 있다."
+          },
+          {
+            "fact_id": "S36-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "기능명: 예약 승인"
+            ],
+            "reason": "기능 식별 정보다."
+          },
+          {
+            "fact_id": "S37-F0",
+            "decision": "missing",
+            "bindings": [],
+            "missing_feature_ids": [
+              "FEAT-003"
+            ],
+            "source_quotes": [
+              "핵심 동작: 장비 관리자가 승인 대기 예약을 승인한다."
+            ],
+            "reason": "관리자 주체와 승인 대기 상태의 처리 대상 조건이 완료 기준에 없다."
+          },
+          {
+            "fact_id": "S38-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "출시 포함: 포함"
+            ],
+            "reason": "출시 범위 정보다."
+          },
+          {
+            "fact_id": "S39-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "우선순위: P0"
+            ],
+            "reason": "우선순위 정보다."
+          },
+          {
+            "fact_id": "S40-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "완료 기준:"
+            ],
+            "reason": "표제이며 독립 검증 조건이 없다."
+          },
+          {
+            "fact_id": "S41-F0",
+            "decision": "covered",
+            "bindings": [
+              {
+                "feature_id": "FEAT-003",
+                "criterion_index": 0,
+                "criterion_quote": "같은 장비에 이미 승인된 예약과 사용 시간이 겹치지 않을 때만 승인할 수 있다."
+              }
+            ],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "- 같은 장비에 이미 승인된 예약과 사용 시간이 겹치지 않을 때만 승인할 수 있다."
+            ],
+            "reason": "동일 장비의 승인 예약과 시간 충돌이 없을 때만 승인하도록 기준에 있다."
+          },
+          {
+            "fact_id": "S42-F0",
+            "decision": "covered",
+            "bindings": [
+              {
+                "feature_id": "FEAT-003",
+                "criterion_index": 1,
+                "criterion_quote": "승인에 성공하면 상태를 승인으로 변경한다."
+              }
+            ],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "- 승인에 성공하면 상태를 승인으로 변경한다."
+            ],
+            "reason": "승인 성공 후 상태 변경이 기준에 있다."
+          },
+          {
+            "fact_id": "S43-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "기능명: 예약 반려"
+            ],
+            "reason": "기능 식별 정보다."
+          },
+          {
+            "fact_id": "S44-F0",
+            "decision": "missing",
+            "bindings": [
+              {
+                "feature_id": "FEAT-004",
+                "criterion_index": 0,
+                "criterion_quote": "반려 사유를 입력한 경우에만 반려할 수 있다."
+              }
+            ],
+            "missing_feature_ids": [
+              "FEAT-004"
+            ],
+            "source_quotes": [
+              "핵심 동작: 장비 관리자가 반려 사유를 입력하여 승인 대기 예약을 반려한다."
+            ],
+            "reason": "사유 입력은 기준에 있으나 관리자 주체와 승인 대기 상태 조건이 없다."
+          },
+          {
+            "fact_id": "S45-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "출시 포함: 포함"
+            ],
+            "reason": "출시 범위 정보다."
+          },
+          {
+            "fact_id": "S46-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "우선순위: P0"
+            ],
+            "reason": "우선순위 정보다."
+          },
+          {
+            "fact_id": "S47-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "완료 기준:"
+            ],
+            "reason": "표제이며 독립 검증 조건이 없다."
+          },
+          {
+            "fact_id": "S48-F0",
+            "decision": "covered",
+            "bindings": [
+              {
+                "feature_id": "FEAT-004",
+                "criterion_index": 0,
+                "criterion_quote": "반려 사유를 입력한 경우에만 반려할 수 있다."
+              }
+            ],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "- 반려 사유를 입력한 경우에만 반려할 수 있다."
+            ],
+            "reason": "반려 사유 입력이 반려 가능 조건이다."
+          },
+          {
+            "fact_id": "S49-F0",
+            "decision": "covered",
+            "bindings": [
+              {
+                "feature_id": "FEAT-004",
+                "criterion_index": 1,
+                "criterion_quote": "반려에 성공하면 상태와 반려 사유를 신청자에게 표시한다."
+              }
+            ],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "- 반려에 성공하면 상태와 반려 사유를 신청자에게 표시한다."
+            ],
+            "reason": "반려 성공 후 상태와 사유를 신청자에게 표시하도록 기준에 있다."
+          },
+          {
+            "fact_id": "S50-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "기능명: 예약 내역 조회"
+            ],
+            "reason": "기능 식별 정보다."
+          },
+          {
+            "fact_id": "S51-F0",
+            "decision": "missing",
+            "bindings": [
+              {
+                "feature_id": "FEAT-005",
+                "criterion_index": 0,
+                "criterion_quote": "역할별 조회 권한에 맞는 예약만 표시한다."
+              }
+            ],
+            "missing_feature_ids": [
+              "FEAT-005"
+            ],
+            "source_quotes": [
+              "핵심 동작: 직원은 자신의 예약 내역을 조회하고 장비 관리자는 전체 예약 내역을 조회한다."
+            ],
+            "reason": "역할별 권한 기준은 있으나 직원의 본인 예약 및 관리자의 전체 예약 범위를 구체적으로 확정하지 않는다."
+          },
+          {
+            "fact_id": "S52-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "출시 포함: 포함"
+            ],
+            "reason": "출시 범위 정보다."
+          },
+          {
+            "fact_id": "S53-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "우선순위: P0"
+            ],
+            "reason": "우선순위 정보다."
+          },
+          {
+            "fact_id": "S54-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "완료 기준:"
+            ],
+            "reason": "표제이며 독립 검증 조건이 없다."
+          },
+          {
+            "fact_id": "S55-F0",
+            "decision": "covered",
+            "bindings": [
+              {
+                "feature_id": "FEAT-005",
+                "criterion_index": 0,
+                "criterion_quote": "역할별 조회 권한에 맞는 예약만 표시한다."
+              }
+            ],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "- 역할별 조회 권한에 맞는 예약만 표시한다."
+            ],
+            "reason": "조회 결과를 역할별 권한 범위로 제한한다."
+          },
+          {
+            "fact_id": "S56-F0",
+            "decision": "covered",
+            "bindings": [
+              {
+                "feature_id": "FEAT-005",
+                "criterion_index": 1,
+                "criterion_quote": "장비 코드, 사용 시작 및 종료 일시, 예약 상태를 표시한다."
+              }
+            ],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "- 장비 코드, 사용 시작 및 종료 일시, 예약 상태를 표시한다."
+            ],
+            "reason": "요구된 조회 표시 항목이 기준에 있다."
+          },
+          {
+            "fact_id": "S57-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "제외할 범위: 장비 반납 관리, 결제, 자동 알림, 모바일 앱"
+            ],
+            "reason": "프로젝트에서 제외한 범위다."
+          },
+          {
+            "fact_id": "S58-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "지원 플랫폼: PC 웹"
+            ],
+            "reason": "서비스의 플랫폼 범위다."
+          },
+          {
+            "fact_id": "S59-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "기술 영역: 프론트엔드"
+            ],
+            "reason": "기술 구성 정보다."
+          },
+          {
+            "fact_id": "S60-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "사용 기술: React"
+            ],
+            "reason": "기술 선택 정보다."
+          },
+          {
+            "fact_id": "S61-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "선택 이유: 예약 목록과 입력 화면을 컴포넌트로 구성하기 위해 사용한다."
+            ],
+            "reason": "기술 선택 이유다."
+          },
+          {
+            "fact_id": "S62-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "기술 영역: 백엔드"
+            ],
+            "reason": "기술 구성 정보다."
+          },
+          {
+            "fact_id": "S63-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "사용 기술: FastAPI"
+            ],
+            "reason": "기술 선택 정보다."
+          },
+          {
+            "fact_id": "S64-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "선택 이유: 예약 처리 및 권한 검사 API를 구현하기 위해 사용한다."
+            ],
+            "reason": "기술 선택 이유다."
+          },
+          {
+            "fact_id": "S65-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "기술 영역: 데이터베이스"
+            ],
+            "reason": "기술 구성 정보다."
+          },
+          {
+            "fact_id": "S66-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "사용 기술: PostgreSQL"
+            ],
+            "reason": "기술 선택 정보다."
+          },
+          {
+            "fact_id": "S67-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "선택 이유: 예약 정보와 상태를 관계형 데이터로 관리하기 위해 사용한다."
+            ],
+            "reason": "기술 선택 이유다."
+          },
+          {
+            "fact_id": "S68-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "구성 요소 및 외부 연동: 사내 계정 로그인 연동."
+            ],
+            "reason": "서비스 수준의 연동 구성 정보다."
+          },
+          {
+            "fact_id": "S69-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "구체적인 인증 연동 방식은 미정이다."
+            ],
+            "reason": "인증 연동 방식이 미정이다."
+          },
+          {
+            "fact_id": "S70-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "접근·설치 및 실행: 사내 PC 브라우저에서 회사 계정으로 로그인하여 이용한다."
+            ],
+            "reason": "서비스 접근 환경 설명이다."
+          },
+          {
+            "fact_id": "S71-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "[04 사용자 흐름 및 화면 구성]"
+            ],
+            "reason": "섹션 제목이다."
+          },
+          {
+            "fact_id": "S72-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "사용 흐름: 직원은 로그인 후 장비 예약을 신청하고 자신의 신청 상태를 확인한다."
+            ],
+            "reason": "사용 흐름의 요약이다."
+          },
+          {
+            "fact_id": "S73-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "관리자는 승인 대기 목록에서 신청을 승인하거나 반려한다."
+            ],
+            "reason": "사용 흐름의 요약이다."
+          },
+          {
+            "fact_id": "S74-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "화면: 예약 신청 화면"
+            ],
+            "reason": "화면 식별 정보다."
+          },
+          {
+            "fact_id": "S75-F0",
+            "decision": "missing",
+            "bindings": [],
+            "missing_feature_ids": [
+              "FEAT-001"
+            ],
+            "source_quotes": [
+              "표시 정보: 장비 목록, 예약 입력 항목"
+            ],
+            "reason": "신청 화면에 장비 목록과 예약 입력 항목을 표시한다는 완료 기준이 없다."
+          },
+          {
+            "fact_id": "S76-F0",
+            "decision": "missing",
+            "bindings": [],
+            "missing_feature_ids": [
+              "FEAT-001"
+            ],
+            "source_quotes": [
+              "입력 항목: 장비 코드, 사용 시작 일시, 사용 종료 일시"
+            ],
+            "reason": "완료 기준에서 필수 입력의 구체 항목을 확인할 수 없다."
+          },
+          {
+            "fact_id": "S77-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "사용자 행동: 예약 신청 버튼을 누른다."
+            ],
+            "reason": "화면 흐름상의 사용자 행동 설명이다."
+          },
+          {
+            "fact_id": "S78-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "다음 화면: 예약 내역 화면"
+            ],
+            "reason": "화면 흐름 정보다."
+          },
+          {
+            "fact_id": "S79-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "관련 기능: 장비 예약 신청"
+            ],
+            "reason": "기능 연결 정보다."
+          },
+          {
+            "fact_id": "S80-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "화면: 예약 내역 화면"
+            ],
+            "reason": "화면 식별 정보다."
+          },
+          {
+            "fact_id": "S81-F0",
+            "decision": "missing",
+            "bindings": [
+              {
+                "feature_id": "FEAT-005",
+                "criterion_index": 1,
+                "criterion_quote": "장비 코드, 사용 시작 및 종료 일시, 예약 상태를 표시한다."
+              }
+            ],
+            "missing_feature_ids": [
+              "FEAT-005"
+            ],
+            "source_quotes": [
+              "표시 정보: 장비 코드, 사용 시작 및 종료 일시, 상태, 반려 사유"
+            ],
+            "reason": "기준에 반려 사유 표시가 없다."
+          },
+          {
+            "fact_id": "S82-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "입력 항목: 없음"
+            ],
+            "reason": "화면 구성 정보이며 기능 완료 조건이 아니다."
+          },
+          {
+            "fact_id": "S83-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "사용자 행동: 자신의 승인 대기 예약을 선택하여 취소한다."
+            ],
+            "reason": "화면 흐름상의 사용자 행동이다."
+          },
+          {
+            "fact_id": "S84-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "다음 화면: 갱신된 예약 내역 화면"
+            ],
+            "reason": "화면 흐름 정보다."
+          },
+          {
+            "fact_id": "S85-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "관련 기능: 예약 내역 조회, 예약 신청 취소"
+            ],
+            "reason": "기능 연결 정보다."
+          },
+          {
+            "fact_id": "S86-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "화면: 관리자 예약 관리 화면"
+            ],
+            "reason": "화면 식별 정보다."
+          },
+          {
+            "fact_id": "S87-F0",
+            "decision": "missing",
+            "bindings": [
+              {
+                "feature_id": "FEAT-005",
+                "criterion_index": 0,
+                "criterion_quote": "역할별 조회 권한에 맞는 예약만 표시한다."
+              },
+              {
+                "feature_id": "FEAT-005",
+                "criterion_index": 1,
+                "criterion_quote": "장비 코드, 사용 시작 및 종료 일시, 예약 상태를 표시한다."
+              }
+            ],
+            "missing_feature_ids": [
+              "FEAT-005"
+            ],
+            "source_quotes": [
+              "표시 정보: 전체 예약 내역, 신청자 사번, 예약 상태"
+            ],
+            "reason": "전체 예약 및 상태 표시는 일부 기준에 연결되지만 신청자 사번 표시가 없다."
+          },
+          {
+            "fact_id": "S88-F0",
+            "decision": "missing",
+            "bindings": [
+              {
+                "feature_id": "FEAT-004",
+                "criterion_index": 0,
+                "criterion_quote": "반려 사유를 입력한 경우에만 반려할 수 있다."
+              }
+            ],
+            "missing_feature_ids": [
+              "FEAT-004"
+            ],
+            "source_quotes": [
+              "입력 항목: 반려 사유"
+            ],
+            "reason": "반려 사유 입력은 기준에 있으나 관리자 화면의 입력 항목이라는 조건이 없다."
+          },
+          {
+            "fact_id": "S89-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "사용자 행동: 승인 대기 예약을 승인하거나 반려한다."
+            ],
+            "reason": "화면 흐름상의 사용자 행동이다."
+          },
+          {
+            "fact_id": "S90-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "다음 화면: 갱신된 관리자 예약 관리 화면"
+            ],
+            "reason": "화면 흐름 정보다."
+          },
+          {
+            "fact_id": "S91-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "관련 기능: 예약 승인, 예약 반려, 예약 내역 조회"
+            ],
+            "reason": "기능 연결 정보다."
+          },
+          {
+            "fact_id": "S92-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "디자인 링크:"
+            ],
+            "reason": "내용이 없는 필드다."
+          },
+          {
+            "fact_id": "S93-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "[05 기능 정책 및 예외 처리]"
+            ],
+            "reason": "섹션 제목이다."
+          },
+          {
+            "fact_id": "S94-F0",
+            "decision": "missing",
+            "bindings": [],
+            "missing_feature_ids": [
+              "FEAT-001",
+              "FEAT-002",
+              "FEAT-003",
+              "FEAT-004",
+              "FEAT-005"
+            ],
+            "source_quotes": [
+              "이용 조건 및 권한: 로그인한 직원과 장비 관리자만 이용할 수 있다."
+            ],
+            "reason": "활성 기능 전반에서 로그인한 직원 또는 장비 관리자만 이용하도록 제한하는 완료 기준이 없다."
+          },
+          {
+            "fact_id": "S95-F0",
+            "decision": "missing",
+            "bindings": [
+              {
+                "feature_id": "FEAT-002",
+                "criterion_index": 0,
+                "criterion_quote": "본인의 승인 대기 예약만 취소할 수 있다."
+              },
+              {
+                "feature_id": "FEAT-005",
+                "criterion_index": 0,
+                "criterion_quote": "역할별 조회 권한에 맞는 예약만 표시한다."
+              }
+            ],
+            "missing_feature_ids": [
+              "FEAT-001",
+              "FEAT-002",
+              "FEAT-003",
+              "FEAT-004",
+              "FEAT-005"
+            ],
+            "source_quotes": [
+              "직원은 자신의 신청 및 조회와 취소만 가능하며 승인 및 반려는 장비 관리자만 가능하다."
+            ],
+            "reason": "일부 소유자·역할 경계는 있으나 직원과 관리자의 허용 동작 전체가 완료 기준에 반영되지 않았다."
+          },
+          {
+            "fact_id": "S96-F0",
+            "decision": "missing",
+            "bindings": [
+              {
+                "feature_id": "FEAT-001",
+                "criterion_index": 2,
+                "criterion_quote": "저장 결과와 승인 대기 상태를 신청자에게 표시한다."
+              }
+            ],
+            "missing_feature_ids": [
+              "FEAT-001"
+            ],
+            "source_quotes": [
+              "동작 규칙 및 상태 변화: 최초 상태는 승인 대기이다."
+            ],
+            "reason": "승인 대기 상태의 표시만 있고 저장되는 예약의 최초 상태 조건은 없다."
+          },
+          {
+            "fact_id": "S97-F0",
+            "decision": "missing",
+            "bindings": [
+              {
+                "feature_id": "FEAT-002",
+                "criterion_index": 0,
+                "criterion_quote": "본인의 승인 대기 예약만 취소할 수 있다."
+              }
+            ],
+            "missing_feature_ids": [
+              "FEAT-003",
+              "FEAT-004"
+            ],
+            "source_quotes": [
+              "승인 대기에서 승인, 반려, 취소 중 하나로 변경할 수 있다."
+            ],
+            "reason": "취소 대상의 승인 대기 조건은 있으나 승인 및 반려의 허용 상태 전이 조건이 없다."
+          },
+          {
+            "fact_id": "S98-F0",
+            "decision": "missing",
+            "bindings": [],
+            "missing_feature_ids": [
+              "FEAT-002",
+              "FEAT-003",
+              "FEAT-004"
+            ],
+            "source_quotes": [
+              "승인, 반려, 취소 상태에서는 다시 상태를 변경할 수 없다."
+            ],
+            "reason": "종결 상태에서 추가 상태 변경을 막는 조건이 해당 기능의 완료 기준에 없다."
+          },
+          {
+            "fact_id": "S99-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "취소 가능한 마감 시점은 미정이다."
+            ],
+            "reason": "취소 마감 시점이 미정이다."
+          },
+          {
+            "fact_id": "S100-F0",
+            "decision": "missing",
+            "bindings": [],
+            "missing_feature_ids": [
+              "FEAT-001"
+            ],
+            "source_quotes": [
+              "발생 상황: 필수 입력 항목 누락"
+            ],
+            "reason": "필수 입력 누락 상황의 완료 기준이 없다."
+          },
+          {
+            "fact_id": "S101-F0",
+            "decision": "missing",
+            "bindings": [
+              {
+                "feature_id": "FEAT-001",
+                "criterion_index": 0,
+                "criterion_quote": "필수 입력 항목이 모두 유효하면 신청 내역이 한 건 저장된다."
+              }
+            ],
+            "missing_feature_ids": [
+              "FEAT-001"
+            ],
+            "source_quotes": [
+              "시스템 처리: 예약을 저장하지 않는다."
+            ],
+            "reason": "유효 입력의 저장 성공은 있으나 필수 입력 누락 시 저장하지 않는 부정 조건이 없다."
+          },
+          {
+            "fact_id": "S102-F0",
+            "decision": "missing",
+            "bindings": [],
+            "missing_feature_ids": [
+              "FEAT-001"
+            ],
+            "source_quotes": [
+              "사용자 안내: 누락된 항목을 입력해 달라고 안내한다."
+            ],
+            "reason": "누락 항목 안내 기준이 없다."
+          },
+          {
+            "fact_id": "S103-F0",
+            "decision": "missing",
+            "bindings": [],
+            "missing_feature_ids": [
+              "FEAT-001"
+            ],
+            "source_quotes": [
+              "복구 방법: 누락 항목을 입력하고 다시 신청한다."
+            ],
+            "reason": "누락 입력 후 재신청 경로가 기준에 없다."
+          },
+          {
+            "fact_id": "S104-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "관련 기능: 장비 예약 신청"
+            ],
+            "reason": "기능 연결 정보다."
+          },
+          {
+            "fact_id": "S105-F0",
+            "decision": "covered",
+            "bindings": [
+              {
+                "feature_id": "FEAT-001",
+                "criterion_index": 3,
+                "criterion_quote": "같은 직원이 같은 장비와 동일한 시작 및 종료 일시로 승인 대기 또는 승인 상태의 예약을 다시 신청하면 신규 예약을 저장하지 않는다."
+              }
+            ],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "발생 상황: 같은 직원이 같은 장비와 동일한 시작 및 종료 일시로 승인 대기 또는 승인 상태의 예약을 다시 신청한다."
+            ],
+            "reason": "재신청 직원, 장비, 시간 및 기존 상태가 기준에 포함되어 있다."
+          },
+          {
+            "fact_id": "S106-F0",
+            "decision": "missing",
+            "bindings": [
+              {
+                "feature_id": "FEAT-001",
+                "criterion_index": 3,
+                "criterion_quote": "같은 직원이 같은 장비와 동일한 시작 및 종료 일시로 승인 대기 또는 승인 상태의 예약을 다시 신청하면 신규 예약을 저장하지 않는다."
+              }
+            ],
+            "missing_feature_ids": [
+              "FEAT-001"
+            ],
+            "source_quotes": [
+              "시스템 처리: 기존 예약을 유지하고 신규 예약을 저장하지 않는다."
+            ],
+            "reason": "신규 저장 방지는 있으나 기존 예약을 유지한다는 결과는 없다."
+          },
+          {
+            "fact_id": "S107-F0",
+            "decision": "missing",
+            "bindings": [],
+            "missing_feature_ids": [
+              "FEAT-001"
+            ],
+            "source_quotes": [
+              "사용자 안내: 중복 예약이라고 안내한다."
+            ],
+            "reason": "중복 신청 시 사용자 안내 기준이 없다."
+          },
+          {
+            "fact_id": "S108-F0",
+            "decision": "missing",
+            "bindings": [],
+            "missing_feature_ids": [
+              "FEAT-001"
+            ],
+            "source_quotes": [
+              "복구 방법: 기존 예약을 확인하거나 다른 사용 시간으로 신청한다."
+            ],
+            "reason": "기존 예약 확인 또는 다른 시간으로 재신청하는 복구 경로가 없다."
+          },
+          {
+            "fact_id": "S109-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "관련 기능: 장비 예약 신청"
+            ],
+            "reason": "기능 연결 정보다."
+          },
+          {
+            "fact_id": "S110-F0",
+            "decision": "covered",
+            "bindings": [
+              {
+                "feature_id": "FEAT-003",
+                "criterion_index": 0,
+                "criterion_quote": "같은 장비에 이미 승인된 예약과 사용 시간이 겹치지 않을 때만 승인할 수 있다."
+              }
+            ],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "발생 상황: 승인하려는 예약의 시간이 동일 장비의 승인된 예약 시간과 겹친다."
+            ],
+            "reason": "동일 장비의 승인 예약과 시간 중첩 여부를 승인 조건으로 확인한다."
+          },
+          {
+            "fact_id": "S111-F0",
+            "decision": "missing",
+            "bindings": [
+              {
+                "feature_id": "FEAT-003",
+                "criterion_index": 0,
+                "criterion_quote": "같은 장비에 이미 승인된 예약과 사용 시간이 겹치지 않을 때만 승인할 수 있다."
+              }
+            ],
+            "missing_feature_ids": [
+              "FEAT-003"
+            ],
+            "source_quotes": [
+              "시스템 처리: 승인을 차단하고 승인 대기 상태를 유지한다."
+            ],
+            "reason": "충돌 시 승인 차단은 있으나 승인 대기 상태를 유지한다는 결과가 없다."
+          },
+          {
+            "fact_id": "S112-F0",
+            "decision": "missing",
+            "bindings": [],
+            "missing_feature_ids": [
+              "FEAT-003"
+            ],
+            "source_quotes": [
+              "사용자 안내: 승인된 예약과 시간이 겹친다고 안내한다."
+            ],
+            "reason": "충돌에 대한 사용자 안내 기준이 없다."
+          },
+          {
+            "fact_id": "S113-F0",
+            "decision": "missing",
+            "bindings": [],
+            "missing_feature_ids": [
+              "FEAT-003",
+              "FEAT-004"
+            ],
+            "source_quotes": [
+              "복구 방법: 관리자가 다른 예약을 검토하거나 해당 신청을 반려한다."
+            ],
+            "reason": "다른 예약 검토 또는 신청 반려라는 복구 경로가 기준에 없다."
+          },
+          {
+            "fact_id": "S114-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "관련 기능: 예약 승인"
+            ],
+            "reason": "기능 연결 정보다."
+          },
+          {
+            "fact_id": "S115-F0",
+            "decision": "missing",
+            "bindings": [],
+            "missing_feature_ids": [
+              "FEAT-003",
+              "FEAT-004"
+            ],
+            "source_quotes": [
+              "발생 상황: 장비 관리자가 아닌 사용자가 승인 또는 반려를 요청한다."
+            ],
+            "reason": "관리자가 아닌 사용자의 승인·반려 요청을 제한하는 완료 기준이 없다."
+          },
+          {
+            "fact_id": "S116-F0",
+            "decision": "missing",
+            "bindings": [],
+            "missing_feature_ids": [
+              "FEAT-003",
+              "FEAT-004"
+            ],
+            "source_quotes": [
+              "시스템 처리: 요청을 거부하고 기존 상태를 유지한다."
+            ],
+            "reason": "권한 위반 요청 거절 및 상태 유지 조건이 없다."
+          },
+          {
+            "fact_id": "S117-F0",
+            "decision": "missing",
+            "bindings": [],
+            "missing_feature_ids": [
+              "FEAT-003",
+              "FEAT-004"
+            ],
+            "source_quotes": [
+              "사용자 안내: 처리 권한이 없다고 안내한다."
+            ],
+            "reason": "권한 위반 시 사용자 안내 기준이 없다."
+          },
+          {
+            "fact_id": "S118-F0",
+            "decision": "missing",
+            "bindings": [],
+            "missing_feature_ids": [
+              "FEAT-003",
+              "FEAT-004"
+            ],
+            "source_quotes": [
+              "복구 방법: 장비 관리자에게 처리를 요청한다."
+            ],
+            "reason": "권한이 없는 사용자의 복구 경로가 기준에 없다."
+          },
+          {
+            "fact_id": "S119-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "관련 기능: 예약 승인, 예약 반려"
+            ],
+            "reason": "기능 연결 정보다."
+          },
+          {
+            "fact_id": "S120-F0",
+            "decision": "covered",
+            "bindings": [
+              {
+                "feature_id": "FEAT-004",
+                "criterion_index": 0,
+                "criterion_quote": "반려 사유를 입력한 경우에만 반려할 수 있다."
+              }
+            ],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "발생 상황: 반려 사유 없이 반려를 요청한다."
+            ],
+            "reason": "사유 입력이 있을 때만 반려 가능하도록 기준에 있다."
+          },
+          {
+            "fact_id": "S121-F0",
+            "decision": "missing",
+            "bindings": [
+              {
+                "feature_id": "FEAT-004",
+                "criterion_index": 0,
+                "criterion_quote": "반려 사유를 입력한 경우에만 반려할 수 있다."
+              }
+            ],
+            "missing_feature_ids": [
+              "FEAT-004"
+            ],
+            "source_quotes": [
+              "시스템 처리: 상태를 변경하지 않는다."
+            ],
+            "reason": "사유 없이 반려할 수 없지만 상태를 유지한다는 결과가 기준에 없다."
+          },
+          {
+            "fact_id": "S122-F0",
+            "decision": "missing",
+            "bindings": [],
+            "missing_feature_ids": [
+              "FEAT-004"
+            ],
+            "source_quotes": [
+              "사용자 안내: 반려 사유가 필요하다고 안내한다."
+            ],
+            "reason": "사유 누락 시 사용자 안내 기준이 없다."
+          },
+          {
+            "fact_id": "S123-F0",
+            "decision": "missing",
+            "bindings": [],
+            "missing_feature_ids": [
+              "FEAT-004"
+            ],
+            "source_quotes": [
+              "복구 방법: 반려 사유를 입력하여 다시 요청한다."
+            ],
+            "reason": "사유 입력 후 재요청하는 복구 경로가 없다."
+          },
+          {
+            "fact_id": "S124-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "관련 기능: 예약 반려"
+            ],
+            "reason": "기능 연결 정보다."
+          },
+          {
+            "fact_id": "S125-F0",
+            "decision": "missing",
+            "bindings": [],
+            "missing_feature_ids": [
+              "FEAT-001",
+              "FEAT-003"
+            ],
+            "source_quotes": [
+              "추가 고려 사항: 사용 시작 일시와 종료 일시는 분 단위로 관리한다."
+            ],
+            "reason": "신청 및 승인 기능의 분 단위 시간 관리 조건이 완료 기준에 없다."
+          },
+          {
+            "fact_id": "S126-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "[06 데이터 요소 및 처리 규칙]"
+            ],
+            "reason": "섹션 제목이다."
+          },
+          {
+            "fact_id": "S127-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "데이터 항목: 장비 코드"
+            ],
+            "reason": "데이터 항목 식별 정보다."
+          },
+          {
+            "fact_id": "S128-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "용도: 예약 대상 장비 식별"
+            ],
+            "reason": "데이터 용도 설명이다."
+          },
+          {
+            "fact_id": "S129-F0",
+            "decision": "missing",
+            "bindings": [],
+            "missing_feature_ids": [
+              "FEAT-001"
+            ],
+            "source_quotes": [
+              "출처: 직원이 등록된 장비 목록에서 선택"
+            ],
+            "reason": "등록된 장비 목록에서 장비 코드를 선택한다는 조건이 기준에 없다."
+          },
+          {
+            "fact_id": "S130-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "형식·구조: 문자열"
+            ],
+            "reason": "데이터 스키마 정보다."
+          },
+          {
+            "fact_id": "S131-F0",
+            "decision": "missing",
+            "bindings": [
+              {
+                "feature_id": "FEAT-001",
+                "criterion_index": 0,
+                "criterion_quote": "필수 입력 항목이 모두 유효하면 신청 내역이 한 건 저장된다."
+              }
+            ],
+            "missing_feature_ids": [
+              "FEAT-001"
+            ],
+            "source_quotes": [
+              "필수 여부: 필수"
+            ],
+            "reason": "일반적인 필수 입력 기준은 있으나 장비 코드가 필수임을 특정하지 않는다."
+          },
+          {
+            "fact_id": "S132-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "관련 기능: 장비 예약 신청, 예약 내역 조회"
+            ],
+            "reason": "데이터와 기능의 연결 정보다."
+          },
+          {
+            "fact_id": "S133-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "데이터 항목: 사용 시작 일시"
+            ],
+            "reason": "데이터 항목 식별 정보다."
+          },
+          {
+            "fact_id": "S134-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "용도: 예약 시작 시간 확인 및 충돌 검사"
+            ],
+            "reason": "데이터 용도 설명이며 충돌 조건은 별도 기준에 있다."
+          },
+          {
+            "fact_id": "S135-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "출처: 직원 입력"
+            ],
+            "reason": "데이터 출처 설명이다."
+          },
+          {
+            "fact_id": "S136-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "형식·구조: 날짜와 시각"
+            ],
+            "reason": "데이터 스키마 정보다."
+          },
+          {
+            "fact_id": "S137-F0",
+            "decision": "missing",
+            "bindings": [
+              {
+                "feature_id": "FEAT-001",
+                "criterion_index": 0,
+                "criterion_quote": "필수 입력 항목이 모두 유효하면 신청 내역이 한 건 저장된다."
+              }
+            ],
+            "missing_feature_ids": [
+              "FEAT-001"
+            ],
+            "source_quotes": [
+              "필수 여부: 필수"
+            ],
+            "reason": "일반적인 필수 입력 기준은 있으나 사용 시작 일시가 필수임을 특정하지 않는다."
+          },
+          {
+            "fact_id": "S138-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "관련 기능: 장비 예약 신청, 예약 승인"
+            ],
+            "reason": "데이터와 기능의 연결 정보다."
+          },
+          {
+            "fact_id": "S139-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "데이터 항목: 사용 종료 일시"
+            ],
+            "reason": "데이터 항목 식별 정보다."
+          },
+          {
+            "fact_id": "S140-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "용도: 예약 종료 시간 확인 및 충돌 검사"
+            ],
+            "reason": "데이터 용도 설명이며 충돌 조건은 별도 기준에 있다."
+          },
+          {
+            "fact_id": "S141-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "출처: 직원 입력"
+            ],
+            "reason": "데이터 출처 설명이다."
+          },
+          {
+            "fact_id": "S142-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "형식·구조: 날짜와 시각"
+            ],
+            "reason": "데이터 스키마 정보다."
+          },
+          {
+            "fact_id": "S143-F0",
+            "decision": "missing",
+            "bindings": [
+              {
+                "feature_id": "FEAT-001",
+                "criterion_index": 0,
+                "criterion_quote": "필수 입력 항목이 모두 유효하면 신청 내역이 한 건 저장된다."
+              }
+            ],
+            "missing_feature_ids": [
+              "FEAT-001"
+            ],
+            "source_quotes": [
+              "필수 여부: 필수"
+            ],
+            "reason": "일반적인 필수 입력 기준은 있으나 사용 종료 일시가 필수임을 특정하지 않는다."
+          },
+          {
+            "fact_id": "S144-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "관련 기능: 장비 예약 신청, 예약 승인"
+            ],
+            "reason": "데이터와 기능의 연결 정보다."
+          },
+          {
+            "fact_id": "S145-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "데이터 항목: 신청자 사번"
+            ],
+            "reason": "데이터 항목 식별 정보다."
+          },
+          {
+            "fact_id": "S146-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "용도: 신청자 식별 및 조회 권한 확인"
+            ],
+            "reason": "데이터 용도 설명이다."
+          },
+          {
+            "fact_id": "S147-F0",
+            "decision": "missing",
+            "bindings": [],
+            "missing_feature_ids": [
+              "FEAT-001",
+              "FEAT-002",
+              "FEAT-005"
+            ],
+            "source_quotes": [
+              "출처: 로그인한 회사 계정"
+            ],
+            "reason": "신청자 사번을 로그인 계정에서 가져오는 조건이 해당 기능의 완료 기준에 없다."
+          },
+          {
+            "fact_id": "S148-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "형식·구조: 문자열"
+            ],
+            "reason": "데이터 스키마 정보다."
+          },
+          {
+            "fact_id": "S149-F0",
+            "decision": "missing",
+            "bindings": [],
+            "missing_feature_ids": [
+              "FEAT-001",
+              "FEAT-002",
+              "FEAT-005"
+            ],
+            "source_quotes": [
+              "필수 여부: 필수"
+            ],
+            "reason": "신청자 사번 필수 조건이 해당 기능의 완료 기준에 없다."
+          },
+          {
+            "fact_id": "S150-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "관련 기능: 장비 예약 신청, 예약 신청 취소, 예약 내역 조회"
+            ],
+            "reason": "데이터와 기능의 연결 정보다."
+          },
+          {
+            "fact_id": "S151-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "데이터 항목: 예약 상태"
+            ],
+            "reason": "데이터 항목 식별 정보다."
+          },
+          {
+            "fact_id": "S152-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "용도: 예약 진행 상태 관리"
+            ],
+            "reason": "데이터 용도 설명이다."
+          },
+          {
+            "fact_id": "S153-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "출처: 시스템의 처리 결과"
+            ],
+            "reason": "데이터 출처 설명이다."
+          },
+          {
+            "fact_id": "S154-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "형식·구조: 승인 대기, 승인, 반려, 취소 중 하나"
+            ],
+            "reason": "허용 상태값 정의이며 상태 전이 조건은 별도로 제시되어 있다."
+          },
+          {
+            "fact_id": "S155-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "필수 여부: 필수"
+            ],
+            "reason": "데이터 스키마의 필수 여부다."
+          },
+          {
+            "fact_id": "S156-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "관련 기능: 장비 예약 신청, 예약 신청 취소, 예약 승인, 예약 반려, 예약 내역 조회"
+            ],
+            "reason": "데이터와 기능의 연결 정보다."
+          },
+          {
+            "fact_id": "S157-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "데이터 항목: 반려 사유"
+            ],
+            "reason": "데이터 항목 식별 정보다."
+          },
+          {
+            "fact_id": "S158-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "용도: 반려 결과 안내"
+            ],
+            "reason": "데이터 용도 설명이다."
+          },
+          {
+            "fact_id": "S159-F0",
+            "decision": "missing",
+            "bindings": [
+              {
+                "feature_id": "FEAT-004",
+                "criterion_index": 0,
+                "criterion_quote": "반려 사유를 입력한 경우에만 반려할 수 있다."
+              }
+            ],
+            "missing_feature_ids": [
+              "FEAT-004"
+            ],
+            "source_quotes": [
+              "출처: 장비 관리자 입력"
+            ],
+            "reason": "반려 사유 입력 주체가 장비 관리자임을 명시하는 기준이 없다."
+          },
+          {
+            "fact_id": "S160-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "형식·구조: 문자열"
+            ],
+            "reason": "데이터 스키마 정보다."
+          },
+          {
+            "fact_id": "S161-F0",
+            "decision": "covered",
+            "bindings": [
+              {
+                "feature_id": "FEAT-004",
+                "criterion_index": 0,
+                "criterion_quote": "반려 사유를 입력한 경우에만 반려할 수 있다."
+              }
+            ],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "필수 여부: 반려 시 필수"
+            ],
+            "reason": "반려 사유가 입력되어야만 반려할 수 있다."
+          },
+          {
+            "fact_id": "S162-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "관련 기능: 예약 반려"
+            ],
+            "reason": "데이터와 기능의 연결 정보다."
+          },
+          {
+            "fact_id": "S163-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "저장 및 관리 규칙: 사용 종료 일시부터 60일 동안 예약 정보를 보관한 뒤 삭제한다."
+            ],
+            "reason": "데이터 수명 주기의 보관·삭제 정책이며 특정 기능의 완료 기준으로 지정되지 않았다."
+          },
+          {
+            "fact_id": "S164-F0",
+            "decision": "covered",
+            "bindings": [
+              {
+                "feature_id": "FEAT-001",
+                "criterion_index": 1,
+                "criterion_quote": "사용 종료 일시는 사용 시작 일시보다 늦어야 한다."
+              }
+            ],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "입력·검증 규칙: 사용 종료 일시는 사용 시작 일시보다 늦어야 한다."
+            ],
+            "reason": "종료 일시가 시작 일시보다 늦어야 한다는 검증 기준이 있다."
+          },
+          {
+            "fact_id": "S165-F0",
+            "decision": "missing",
+            "bindings": [],
+            "missing_feature_ids": [
+              "FEAT-001",
+              "FEAT-002",
+              "FEAT-005"
+            ],
+            "source_quotes": [
+              "신청자 사번은 로그인 계정에서 가져오며 직원이 직접 변경할 수 없다."
+            ],
+            "reason": "계정에서 가져오고 직원이 변경할 수 없다는 조건이 완료 기준에 없다."
+          },
+          {
+            "fact_id": "S166-F0",
+            "decision": "missing",
+            "bindings": [],
+            "missing_feature_ids": [
+              "FEAT-003"
+            ],
+            "source_quotes": [
+              "오류 및 데이터 무결성 처리: 승인 충돌 검사와 상태 변경은 하나의 트랜잭션에서 처리하여 동시 승인으로 인한 중복 예약을 방지한다."
+            ],
+            "reason": "동시 승인 시 충돌 검사와 상태 변경을 하나의 트랜잭션으로 처리하는 기준이 없다."
+          },
+          {
+            "fact_id": "S167-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "저장 실패 시 기존 데이터를 유지한다."
+            ],
+            "reason": "특정 활성 기능에 귀속되지 않은 일반 데이터 무결성 규칙이다."
+          },
+          {
+            "fact_id": "S168-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "[07 출시 계획 및 검증]"
+            ],
+            "reason": "섹션 제목이다."
+          },
+          {
+            "fact_id": "S169-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "단계: 1차 출시"
+            ],
+            "reason": "출시 단계 정보다."
+          },
+          {
+            "fact_id": "S170-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "일정: 개발 시작 후 4주 이내"
+            ],
+            "reason": "프로젝트 일정 정보다."
+          },
+          {
+            "fact_id": "S171-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "담당: 기획 및 개발팀"
+            ],
+            "reason": "프로젝트 담당 정보다."
+          },
+          {
+            "fact_id": "S172-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "산출물: PC 웹서비스와 요구사항 명세서"
+            ],
+            "reason": "프로젝트 산출물 정보다."
+          },
+          {
+            "fact_id": "S173-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "단계 완료 기준: 출시 대상 5개 기능의 완료 기준과 권한 및 예외 처리 테스트를 통과한다."
+            ],
+            "reason": "여러 기능을 포괄하는 프로젝트 단계 완료 조건이다."
+          },
+          {
+            "fact_id": "S174-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "출시 전 확인: 정상 신청, 중복 신청, 시간 충돌, 권한 위반, 반려 사유 누락, 상태 전이, 조회 범위를 검증한다."
+            ],
+            "reason": "프로젝트 전체의 출시 전 검증 목록이다."
+          },
+          {
+            "fact_id": "S175-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "출시 후 확인: 출시 4주 후 예약 충돌 건수를 집계한다."
+            ],
+            "reason": "프로젝트 수준의 출시 후 지표 확인이다."
+          },
+          {
+            "fact_id": "S176-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "용어: 예약 충돌"
+            ],
+            "reason": "용어 표제다."
+          },
+          {
+            "fact_id": "S177-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "정의: 동일한 장비의 승인된 예약과 다른 예약의 사용 시간이 겹치는 상황"
+            ],
+            "reason": "용어 정의이며 별도의 기능 완료 조건은 아니다."
+          },
+          {
+            "fact_id": "S178-F0",
+            "decision": "not_required",
+            "bindings": [],
+            "missing_feature_ids": [],
+            "source_quotes": [
+              "참고 링크:"
+            ],
+            "reason": "내용이 없는 필드다."
+          }
+        ],
+        "additional_conditions": []
+      }
+    }
+  ],
+  "retry_fact_ids": [
+    "S23-F0",
+    "S30-F0",
+    "S37-F0",
+    "S44-F0",
+    "S51-F0",
+    "S125-F0",
+    "S129-F0"
+  ],
+  "schema_issues": [
+    "schema:checks.2.missing_feature_ids:missing",
+    "schema:checks.3.missing_feature_ids:missing",
+    "schema:checks.4.missing_feature_ids:missing",
+    "schema:checks.5.missing_feature_ids:missing",
+    "schema:checks.6.missing_feature_ids:missing",
+    "schema:checks.7.missing_feature_ids:missing",
+    "schema:checks.8.missing_feature_ids:missing",
+    "schema:checks.9.missing_feature_ids:missing",
+    "schema:checks.10.missing_feature_ids:missing",
+    "schema:checks.11.missing_feature_ids:missing",
+    "schema:checks.12.missing_feature_ids:missing",
+    "schema:checks.13.missing_feature_ids:missing"
+  ]
+}

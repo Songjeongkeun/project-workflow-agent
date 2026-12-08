@@ -11,7 +11,7 @@ import re
 from core.planning_schema import (
     Cell, Change, DraftCorrection, Evidence, IDENTITIES, LABELS, ProjectState, Proposal, Question,
     ReviewedRecord, Row, SourceReview, Target, Template, Value, compact, identity,
-    FEATURE_LINK_PATHS, SYSTEM_OWNED_PATHS, ensure_public_ids, validate_public_ids, row_matches,
+    FEATURE_LINK_PATHS, SYSTEM_OWNED_PATHS, ensure_public_ids, validate_public_ids, row_matches, evidence_backed_empty_list,
 )
 
 # 요구사항 작업에 공통으로 쓰는 상수/정규식
@@ -82,6 +82,8 @@ class TurnResult:
     conversation_only: bool = False
     request_plan_verified: bool = False
     clarification_question_ids: list[str] = field(default_factory=list)
+    usage_limit: str | None = None
+    retry_input_id: str | None = None
 
     # 추가 사용자 확인이 필요한 처리 결과인지 반환한다.
     @property
@@ -301,7 +303,7 @@ def partial_preservation_inventory(template, previous, candidate):
 
 
 # 원문 조건의 반영 여부와 제출된 검토 참조의 누락을 검사한다.
-def coverage_issues(review, text, template, state, aliases=None, *, required=False, previous_state=None, removed_targets=()):
+def coverage_issues(review, text, template, state, aliases=None, *, required=False, previous_state=None, removed_targets=(), allow_explicit_empty=False):
     if not review.coverage:
         return ['coverage_missing'] if required and review_segments(text) else []
     expected = set(range(len(review_segments(text))))
@@ -361,7 +363,9 @@ def coverage_issues(review, text, template, state, aliases=None, *, required=Fal
                 if target_key in removed_targets and (cell is None or cell.value in (None,[],'')):
                     continue
                 if (target.path not in template.fields or cell is None or not cell.evidence
-                        or cell.value is None or cell.value=='' or cell.value==[]):
+                        or cell.value is None or cell.value=='' or (cell.value==[] and not (
+                            allow_explicit_empty and template.fields.get(target.path) == 'list'
+                            and evidence_backed_empty_list(target.path, cell)))):
                     issues.append('coverage_unrepresented_target:'+Target(path=target.path,item=item).key()+':'+fact.description)
     if seen != expected:
         issues.append('coverage_source_segments_missing:'+str(sorted(expected-seen)))

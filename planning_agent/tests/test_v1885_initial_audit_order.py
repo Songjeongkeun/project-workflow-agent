@@ -1,4 +1,5 @@
-"""Initial completion checks must precede repairs; regression guards remain strict."""
+# 최초 의미 검토 순서와 완료 조건 감사을 검증한다. 기록된 입력·응답은 실행 데이터로 그대로 유지한다.
+
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -16,7 +17,7 @@ from extraction.completion_coverage import (
 )
 from extraction.structured_contracts import (
     StructuredDraft, StructuredPatch, StructuredField, StructuredVerdict,
-    SemanticIssue, SemanticTarget, issue_id,
+    SemanticIssue, SemanticTarget, issue_id, AccuracyVerdict,
 )
 from extraction.semantic_reviewer import SemanticReviewer
 from extraction.structured_initial import ingest_initial
@@ -112,16 +113,31 @@ class RecordedPrintAdapter:
     supports_scoped_semantic_review = True
     supports_field_semantic_audit = False
 
-    def __init__(self, *, partial_first=False, corrupt=False):
+    def __init__(self, *, partial_first=False, corrupt=False, submitted=None):
         self.partial_first = partial_first
         self.corrupt = corrupt
         self.corrections = []
         self.inventory_calls = []
         self.mapping_calls = []
-        self.inv = CompletionInventory(segments=[SourceConditionSegment(source_ref=n, facts=[
+        from tests.initial_form_fixtures import RecordedSourceRefs
+        self.source_refs = RecordedSourceRefs(FIX['source_text'], submitted)
+        self.inv = CompletionInventory(segments=[SourceConditionSegment(source_ref=self.source_refs.ref(n), facts=[
             SourceCondition.model_validate({k:v for k,v in f.items() if k not in ('fact_id','source_ref')})
             for f in FIX['audit']['facts'] if f['source_ref'] == n])
             for n in range(len(review_segments(FIX['source_text'])))])
+        self.recorded_coverage = CompletionCoverageReview.model_validate(FIX['audit']['review'])
+        for check in self.recorded_coverage.checks:
+            old_ref, fact = check.fact_id.split('-F', 1)
+            check.fact_id = f'S{self.source_refs.ref(int(old_ref[1:]))}-F{fact}'
+        recorded_refs = {row.source_ref for row in self.inv.segments}
+        for n, segment in enumerate(self.source_refs.segments):
+            if n not in recorded_refs:
+                # 공식 양식의 제목·빈 항목은 기능별 완료 조건이 아니다.
+                self.inv.segments.append(SourceConditionSegment(source_ref=n, facts=[SourceCondition(
+                    claim=segment, disposition='other', feature_ids=[], quotes=[segment], reason='양식 표제 또는 빈 항목')]))
+                self.recorded_coverage.checks.append(CompletionReceipt(fact_id=f'S{n}-F0',decision='not_required',
+                    bindings=[],missing_feature_ids=[],source_quotes=[segment],reason='명시된 기능 조건이 없는 양식 항목'))
+        self.inv.segments.sort(key=lambda row: row.source_ref)
 
     def structured_extract(self, p):
         return StructuredDraft.model_validate(FIX['draft'])
@@ -137,11 +153,15 @@ class RecordedPrintAdapter:
             corrupted = any('인쇄 부수는 0 이상의 정수여야 한다.' in (f['done_criteria'] or [])
                             for f in p['candidate_json']['release_scope']['features'])
             regression = [SemanticIssue(kind='regression', description='교정으로 인쇄 부수의 하한이 1에서 0으로 바뀌었다.',
-                source_indices=[7], targets=[SemanticTarget(path=F+'done_criteria', local_key='인쇄 요청 등록', action='upsert')])] if corrupted else []
+                source_indices=[self.source_refs.ref(7)], targets=[SemanticTarget(path=F+'done_criteria', local_key='인쇄 요청 등록', action='upsert')])] if corrupted else []
             return recheck_response(p, statuses=statuses, issues=regression)
         issues = []
-        if checks['S6-F0'].decision == 'missing':
-            issues = StructuredVerdict.model_validate(FIX['ordinary_verdict']).issues
+        if checks[f'S{self.source_refs.ref(6)}-F0'].decision == 'missing':
+            issues = [self.source_refs.issue(i) for i in StructuredVerdict.model_validate(FIX['ordinary_verdict']).issues]
+        if p['review_phase'] == 'coverage':
+            return coverage_from_request(p, [i for i in issues if i.kind == 'missing'])
+        if p['review_phase'] == 'accuracy':
+            return AccuracyVerdict(valid=not issues, issues=issues, missing_checks=[])
         return coverage_from_request(p, issues)
 
     def completion_inventory(self, p):
@@ -153,7 +173,7 @@ class RecordedPrintAdapter:
         return self._coverage(p['candidate_requirements'], len(self.mapping_calls))
 
     def _coverage(self, document, iteration):
-        original = CompletionCoverageReview.model_validate(FIX['audit']['review'])
+        original = self.recorded_coverage.model_copy(deep=True)
         facts = {f['fact_id']: f for f in condition_records(self.inv)}
         features = {f['id']: f for f in document['release_scope']['features']}
         checks = []
@@ -161,8 +181,8 @@ class RecordedPrintAdapter:
             fact = facts[check.fact_id]
             if fact['disposition'] != 'required':
                 checks.append(check); continue
-            # Exact logged bindings remain valid. Missing conditions are repaired
-            # with the logged source claim in the controlled correction below.
+            
+            
             bound = []
             for binding in check.bindings:
                 criteria = features[binding.feature_id]['done_criteria']
@@ -173,8 +193,8 @@ class RecordedPrintAdapter:
                 criteria = features[fid]['done_criteria']
                 if fact['claim'] in criteria:
                     bound.append(CriterionBinding(feature_id=fid, criterion_index=criteria.index(fact['claim']), criterion_quote=fact['claim']))
-            # Original 'missing' may have partial bindings; only the added full
-            # fact resolves it. Original covered needs its original binding.
+            
+            
             complete = all(any(b.feature_id == fid and (check.decision == 'covered' or b.criterion_quote == fact['claim']) for b in bound) for fid in fact['feature_ids'])
             unique = {(b.feature_id,b.criterion_index):b for b in bound}
             checks.append(CompletionReceipt(fact_id=check.fact_id, decision='covered' if complete else 'missing',
@@ -192,7 +212,7 @@ class RecordedPrintAdapter:
             if fact['disposition'] != 'required': continue
             for fid in fact['feature_ids']:
                 feature = {'FEAT-001':'인쇄 요청 등록','FEAT-002':'인쇄 완료 처리','FEAT-003':'요청 내역 조회'}[fid]
-                # Only source facts actually missing in the current candidate.
+                
                 field = next(f for f in p['previous_draft']['fields'] if f['path'] == F+'done_criteria' and f['local_key'] == feature)
                 old = field['value']
                 check = checks[fact['fact_id']]
@@ -229,7 +249,7 @@ def test_recorded_print_initial_completes_without_discarding_valid_corrections(p
         if f['id'] == 'FEAT-002':
             assert any('로그인 계정' in s for s in f['done_criteria'])
             assert any('때만' in s for s in f['done_criteria'])
-    # Every missing completion target is already known to the FIRST correction.
+    
     assert '인쇄 완료 처리' in str(model.corrections[0]['repair_targets'])
 
 
@@ -250,12 +270,22 @@ def test_fresh_print_project_runs_initial_route_graph_persistence_and_documents(
     from document.document_flow import document_status, document_paths, approve_document
     from docx import Document
 
+    from tests.initial_form_fixtures import recorded_form
+    document = recorded_form(tmp_path, FIX['source_text'])
     class ManagedModel(RecordedPrintAdapter, ClaudeExtractor):
+        # 이 기록 응답은 최초 단일 추출의 응답이다. 운영 분할 추출은 별도 회귀 테스트로 검증한다.
+        supports_partitioned_initial = False
+        def review_completion_bindings(self, p):
+            # New independent final evidence reply is synthetic; original
+            # recorded extraction/coverage/repair responses remain unchanged.
+            from extraction.completion_evidence import CompletionBindingReview
+            self.binding_audit_called = True
+            return CompletionBindingReview(supported_ids=[r['binding_id'] for r in p['bindings']],problems=[])
         def plan_request(self, p):
             return RequestPlan(actions=[RequestAction(action='requirements', source_text=p['source_text'])])
         def review_request(self, p):
             return RequestReview(valid=True, issues=[], reviewed_action_indices=[0])
-    model = ManagedModel(partial_first=True)
+    model = ManagedModel(partial_first=True, submitted=document.text)
     model.runtime = SimpleNamespace(settings=SimpleNamespace(model='test-recorded', review_model='test-recorded'))
     t = Template(Path(__file__).resolve().parents[1]/'templates/planning-template.json')
     processor = __import__('planning_agent').build_processor(t)
@@ -265,10 +295,14 @@ def test_fresh_print_project_runs_initial_route_graph_persistence_and_documents(
     processor.assess = None
     processor.suggest = None
     p = Project(tmp_path, 'PRINT_FIRST', t, processor, diagnostics=True)
-    result = p.chat(FIX['source_text'])
+    result = p.chat(document)
+    assert p.read().initial_input_status == 'accepted'
+    assert p.read().initial_analysis_status == 'completed'
+    assert p._registered_document(p.read()).raw == document.raw
     assert all(a['status'] == 'success' for a in result['actions']), result['message']
     assert p.read().source_review_status == 'verified'
     assert len(model.corrections) == 2
+    assert not getattr(model, "binding_audit_called", False)
     assert not p.read().input_requests
     saved = t.export(p.read())
     assert expand_requirements(json.loads(p.rules_path.read_text(encoding='utf-8'))) == saved
@@ -280,9 +314,9 @@ def test_fresh_print_project_runs_initial_route_graph_persistence_and_documents(
     text = '\n'.join([para.text for para in word.paragraphs] + [cell.text for table in word.tables for row in table.rows for cell in row.cells])
     assert '인쇄온' in text and '90일' in text and '로그인 계정' in text
     assert '처리자 사번' in text and '실제 인쇄 완료 일시' in text
-    # Check the generated PDF without requiring an external text extractor on PATH.
-    # Content is checked in the Word source above; document_status/approve_document
-    # also verify that the PDF matches the recorded artifact hash.
+    
+    
+    
     pdf_bytes = pdf.read_bytes()
     assert pdf_bytes.startswith(b'%PDF-')
     assert pdf_bytes.rstrip().endswith(b'%%EOF')

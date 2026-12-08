@@ -1,0 +1,292 @@
+"""등록된 최초 분석의 HTTP 응답을 원자적으로 보존하고 동일 요청 순서에서만 재생한다.
+
+응답은 검증 완료된 요구사항이 아니다. 호출자와 기존 검증기는 재생 시에도 그대로 실행된다.
+프로젝트 잠금 안에서만 사용하며, 별도 파일은 기존 상태/산출물의 대체물이 아니다.
+"""
+from contextlib import contextmanager
+from contextvars import ContextVar
+from hashlib import sha256
+import json
+import math
+from time import time
+from pathlib import Path
+import re
+import sys
+
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr, ValidationError
+import pydantic
+from core.model_runtime import ModelError
+from core.planning_schema import ProjectState
+from storage.atomic_io import atomic_write, json_text
+
+
+class ResumeError(ValueError):
+    """재개 기록이 맞지 않거나 안전하게 사용될 수 없을 때 호출/저장을 중단한다."""
+
+
+def digest(value):
+    return sha256(json.dumps(value, ensure_ascii=False, sort_keys=True,
+                             allow_nan=False, separators=(',', ':')).encode('utf-8')).hexdigest()
+
+
+def state_digest(state):
+    return digest(state.model_dump(mode='json'))
+
+
+def code_fingerprint(root):
+    # 프롬프트/검증기/템플릿 변경 또는 Python/Pydantic 변경 시 기존 응답의 자동 재생을 차단한다.
+    root = Path(root)
+    files = []
+    for path in root.rglob('*.py'):
+        relative = path.relative_to(root)
+        if relative.parts[0] in ('core', 'providers', 'storage', 'extraction', 'questions', 'proposals', 'updates', 'document') or str(relative) in ('main.py', 'planning_agent.py', 'planning_graph.py'):
+            files.append(path)
+    for path in (root / 'templates').glob('*'):
+        if path.is_file():
+            files.append(path)
+    return digest({'python': list(sys.version_info[:2]), 'pydantic': pydantic.__version__,
+                   'files': [(p.relative_to(root).as_posix(), sha256(p.read_bytes()).hexdigest())
+                             for p in sorted(files)]})
+
+
+_USAGE_KEYS = ('input_tokens', 'output_tokens', 'reasoning_tokens', 'cache_read_input_tokens',
+               'cache_creation_input_tokens', 'total_tokens', 'tool_use_prompt_tokens',
+               'total_minus_known_components')
+
+
+class WireReply(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    request_digest: StrictStr
+    finish: StrictStr
+    candidate_count: StrictInt
+    blocked: StrictBool
+    text: StrictStr
+    usage: dict[str, StrictInt | None]
+    model_version: StrictStr | None = None
+
+
+class ResumeRecord(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    version: StrictInt = 1
+    identity: dict[str, StrictStr | None]
+    base: dict
+    guards: list[StrictStr]
+    replies: list[WireReply]
+    http_attempts: StrictInt = 0
+    executions: StrictInt = 0
+    retry_not_before: float | None = None
+    guided_fallbacks: dict[StrictStr, StrictStr] = Field(default_factory=dict)
+
+
+_active = ContextVar('initial_analysis_resume', default=None)
+
+
+def current_initial_resume():
+    return _active.get()
+
+
+@contextmanager
+def activate_initial_resume(session):
+    token = _active.set(session)
+    try:
+        yield session
+    finally:
+        _active.reset(token)
+
+
+class InitialResume:
+    def __init__(self, path, record):
+        self.path = Path(path)
+        self.record = record
+        self.baseline = ProjectState.model_validate(record.base)
+        self.cursor = 0
+        self.replayed = 0
+        self.paused = None
+        self.invalid = False
+        self.prior_reply_count = len(record.replies)
+        self.prior_attempt_count = record.http_attempts
+
+    @classmethod
+    def open(cls, path, identity, state, *, base=None):
+        path = Path(path)
+        try:
+            if path.exists():
+                envelope = json.loads(path.read_bytes())
+                if set(envelope) != {'record', 'sha256'} or digest(envelope['record']) != envelope['sha256']:
+                    raise ResumeError('최초 분석 재개 기록의 무결성을 확인할 수 없어요. 기존 초안은 유지했어요.')
+                record = ResumeRecord.model_validate(envelope['record'], strict=True)
+                if (record.version != 1 or record.identity != identity or state_digest(state) not in record.guards):
+                    raise ResumeError('원문·프로젝트 상태·모델 설정 또는 코드가 변경되어 기존 분석을 안전하게 재개할 수 없어요. 초안은 유지했어요.')
+            else:
+                if base is None:
+                    raise ResumeError('안전하게 재개할 최초 분석 기록이 없어요. 기존 초안은 유지했어요.')
+                record = ResumeRecord(identity=identity, base=base.model_dump(mode='json'),
+                                      guards=[state_digest(state)], replies=[])
+            session = cls(path, record)
+            baseline = session.baseline
+            if (baseline.initial_input_status != 'accepted' or baseline.initial_analysis_status != 'pending'
+                    or baseline.initial_document_id != state.initial_document_id
+                    or baseline.initial_document_digest != state.initial_document_digest
+                    or baseline.initial_registered_at != state.initial_registered_at
+                    or baseline.initial_template_version != state.initial_template_version
+                    or record.http_attempts < len(record.replies) or record.executions < 0
+                    or not record.guards or len(record.guards) > 2
+                    or any(not re.fullmatch(r'[a-f0-9]{64}', g) for g in record.guards)
+                    or any(not re.fullmatch(r'(?:0|[1-9][0-9]*):[a-f0-9]{64}', address)
+                           or address.rsplit(':', 1)[-1] == alternate
+                           or not re.fullmatch(r'[a-f0-9]{64}', alternate)
+                           for address, alternate in record.guided_fallbacks.items())
+                    or any(not re.fullmatch(r'[a-f0-9]{64}', r.request_digest)
+                           or r.candidate_count < 0 or set(r.usage) != set(_USAGE_KEYS)
+                           or any(v is not None and v < 0 for k,v in r.usage.items()
+                                  if k != 'total_minus_known_components') for r in record.replies)):
+                raise ResumeError('최초 분석 재개 기록의 원문 또는 호출 이력이 올바르지 않아요.')
+            if record.retry_not_before is not None:
+                if not math.isfinite(record.retry_not_before) or record.retry_not_before < 0:
+                    raise ResumeError('서버 재시도 대기 기록이 올바르지 않아요.')
+                remaining = record.retry_not_before - time()
+                if remaining > 0:
+                    raise ResumeError(f'서버 또는 로컬 한도의 최소 대기 시간이 아직 지나지 않았어요. '
+                                      f'남은 시간은 약 {math.ceil(remaining / 60)}분이에요. 시간이 지난 후 /retry-initial을 다시 실행해 주세요.')
+            record.retry_not_before = None
+            record.executions += 1
+            session._save()
+            return session
+        except ResumeError:
+            raise
+        except (OSError, ValueError, TypeError, ValidationError, KeyError) as exc:
+            raise ResumeError('최초 분석 재개 기록을 읽거나 저장할 수 없어요. 기존 초안은 유지했어요.') from exc
+
+    def _save(self):
+        payload = self.record.model_dump(mode='json')
+        try:
+            atomic_write(self.path, json_text({'record': payload, 'sha256': digest(payload)}))
+        except (OSError, ValueError) as exc:
+            self.invalid = True
+            raise ResumeError('최초 분석 재개 기록을 저장하지 못했어요. 안전을 위해 분석을 중단했어요.') from exc
+
+    def require_valid(self):
+        if self.invalid:
+            raise ResumeError('최초 분석 재개 기록과 실제 요청이 일치하지 않아 중단했어요. 기존 초안은 유지했어요.')
+
+    def next_reply(self, key):
+        self.require_valid()
+        if self.paused is not None:
+            error = ModelError(str(self.paused), kind=self.paused.kind)
+            error.separate_transport_recovery = True
+            raise error
+        if self.cursor == len(self.record.replies):
+            return None
+        reply = self.record.replies[self.cursor]
+        if reply.request_digest != key:
+            self.invalid = True
+            self.require_valid()
+        self.cursor += 1
+        self.replayed += 1
+        return reply.model_copy(deep=True)
+
+    def uses_guided_fallback(self, primary, alternate):
+        self.require_valid()
+        known = self.record.guided_fallbacks.get(f'{self.cursor}:{primary}')
+        if known is None:
+            return False
+        if known != alternate:
+            self.invalid = True
+            self.require_valid()
+        return True
+
+    def remember_guided_fallback(self, primary, alternate):
+        # 실제 원 요청/대체 요청의 해시를 저장한다. 단순히 다음 응답의
+        # 해시가 다르다는 이유로 임의의 계약을 수용하지 않는다.
+        self.require_valid()
+        address = f'{self.cursor}:{primary}'
+        if (self.paused is not None or self.cursor != len(self.record.replies)
+                or primary == alternate or any(not re.fullmatch(r'[a-f0-9]{64}', k) for k in (primary, alternate))
+                or self.record.guided_fallbacks.get(address, alternate) != alternate):
+            self.invalid = True
+            self.require_valid()
+        self.record.guided_fallbacks[address] = alternate
+        self._save()
+
+    def note_http_attempt(self):
+        self.require_valid()
+        self.record.http_attempts += 1
+        self._save()
+
+    def append_reply(self, reply):
+        self.require_valid()
+        if self.cursor != len(self.record.replies):
+            self.invalid = True
+            self.require_valid()
+        self.record.replies.append(reply.model_copy(deep=True))
+        self.cursor += 1
+        self._save()
+
+    def pause(self, error):
+        # 실제 전송 실패 후에는 더 이상 다음 단계로 넘어가 새 HTTP 호출을 하지 않는다.
+        self.paused = error
+        delay = getattr(getattr(error, 'retry_backoff', None), 'retry_after_seconds', None)
+        if delay is None:
+            # 일일 할당량 오류에는 자동 재시도 정책이 없지만 서버 RetryInfo는 보존한다.
+            diagnostics = getattr(error, 'provider_diagnostics', {})
+            if isinstance(diagnostics, dict):
+                delay = diagnostics.get('retry_after_seconds')
+        if isinstance(delay, (int, float)) and not isinstance(delay, bool) and math.isfinite(delay) and delay >= 0:
+            self.record.retry_not_before = time() + delay
+        self._save()
+
+    def prepare_commit(self, before, after):
+        self.require_valid()
+        if state_digest(before) not in self.record.guards or self.cursor != len(self.record.replies):
+            self.invalid = True
+            self.require_valid()
+        # 기존 상태 또는 새 상태 어느 쪽에서 프로세스가 중단돼도 원자적 프로젝트 저널과 일치한다.
+        self.record.guards = list(dict.fromkeys([state_digest(before), state_digest(after)]))
+        self._save()
+
+    def committed(self, state):
+        self.require_valid()
+        if state_digest(state) not in self.record.guards:
+            self.invalid = True
+            self.require_valid()
+        self.record.guards = [state_digest(state)]
+        self._save()
+
+    def summary(self):
+        usage = {}
+        missing = {}
+        for key in _USAGE_KEYS:
+            reported = [r.usage[key] for r in self.record.replies if r.usage[key] is not None]
+            usage[key] = sum(reported) if reported else None
+            missing[key] = len(self.record.replies) - len(reported)
+        return {'model': self.record.identity['model'], 'thinking_level': self.record.identity['thinking_level'],
+                'executions': self.record.executions, 'replayed_responses_this_execution': self.replayed,
+                'http_attempts_this_execution': self.record.http_attempts - self.prior_attempt_count,
+                'http_attempts_total': self.record.http_attempts,
+                'recorded_http_responses': len(self.record.replies),
+                'attempts_without_recorded_response': self.record.http_attempts-len(self.record.replies),
+                'new_responses_this_execution': len(self.record.replies)-self.prior_reply_count,
+                'usage': usage, 'missing_usage_fields': missing,
+                'guided_fallback_requests': len(self.record.guided_fallbacks),
+                'paused': self.paused is not None, 'pause_kind': getattr(self.paused, 'kind', None),
+                'retry_not_before_epoch': self.record.retry_not_before, 'invalid': self.invalid}
+
+    def restart_failed_review(self):
+        """Start fresh after a terminal review failure using the guarded baseline."""
+        self.require_valid()
+        # Persist prior usage before retiring replies whose reuse would replay
+        # the same semantic failure. New responses start with their own totals.
+        archive = self.path.with_suffix(f'.attempt-{self.record.executions - 1}.usage.json')
+        atomic_write(archive, json_text(self.summary()))
+        self.record.replies = []
+        self.record.guided_fallbacks = {}
+        self.record.http_attempts = 0
+        self.prior_reply_count = 0
+        self.prior_attempt_count = 0
+        self._save()
+
+    def finish(self):
+        self.require_valid()
+        # 성공 또는 재개 불가 종료 후에는 원문이 포함된 응답을 계속 보관하지 않는다.
+        atomic_write(self.path.with_suffix('.usage.json'), json_text(self.summary()))
+        self.path.unlink(missing_ok=True)

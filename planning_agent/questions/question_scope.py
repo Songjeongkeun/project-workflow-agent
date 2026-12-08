@@ -71,7 +71,7 @@ def can_reuse_queue_assessment(template,original,state,candidates,*,explicit_que
 
 # 이번 변경 관련 질문 문맥과 허용된 새 근거를 구성하며 필요하면 전체 검토로 전환한다.
 def project_context(template, state, targets, evidence, context, *, original, enabled):
-    from planning_agent import windows
+    from storage.file_reader import windows
 
     context={**context,'closed_question_ids':sorted(latest_terminal_ids(state))}
     # 전체 질문 범위를 구성해 반환한다.

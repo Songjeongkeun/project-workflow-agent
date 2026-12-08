@@ -6,6 +6,7 @@ from core.planning_logic import locate
 from core.planning_schema import (
     CoverageTarget,
     FEATURE_LINK_PATHS,
+    evidence_backed_empty_list,
     IDENTITIES,
     SYSTEM_OWNED_PATHS,
     Target,
@@ -139,11 +140,11 @@ def review_draft(draft, segments):
 
 # 검토 근거로 읽을 수 있는 실제 셀인지 확인한다.
 def _readable_cell(path, item, state):
-    # 시스템 생성 속성이나 빈 값은 읽기 근거로 인정하지 않는다. false는 정상 값이다.
+    # 미기재/default는 제외하고 근거 있는 명시적 빈 목록과 false는 인정한다.
     if path in SYSTEM_OWNED_PATHS:
         return False
     cell = state.cells.get(Target(path=path, item=item).key())
-    return bool(cell is not None and cell.evidence and cell.value is not None and cell.value != '' and cell.value != [])
+    return bool(cell is not None and cell.evidence and cell.value is not None and cell.value != '' and (cell.value != [] or evidence_backed_empty_list(path, cell)))
 
 # 각 행의 실제 필드에 읽기 참조를 부여한다.
 def row_read_targets(target, template, state, aliases):

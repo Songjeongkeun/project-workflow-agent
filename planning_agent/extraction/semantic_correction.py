@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 import re
+from collections import defaultdict, deque
 from dataclasses import dataclass
 from core.planning_logic import locate
 from core.planning_schema import FEATURE_LINK_PATHS, IDENTITIES, SYSTEM_OWNED_PATHS
@@ -299,7 +300,65 @@ def issue_risk(issue):
     return 'standard' if issue.targets else 'uncertain'
 
 # 모든 추가/변경의 인용이 검토자가 부여한 근거 범위와 연결되어야 한다. 근거 없는 기존 주장 제거는 별도의 삭제 계약과 의미 재검토가 담당한다.
-def ungrounded_patch_targets(patch, verdict, template, segments):
+def _grounded_redundant_list_removal(field, patch, verdict, template, segments, draft):
+    """A deletion-only classification fix keeps existing evidence, not new claims.
+
+    Require an exact ordered subset, explicit source-grounded classification
+    permission, retained literal quotes, and an unchanged independent field
+    preserving each removed fact. Never use this for sensitive/link fields.
+    The candidate still undergoes the normal structural and semantic reviews.
+    """
+    if (draft is None or field.path in SENSITIVE_UPSERTS or
+            template.fields.get(field.path) != 'list' or field.mode != 'set' or
+            field.feature_keys or not isinstance(field.value, list) or not field.value):
+        return False
+    target = (field.path, field.local_key, 'upsert')
+    previous = [f for f in draft.fields if (f.path, f.local_key) == target[:2]]
+    if len(previous) != 1:
+        return False
+    old = previous[0]
+    if (old.mode != 'set' or old.feature_keys or not isinstance(old.value, list) or
+            not all(isinstance(v, str) and v.strip() for v in [*old.value, *field.value]) or
+            len(set(old.value)) != len(old.value) or len(set(field.value)) != len(field.value) or
+            len(field.value) >= len(old.value) or
+            [v for v in old.value if v in field.value] != field.value):
+        return False
+    # Preserve exact existing evidence for every retained value. No new or
+    # unrelated quotes, no inferred/paraphrased per-element evidence.
+    if (not field.quotes or not set(field.quotes).issubset(old.quotes) or
+            any(not quote_indices([q], segments) for q in field.quotes) or
+            any(not any(locate(q, v) is not None for q in field.quotes) for v in field.value) or
+            any(not any(locate(q, v) is not None for v in field.value) for q in field.quotes)):
+        return False
+    relevant = [i for i in verdict.issues if target in semantic_permissions(
+        StructuredVerdict(valid=False, issues=[i]), template, len(segments))[0]]
+    if not relevant or any(i.kind != 'classification' for i in relevant):
+        return False
+    refs = {n for i in relevant for n in i.source_indices if 0 <= n < len(segments)}
+    from core.planning_logic import review_segments
+    touched = {(f.path, f.local_key) for f in [*patch.upsert, *patch.remove]}
+    # A row-level removal can affect fields indirectly; exclude that row too.
+    removed_rows = {(f.path, f.local_key) for f in patch.remove if f.path in template.rows}
+    for value in (v for v in old.value if v not in field.value):
+        evidence = {n for q in old.quotes if locate(q, value) is not None
+                    for n in quote_indices([q], segments) if n in refs and locate(segments[n], value) is not None}
+        if not evidence:
+            return False
+        if not any(
+            (f.path, f.local_key) not in touched and
+            (f.path.rpartition('.')[0], f.local_key) not in removed_rows and
+            f.path != field.path and not f.feature_keys and
+            ((isinstance(f.value, str) and value in review_segments(f.value)) or
+             (isinstance(f.value, list) and value in f.value)) and
+            any(evidence.intersection(quote_indices([q], segments)) for q in f.quotes
+                if locate(q, value) is not None)
+            for f in draft.fields
+        ):
+            return False
+    return True
+
+
+def ungrounded_patch_targets(patch, verdict, template, segments, *, draft=None):
     from extraction.semantic_references import quote_indices
     bad = set()
     for f in patch.upsert:
@@ -308,7 +367,8 @@ def ungrounded_patch_targets(patch, verdict, template, segments):
         target = (f.path, f.local_key, 'upsert')
         refs = issue_source_candidates(verdict, target, template, len(segments))
         if not refs or not refs.intersection(quote_indices(f.quotes, segments)):
-            bad.add((f.path, f.local_key))
+            if not _grounded_redundant_list_removal(f, patch, verdict, template, segments, draft):
+                bad.add((f.path, f.local_key))
     return bad
 
 
@@ -322,17 +382,75 @@ class CorrectionPlan:
     warnings: tuple[str, ...]
 
 
+def _atomic_deferred_targets(draft, touched, removed, safe_clears, verdict, template, segment_count, bad, *, independent_appends=frozenset()):
+    """Apply the same dependency protection to planned and actual changes."""
+    groups = []
+    existing = {(f.path, f.local_key) for f in draft.fields}
+    for parent, key in {(p.rpartition('.')[0], k) for p, k in touched
+                        if p.rpartition('.')[0] in template.rows}:
+        members = {(p, k) for p, k in touched if p.rpartition('.')[0] == parent and k == key}
+        identity_target = (parent + '.' + IDENTITIES[parent], key)
+        if identity_target not in existing or identity_target in members or members & (removed - safe_clears):
+            groups.append(members)
+    # 삭제와 재분류/교체가 함께 있는 교정은 서로 분리하지 않는다.
+    for issue in verdict.issues:
+        permissions, _ = semantic_permissions(StructuredVerdict(valid=False, issues=[issue]), template,
+                                               segment_count, draft=draft)
+        members = {entry[:2] for entry in permissions} & touched
+        if not members or members <= safe_clears:
+            continue
+        if issue.kind in ('classification', 'distorted', 'unsupported') or members & removed:
+            # Separate only existing, append-only criterion lists. A move, deletion,
+            # replacement or mixed-field classification remains atomic. The partial
+            # candidate still requires a fresh independent review before adoption.
+            if not (members <= independent_appends and not members & removed):
+                groups.append(members)
+        else:
+            # 같은 오류가 지정한 동일 기존 행의 복수 필드는 독립이라고 추정하지 않는다.
+            for parent, key in {(p.rpartition('.')[0], k) for p, k in members if k is not None}:
+                groups.append({(p, k) for p, k in members if p.rpartition('.')[0] == parent and k == key})
+    # 독립 삭제는 기존 검증을 통과할 때만 유지한다. 같은 행/교정 항목은 함께 보류한다.
+    while True:
+        expanded = bad | set().union(*(g for g in groups if g & bad))
+        if expanded == bad:
+            break
+        bad = expanded
+    return bad
+
+
 # 독립 검토 결과에서 허용 대상·근거·보존 조건을 갖춘 교정 계획을 구성한다.
 def build_correction_plan(verdict, template, segment_count, draft, state, *, scoped):
     allowed, warnings = semantic_permissions(verdict, template, segment_count,
                                              draft=draft, existing_state=state)
     if scoped:
         allowed = restrict_permissions(verdict, template, segment_count, draft, state, allowed)
+    original_allowed = frozenset(allowed)
+    clear_targets = semantic_clear_targets(draft, allowed, verdict, template, segment_count) if allowed else set()
+    if scoped:
+        # An existing nonempty sensitive value cannot be replaced without the
+        # explicit source scope required by ungrounded_sensitive_targets.
+        # Preserve the separate null-clear contract and all explicit removals.
+        existing = {(f.path, f.local_key) for f in draft.fields
+                    if f.feature_keys or f.value not in (None, '', [])}
+        blocked = {t[:2] for t in allowed if t[2] == 'upsert' and t[0] in SENSITIVE_UPSERTS
+                   and t[:2] in existing - clear_targets
+                   and not explicit_source_indices(verdict, t, template, segment_count)}
+        if blocked:
+            touched = {t[:2] for t in allowed}
+            removed = {t[:2] for t in allowed if t[2] == 'remove'}
+            safe_clears = clear_targets & removed
+            if ('data_rules.storage_and_management', None) in touched:
+                safe_clears = {t for t in safe_clears if t[0] != 'data_rules.fields.format_and_structure'}
+            deferred = _atomic_deferred_targets(draft, touched, removed, safe_clears,
+                                                verdict, template, segment_count, blocked)
+            allowed = {t for t in allowed if t[:2] not in deferred}
+            clear_targets -= deferred
+            warnings.extend('원문 근거 또는 연결 교정 근거 확인 보류: ' + str(t)
+                            for t in sorted(deferred, key=repr))
     explicit, _ = semantic_permissions(verdict, template, segment_count)
     new_row_scopes = {(path.rpartition('.')[0], key) for path, key, action in allowed - explicit
                       if path.rpartition('.')[0] in template.rows and action == 'upsert'}
-    clear_targets = semantic_clear_targets(draft, allowed, verdict, template, segment_count) if allowed else set()
-    return CorrectionPlan(frozenset(allowed), frozenset(allowed | {(*t, 'remove') for t in clear_targets}),
+    return CorrectionPlan(original_allowed, frozenset(allowed | {(*t, 'remove') for t in clear_targets}),
                           frozenset(new_row_scopes), frozenset(clear_targets), tuple(warnings))
 
 
@@ -418,23 +536,98 @@ def preserve_missing_values(draft, patch, verdict, template, segment_count, *, d
 
 # 구조 검사와 동일한 apply_patch를 재사용하고 허용된 작업 밖의 변경은 차단한다.
 # 교정 후보의 권한·근거·구조·보존 조건을 검사한다.
-def inspect_semantic_patch(draft, patch, allowed):
+def checked_semantic_draft(draft, patch, allowed):
+    """Apply once, after checking scope; return the exact candidate to inspect."""
     touched = {(r.path, r.local_key, 'remove') for r in patch.remove} | {
         (f.path, f.local_key, 'upsert') for f in patch.upsert}
     if not touched:
-        return ['semantic_repair_no_effect']
+        return None, ['semantic_repair_no_effect']
     if unexpected := touched - allowed:
-        return ['semantic_repair_scope_violation:' + repr(sorted(unexpected, key=repr))]
+        return None, ['semantic_repair_scope_violation:' + repr(sorted(unexpected, key=repr))]
     try:
         updated = apply_patch(draft, patch)
     except ValueError as exc:
-        return [f'invalid_patch:{exc}']
-    return ['semantic_repair_no_effect'] if updated == draft else []
+        return None, [f'invalid_patch:{exc}']
+    if updated == draft:
+        return None, ['semantic_repair_no_effect']
+    return updated, []
+
+
+def inspect_semantic_patch(draft, patch, allowed):
+    # Compatibility for callers needing only diagnostics.
+    return checked_semantic_draft(draft, patch, allowed)[1]
 
 # 전체 후보에서 구조 오류가 발견된 경우에만, 오류가 있는 변경 묶음을 보류한다.
 # 신규 행/기존 행의 정체성과 의존 삭제가 관련된 교정은 중간 상태로 분리하지 않는다.
 # 잘못된 교정 부분만 독립 검토로 복구하고 정상 부분은 유지한다.
-def salvage_semantic_patch(template, base, draft, patch, allowed, verdict, source, start, end, report):
+def independent_completion_appends(draft, after, touched):
+    """Identify only literal, evidence-preserving additions on existing feature rows."""
+    old = {(f.path, f.local_key): f for f in draft.fields}
+    new = {(f.path, f.local_key): f for f in after.fields}
+    result = set()
+    for key in touched:
+        path, row = key
+        if path != "release_scope.features.done_criteria" or not row or key not in old or key not in new:
+            continue
+        a, b = old[key], new[key]
+        identity = ("release_scope.features.name", row)
+        if identity not in old or old[identity] != new.get(identity):
+            continue
+        if not isinstance(a.value, list) or not isinstance(b.value, list):
+            continue
+        if (len(b.value) > len(a.value) and b.value[:len(a.value)] == a.value
+                and len(b.value) == len(set(b.value)) and set(a.quotes) <= set(b.quotes)
+                and a.feature_keys == b.feature_keys and a.mode == b.mode):
+            result.add(key)
+    return frozenset(result)
+
+
+def trim_disputed_completion_appends(draft, candidate, patch, bad):
+    """Propose a smaller patch only for exactly quoted, newly appended criteria.
+
+    This is not a semantic verdict. The caller must inspect and independently
+    review the resulting candidate. Ambiguous or multi-field findings stay atomic.
+    """
+    touched = {(f.path, f.local_key) for f in patch.upsert}
+    independent = independent_completion_appends(draft, candidate, touched)
+    before = {(f.path, f.local_key): f for f in draft.fields}
+    after = {(f.path, f.local_key): f for f in candidate.fields}
+    removals = defaultdict(set)
+    blocked = set()
+    for issue, targets in bad:
+        targets = set(targets)
+        if len(targets) != 1 or issue.kind not in ('classification', 'regression', 'unsupported', 'distorted'):
+            blocked.update(targets)
+            continue
+        key = next(iter(targets))
+        if key not in independent:
+            blocked.add(key)
+            continue
+        a, b = before[key].value, after[key].value
+        # A quoted span is only a locator; never infer a deletion from similarity.
+        quotes = set(re.findall(r'“([^”]+)”|‘([^’]+)’|"([^"\n]+)"', issue.description))
+        quoted = {v for group in quotes for v in group if v}
+        matches = quoted.intersection(b[len(a):])
+        if len(matches) != 1 or quoted.intersection(a):
+            blocked.add(key)
+            continue
+        removals[key].update(matches)
+    if any(not targets for _, targets in bad):
+        return None
+    updates = []
+    changed = False
+    for item in patch.upsert:
+        key = (item.path, item.local_key)
+        if key in removals and key not in blocked and item.value == after[key].value:
+            values = [v for v in item.value if v not in removals[key]]
+            if values != before[key].value:
+                item = item.model_copy(update={'value': values}, deep=True)
+                changed = True
+        updates.append(item)
+    return StructuredPatch(remove=patch.remove, upsert=updates) if changed else None
+
+
+def salvage_semantic_patch(template, base, draft, patch, allowed, verdict, source, start, end, report, *, separate_appends=False):
     from core.planning_logic import review_segments
     if not report.problems:
         return None
@@ -450,49 +643,58 @@ def salvage_semantic_patch(template, base, draft, patch, allowed, verdict, sourc
             if not affected:
                 return None
             bad.update(affected)
-        groups = []
-        # 신규 행, 식별자 변경, 일반 삭제가 있는 행은 원자적으로 처리한다.
-        existing = {(f.path, f.local_key) for f in draft.fields}
         removed = {(r.path, r.local_key) for r in active.remove}
         safe_clears = semantic_clear_targets(draft, allowed, verdict, template, segment_count) & removed
         if ('data_rules.storage_and_management', None) in touched:
             safe_clears = {target for target in safe_clears if target[0] != 'data_rules.fields.format_and_structure'}
-        for parent, key in {(p.rpartition('.')[0], k) for p, k in touched
-                            if p.rpartition('.')[0] in template.rows}:
-            members = {(p, k) for p, k in touched if p.rpartition('.')[0] == parent and k == key}
-            identity_target = (parent + '.' + IDENTITIES[parent], key)
-            if identity_target not in existing or identity_target in members or members & (removed - safe_clears):
-                groups.append(members)
-        # 삭제와 재분류/교체가 함께 있는 교정은 서로 분리하지 않는다.
-        for issue in verdict.issues:
-            permissions, _ = semantic_permissions(StructuredVerdict(valid=False, issues=[issue]), template,
-                                                   segment_count, draft=draft)
-            members = {entry[:2] for entry in permissions} & touched
-            if not members or members <= safe_clears:
-                continue
-            if issue.kind in ('classification', 'distorted', 'unsupported') or members & removed:
-                groups.append(members)
-            else:
-                # 같은 오류가 지정한 동일 기존 행의 복수 필드는 독립이라고 추정하지 않는다.
-                for parent, key in {(p.rpartition('.')[0], k) for p, k in members if k is not None}:
-                    groups.append({(p, k) for p, k in members if p.rpartition('.')[0] == parent and k == key})
-        # 독립 삭제는 기존 검증을 통과할 때만 유지한다. 같은 행/교정 항목은 함께 보류한다.
-        while True:
-            expanded = bad | set().union(*(g for g in groups if g & bad))
-            if expanded == bad:
-                break
-            bad = expanded
+        independent = independent_completion_appends(draft, report.normalized, touched - removed) if separate_appends else frozenset()
+        bad = _atomic_deferred_targets(draft, touched, removed, safe_clears, verdict, template, segment_count, bad, independent_appends=independent)
         deferred.update(bad)
         active = StructuredPatch(remove=[r for r in active.remove if (r.path, r.local_key) not in bad],
                                  upsert=[f for f in active.upsert if (f.path, f.local_key) not in bad])
-        if inspect_semantic_patch(draft, active, allowed):
+        proposed, errors = checked_semantic_draft(draft, active, allowed)
+        if errors:
             return None
-        candidate, report = inspect_candidate(template, base, apply_patch(draft, active), source, start, end)
+        candidate, report = inspect_candidate(template, base, proposed, source, start, end)
     if report.normalized == draft:
         return None
     return active, candidate, report, deferred
 
 # 교정 전후 실제 값과 관계가 달라진 위치를 계산한다.
+def exact_list_changes(changes):
+    if not isinstance(changes, list):
+        return []
+    result = []
+    for i, change in enumerate(changes):
+        if not isinstance(change, dict):
+            continue
+        before, after = change.get('before'), change.get('after')
+        if not isinstance(before, dict) or not isinstance(after, dict):
+            continue
+        path, key = change.get('path'), change.get('local_key')
+        if not isinstance(path, str) or 'local_key' not in change:
+            continue
+        if any(f.get('path') != path or 'local_key' not in f or f['local_key'] != key for f in (before, after)):
+            continue
+        a, b = before.get('value'), after.get('value')
+        if not isinstance(a, list) or not isinstance(b, list) or not all(isinstance(v, str) for v in a+b):
+            continue
+        positions = defaultdict(deque)
+        for j, value in enumerate(b):
+            positions[value].append(j)
+        pairs, removed = [], []
+        for j, value in enumerate(a):
+            if positions[value]:
+                pairs.append([j, positions[value].popleft()])
+            else:
+                removed.append(j)
+        result.append({'change_index': i, 'path': path, 'local_key': key,
+                       'preserved_pairs': pairs, 'removed_before_indices': removed,
+                       'added_after_indices': sorted(j for q in positions.values() for j in q)})
+    return result
+
+
+
 def actual_changes(before, after):
     old = {(f.path, f.local_key): f for f in before.fields}
     new = {(f.path, f.local_key): f for f in after.fields}
@@ -539,15 +741,27 @@ def correction_request(payload, revision, plan, verdict, draft, state, template,
                'correction_feedback': [i.model_dump(mode='json') for i in verdict.issues],
                'previous_draft': draft.model_dump(mode='json')}
     if scoped:
+        # Only issues deferred by preflight are omitted from repair instructions.
+        # Read-only/global issues remain context, and the full verdict is still
+        # used for independent recheck and final validation by the coordinator.
+        deferred = plan.original_allowed - allowed
+        feedback = verdict.issues
+        if deferred:
+            feedback = []
+            for issue in verdict.issues:
+                rights, _ = semantic_permissions(StructuredVerdict(valid=False, issues=[issue]),
+                                                 template, len(segments), draft=draft, existing_state=state)
+                if not rights or not (rights <= deferred):
+                    feedback.append(issue)
         request.update(candidate_json=template.export(state),
                        candidate_rows=candidate_rows(draft, state),
-                       correction_feedback=issue_records(verdict.issues))
+                       correction_feedback=issue_records(feedback))
         for target in request['repair_targets']:
             t = (target['path'], target['local_key'], target['action'])
             target['source_indices'] = sorted(issue_source_candidates(verdict,t,template,len(segments)))
         if field_audit_required:
             request['repair_priorities'] = [{'issue_id':issue_id(i), 'verification_risk':issue_risk(i)}
-                                            for i in verdict.issues]
+                                            for i in feedback]
         if rejected_feedback is not None:
             request['previous_rejected_correction'] = rejected_feedback
     return request

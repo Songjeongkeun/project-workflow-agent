@@ -206,8 +206,8 @@ def process_question_reply(processor, original, text, *, trace=None, budget=None
 
 # 입력을 모델로 해석하고 검증된 변경안만 원자적으로 적용한다.
 def process_turn(processor, original, text, source_name=None, *, trace=None, budget=None, request_plan_verified=False):
-    from core.model_runtime import run_model_stage, RecoveryBudget
-    from planning_agent import windows
+    from core.model_runtime import GPT_USAGE_BUDGET_EXHAUSTED, run_model_stage, RecoveryBudget
+    from storage.file_reader import windows
     from proposals.proposal_flow import digest
 
     if budget is None:
@@ -385,7 +385,7 @@ def process_turn(processor, original, text, source_name=None, *, trace=None, bud
                             or (parent in processor.template.rows and (row is None or row.path != parent))
                             or (parent not in processor.template.rows and alternate.item is not None)):
                         return ['answer_target_mismatch']
-                    from planning_agent import ModelError
+                    from core.model_runtime import ModelError
                     audit_payload = {'question_id': qid, 'question_text': q.text,
                                      'original_target': target.model_dump(mode='json'),
                                      'proposed_target': alternate.model_dump(mode='json'),
@@ -805,7 +805,7 @@ def process_turn(processor, original, text, source_name=None, *, trace=None, bud
                             result_issues = check(revised)
                             if not result_issues:
                                 return []
-                            from planning_agent import ModelError
+                            from core.model_runtime import ModelError
                             failure = ModelError('부분 복구 후보의 최종 검증에 실패했어.',
                                 kind='candidate_validation',issues=result_issues)
                             failure.failed_stage = 'repair_turn'
@@ -833,10 +833,16 @@ def process_turn(processor, original, text, source_name=None, *, trace=None, bud
             plan = run_model_stage(processor.plan_turn, payload, TurnPlan, 'interpret_turn',
                                    trace=trace, budget=budget, check=check)
         except Exception as exc:
+            kind = getattr(exc, 'kind', type(exc).__name__)
+            issues = getattr(exc, 'issues', ())
             if trace:
-                trace('turn_rejected', {'kind':getattr(exc, 'kind', type(exc).__name__),
+                trace('turn_rejected', {'kind':kind,
                                         'failed_stage':getattr(exc,'failed_stage','interpret_turn'),
-                                        'issues':list(getattr(exc, 'issues', ())), 'error':str(exc)})
+                                        'issues':list(issues), 'error':str(exc)})
+            if kind == GPT_USAGE_BUDGET_EXHAUSTED:
+                return TurnResult(state=original.model_copy(deep=True), input_rejected=True,
+                                  usage_limit=next(iter(issues), 'estimated_token_limit'),
+                                  reviews=['현재 실행의 GPT 한도로 요청 처리가 보류됐어.'])
             return TurnResult(state=original.model_copy(deep=True), input_rejected=True, reviews=['입력의 의미·대상·변경 범위를 검증하지 못했어. 기존 데이터와 질문을 유지했어.'])
         plan = accepted_plan or plan
         if trial.conversation_only:

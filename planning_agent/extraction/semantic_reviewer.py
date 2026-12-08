@@ -4,7 +4,7 @@ from __future__ import annotations
 from core.planning_logic import coverage_issues, review_segments
 from core.planning_schema import IDENTITIES, SYSTEM_OWNED_PATHS, row_matches, CoverageTarget, Target
 from extraction.initial_strategy import LONG_SOURCE_CHARS, LONG_SOURCE_SEGMENTS
-from extraction.semantic_correction import issue_affects_changes, issue_risk, build_correction_plan
+from extraction.semantic_correction import issue_affects_changes, issue_risk, build_correction_plan, exact_list_changes
 from extraction.semantic_validator import (
     new_change_errors,
     literal_mutation_issues,
@@ -13,6 +13,8 @@ from extraction.semantic_validator import (
     assessment_errors,
     apply_assessments,
     completion_rejection_locations_ok,
+    completion_gap_scope,
+    certified_completion_gap,
 )
 from extraction.structured_contracts import (
     issue_id,
@@ -22,10 +24,11 @@ from extraction.structured_contracts import (
     unique_issues,
     AccuracyVerdict,
     CoverageVerdict,
-    CoverageReadResponse, AuditedCoverage, AuditedFact,
+    CoverageReadResponse, CoverageReadEntry, CoverageReadFact, AuditedCoverage, AuditedFact,
     IssueAuditVerdict,
     RecheckVerdict,
     SemanticIssue,
+    SemanticTarget,
     StructuredVerdict,
 )
 from extraction.semantic_references import (
@@ -43,8 +46,15 @@ from extraction.semantic_references import (
     unchanged_read_row,
     normalize_semantic_verdict,
 )
-from core.model_runtime import ModelError, run_model_stage, validated_model_response
+from core.model_runtime import ModelError, recovery_pool, run_model_stage, validated_model_response
+from extraction.semantic_evidence import (
+    conditional_required_proof, automatic_input_issues, new_automatic_input_issues, disproved_link_finding, exact_completion_quote,
+    disproved_exception_completion_findings,
+)
 from core.requirement_semantics import COMPLETION_AUDIT_RULE
+from copy import deepcopy
+from hashlib import sha256
+import json
 
 
 # 검토의 목적을 분리하되 모든 호출에 동일한 전체 문맥을 제공한다.
@@ -67,7 +77,7 @@ _RELATION_AUDIT = """기능별 역방향 관계 점검을 별도로 수행한다
 
 _FIELD_AUDIT = """field_audit_required=true인 accuracy/combined 호출에서는 field_audit에 current_draft의 review_index 전체를 정확히 한 번 분류한다. supported는 원문 근거와 일치하고 올바른 위치에 있는 검토 완료 필드 번호 배열이다. problems는 {field_index,issue_indices} 목록이며 해당 필드의 실제 오류 번호(현재 issues의 0부터 시작)를 연결한다. uncertain은 {field_index,reason} 목록이며 근거가 부족한 값의 확인을 보류한다. 현재 draft의 related_features 필드도 같은 방식으로 검토한다. 동일 번호를 두 상태로 넣지 않는다. 아직 존재하지 않는 신규 데이터/기능/연결 등의 오류는 issues에 직접 기록한다. field_audit는 모델이 확인했다는 기록이지 실제 근거를 대신하지 않는다. 원문의 모든 사실과 JSON의 각 주장을 확인하고, 단순히 구간 하나가 represented라고 전체 복합 사실이 확인되었다고 보지 않는다. field_audit_required가 없거나 false이면 field_audit=null이다. coverage 전용 호출은 항상 field_audit=null이다."""
 
-_ASSESS = """독립적인 오류 판단 확인자다. proposed_issues의 모든 issue_id를 정확히 한 번 assessments에 기록한다. 전체 원문과 후보 JSON을 확인하며 기존 검토 결과를 그대로 승인하지 않는다. 오류를 새로 만들거나 수정 대상을 확대하지 않는다. current_claim은 실제 현재 값의 정확한 핵심 구절(정보가 전혀 없으면 '없음', bool은 true 또는 false), source_claim은 source_indices의 실제 원문 핵심 인용(근거 없음 검토는 빈 문자열)이다. 복수 원문 인용이 필요하면 각각 정확한 원문을 쓰고 공백이 있는 ' / '로 구분한다. related_features의 current_claim은 현재 연결의 정확한 기능명 또는 공개 ID를 쉼표로 구분한다. 복수 행의 경우 각 행마다 현재 값을 각각 `행 이름 related_features: 기능명, 기능명` 형식으로 기록하고 행끼리는 공백 있는 / 로 구분한다. 각 행의 실제 연결 필드를 locations에 모두 지정한다. 서로 다른 행의 연결을 합쳐서 하나의 값으로 쓰지 않는다. 빈 필드/관계에 대한 판단에는 해당 실제 행을 locations에 포함한다. 신규 식별자 행이 없지만 다른 필드에 동일 사실이 있는 경우, current_claim에는 신규 행 이름을 포함하는 실제 기존 값, locations에는 그 값의 실제 읽기 위치, source_claim에는 신규 행 이름을 포함하는 정확한 원문 인용을 제출한다. 교정 대상은 proposed_issues의 신규 식별자 leaf에 한정한다. 다른 필드의 근거는 쓰기 권한이 아니다. basis=explicit는 원문에 직접 명시, entailed는 원문에서 필연적으로 성립, absence는 unsupported 기존값이 전체 원문에 근거가 없음을 확인한 경우, partial/unclear는 불충분한 근거다. confirmed는 실제 오류가 explicit/entailed/absence로 입증되는 경우에만 허용한다. absence는 실제 현재 저장 위치 locations를 지정한다. rejected는 현재 값이 정상이고 그 의미가 실제 원문 근거 및 실제 locations로 입증되는 경우만 허용한다. 불명확하거나 원문과 구현 결정이 구분되지 않으면 uncertain으로 반환한다. 단순 데이터 행 분류 문제를 완전 누락이라고 하지 않는다. 필연적 동작과 구체적인 상태 코드/우선순위/구현 결정을 구분한다. 정상 사실 삭제 여부와 기존 조건·권한·부정·수치·제외 범위 보존을 확인한다. 직접 교정하지 않는다."""
+_ASSESS = """독립적인 오류 판단 확인자다. proposed_issues의 모든 issue_id를 정확히 한 번 assessments에 기록한다. 전체 원문과 후보 JSON을 확인하며 기존 검토 결과를 그대로 승인하지 않는다. 오류를 새로 만들거나 수정 대상을 확대하지 않는다. current_claim은 실제 현재 값의 정확한 핵심 구절(정보가 전혀 없으면 '없음', bool은 true 또는 false), source_claim은 source_indices의 실제 원문 핵심 인용(근거 없음 검토는 빈 문자열)이다. 복수 원문 인용이 필요하면 각각 정확한 원문을 쓰고 공백이 있는 ' / '로 구분한다. related_features의 current_claim은 현재 연결의 정확한 기능명 또는 공개 ID를 쉼표로 구분한다. 복수 행의 경우 각 행마다 현재 값을 각각 `행 이름 related_features: 기능명, 기능명` 형식으로 기록하고 행끼리는 공백 있는 / 로 구분한다. 각 행의 실제 연결 필드를 locations에 모두 지정한다. 서로 다른 행의 연결을 합쳐서 하나의 값으로 쓰지 않는다. 빈 필드/관계에 대한 판단에는 해당 실제 행을 locations에 포함한다. 신규 식별자 행이 없지만 다른 필드에 동일 사실이 있는 경우, current_claim에는 신규 행 이름을 포함하는 실제 기존 값, locations에는 그 값의 실제 읽기 위치, source_claim에는 신규 행 이름을 포함하는 정확한 원문 인용을 제출한다. 교정 대상은 proposed_issues의 신규 식별자 leaf에 한정한다. 다른 필드의 근거는 쓰기 권한이 아니다. basis=explicit는 원문에 직접 명시, entailed는 원문에서 필연적으로 성립, absence는 unsupported 기존값이 전체 원문에 근거가 없음을 확인한 경우, partial/unclear는 불충분한 근거다. confirmed는 실제 오류가 explicit/entailed/absence로 입증되는 경우에만 허용한다. absence는 실제 현재 저장 위치를 지정한다. 일부 값을 유지하며 교체할 때는 유지할 값의 원문과 번호를 explicit로 입증한다. rejected는 현재 값이 정상이고 그 의미가 실제 원문 근거 및 실제 locations로 입증되는 경우만 허용한다. 불명확하거나 원문과 구현 결정이 구분되지 않으면 uncertain으로 반환한다. 단순 데이터 행 분류 문제를 완전 누락이라고 하지 않는다. 필연적 동작과 구체적인 상태 코드/우선순위/구현 결정을 구분한다. 정상 사실 삭제 여부와 기존 조건·권한·부정·수치·제외 범위 보존을 확인한다. 직접 교정하지 않는다."""
 
 _ACCURACY += '\n' + COMPLETION_AUDIT_RULE
 
@@ -76,9 +86,13 @@ REVIEW_PROMPTS = {
     'coverage': _COMMON + '\n' + _LOCATION_GUIDE + '\n' + _COVERAGE + '\n이 호출에서는 issues의 kind=missing만 반환하고 field_audit=null이다.',
     'accuracy': _COMMON + '\n' + _LOCATION_GUIDE + '\n' + _ACCURACY + '\n' + _RELATION_AUDIT + '\n' + _FIELD_AUDIT,
     'combined': _COMMON + '\n' + _LOCATION_GUIDE + '\n' + COMPLETION_AUDIT_RULE + '\n' + _COVERAGE + '\n추가로 JSON→원문 정확성·분류·관계도 각각 검사하고 실제 오류만 issues에 넣는다. coverage의 issue_indices는 누락 오류에만 연결한다.\n' + _RELATION_AUDIT + '\n' + _FIELD_AUDIT,
-    'recheck': _COMMON + '\n' + _LOCATION_GUIDE + '\n' + COMPLETION_AUDIT_RULE + '\n' + _RECHECK + '\n완료 조건 분류를 false_positive로 정정할 때 기존 완료 기준이 충분하다는 판단은 그 실제 기준의 위치로 입증한다. 원문이 완료 기준을 요구하지 않는 잘못된 최초 지적이면 실제 원문과 관련 위치를 근거로 정정할 수 있다. 빈 값 자체를 읽기 증거로 제출하지 않는다.',
+    'recheck': _COMMON + '\n' + _LOCATION_GUIDE + '\n' + COMPLETION_AUDIT_RULE + '\n' + _RECHECK + '\n완료 조건 분류를 false_positive로 정정할 때 기존 완료 기준이 충분하다는 판단은 그 실제 기준의 위치로 입증한다. 원문이 완료 기준을 요구하지 않는 잘못된 최초 지적이면 실제 원문과 관련 위치를 근거로 정정할 수 있다. 미기재·기본값 빈 값은 읽기 증거가 아니다. 원문이 항목 없음이라고 명시하고 그 인용이 실제 목록 필드에 저장된 경우에만 빈 목록을 해당 부재의 근거로 읽는다.',
     'adjudicate': _COMMON + '\n' + _LOCATION_GUIDE + '\n' + _ASSESS + '\n' + COMPLETION_AUDIT_RULE + '\n' + '기존 완료 조건이 일부만 있는 경우도 같은 기준을 적용한다. 완료 조건 classification upsert 확인 판정에는 단일·복수 대상 모두 current_evidence 배열을 사용한다. 각 대상마다 path=release_scope.features.done_criteria, item=실제 행 ID, quote=현재 저장된 완료 조건 한 항목의 정확한 전체 값(빈 대상이면 null)을 지정한다. quote에 행 이름이나 설명을 붙이지 않는다. current_claim은 보조 설명이며 current_evidence가 있으면 빈 문자열도 가능하다. 각 비어 있지 않은 실제 완료 조건 위치를 locations에 지정하고 빈 대상은 같은 행의 실제 읽기 근거도 지정한다. 그 외 오류 유형 및 기각 판정에서는 current_evidence=[]로 두고 기존 current_claim 규칙을 따른다. 빈 교정 대상은 읽기 근거가 아니므로 별도 targets에 유지하고 원문과 실제 기존 읽기 위치를 근거로 사용한다. current_claim은 실제 대상이 모두 비어 있을 때만 없음으로 표시한다. 다른 필드에 있다는 이유만으로 필수 완료 조건 분류 오류를 기각하지 않는다.',
 }
+
+REVIEW_PROMPTS['recheck'] += '\nrecheck_change_scope는 실제 적용된 변경만 표시한다. resolved_allowed_by_change=false이면 resolved를 사용할 수 없다. 기존부터 입증된 사실은 정확한 변경 전후 동일 위치로 false_positive, 그 외는 unresolved로 유지한다. 이전 교정안에서 거부/되돌린 변경은 현재 반영된 것이 아니다. 실제 관련 변경이 있어도 해결 여부를 독립 검증한다.'
+REVIEW_PROMPTS['recheck'] += """\nexact_list_changes는 실제 문자열 목록의 유지·삭제·추가 위치를 Python에서 계산한 값이다. 그대로 유지된 원소의 삭제 여부를 다시 추측하지 않되 새 값의 의미·분류·근거는 검토한다. recheck_change_scope의 completion_audit는 원문 조건 분류와 이전 완료 기준 검토가 독립적으로 확인한 근거이며 현재 후보의 승인 증거가 아니다. 같은 사실이 정책/데이터 필드에 존재한다는 것만으로 직접 귀속된 필수 완료 기준 분류를 뒤집지 않는다. 원문 근거상 기존 분류가 정말 잘못된 경우 그 오류 ID에 false_positive와 실제 근거를 제출한다. completion_reconciliation이 제공되면 동일 후보에 대해 기존 완료 조건 검토가 다시 확인한 해당 사실의 판정이다. 이 판정과 원문, 실제 변경값을 대조해 분류 이견을 해소하고 모든 기존 오류·실제 변경·새 오류를 각각 검토한다. 다른 독립 오류 또는 실제 근거 없는 추가·삭제를 숨기지 않는다."""
+
 
 REVIEW_SCHEMAS = {'coverage': CoverageVerdict, 'combined': CoverageVerdict,
                   'accuracy': AccuracyVerdict, 'recheck': RecheckVerdict, 'adjudicate': IssueAuditVerdict}
@@ -93,12 +107,58 @@ retry_source_refs가 있으면 해당 원문 번호만 반환하고 전체 원�
 각 구간의 facts에 독립 사실마다 description, disposition, read_refs, reason, missing_targets를 기록한다.
 복합 문장과 명시된 열거 항목의 주체·대상·조건·결과·부정·수치·시점·예외를 각각 확인한다.
 represented는 실제 값에 의미가 보존된 경우에만 사용한다. read_refs는 read_catalog에 제공된 T 번호만 선택한다.
-목록 전체가 아니라 해당 사실을 입증하는 실제 행 또는 필드를 선택한다. 복수 사실이 함께 있는 경우 독립 항목을 모두 확인한다.
+목록 전체가 아니라 해당 사실을 입증하는 실제 행 또는 필드를 선택한다. 원문에 명시된 항목 없음은 근거가 저장된 빈 목록 필드로 입증한다. 근거 없는 기본값이나 미기재는 반영이 아니다. 반복된 양식 라벨도 각각의 원래 번호를 반환한다. 복수 사실이 함께 있는 경우 독립 항목을 모두 확인한다.
 not_requirement는 실제 요구사항이 아닌 설명·제목, undecided는 명시적으로 미정인 결정이다. 두 상태는 reason을 작성하고 read_refs와 missing_targets는 빈 배열이다.
 unresolved는 실제 누락된 사실이다. read_refs=[]로 두고 reason과 필요한 교정 대상(missing_targets: path,local_key,action)을 적는다. 정확한 교정 대상이 불명확하면 missing_targets=[]로 남긴다.
 represented의 missing_targets는 항상 []다. 빈 facts를 만들지 않는다. 오류 번호나 valid, 별도 issues는 반환하지 않는다.
 retry_source_refs가 지정되면 이번에 반환할 전체 응답 범위는 그 번호들의 모든 facts다. 이미 정상 검토된 구간을 반복 작성하지 말고 해당 번호만 다시 검토한다. 판단을 임의로 정상으로 바꾸지 않는다.
 """
+
+
+def request_semantic_coverage(request, payload, *, trace=None):
+    """전체 원문·후보·번호를 보존하며 확실한 양식 구조의 반복 판정만 제외한다."""
+    from storage.template_validator import indexed_structural_refs
+    excluded = (set() if payload.get('recovery_feedback') or payload.get('retry_source_refs')
+                else indexed_structural_refs(payload))
+    wire, prompt = payload, COVERAGE_READ_PROMPT
+    if excluded:
+        wire = dict(payload, source_segments=[s for s in payload['source_segments'] if s['index'] not in excluded],
+                    structural_source_refs=sorted(excluded))
+        prompt += "\nstructural_source_refs는 공식 전체 양식에서 Python이 확인한 제목·섹션·내용 없는 필드의 원래 번호다. 해당 번호는 이미 not_requirement로 확인되어 응답에서 제외한다. 다른 source_segments의 번호는 그대로 유지하고 전체 source_text를 읽어 실제 요구사항을 모두 검토한다. 구조 번호 뒤의 본문과 목록은 생략하지 않는다."
+    response = validated_model_response(request(wire, prompt, CoverageReadResponse, review=True), CoverageReadResponse)
+    if trace:
+        trace('structured_semantic_coverage_model_raw', {'response': response.model_dump(mode='json')})
+    if not excluded:
+        return response
+    repeated = {}
+    for entry in response.coverage:
+        if entry.source_ref not in excluded:
+            continue
+        if (len(entry.facts) != 1
+                or entry.facts[0].disposition != 'not_requirement'
+                or entry.facts[0].read_refs or entry.facts[0].missing_targets
+                or not entry.facts[0].description.strip() or not entry.facts[0].reason.strip()
+                or repeated.get(entry.source_ref, entry) != entry):
+            raise ModelError('이미 확정된 양식 구조 번호를 다시 검토했어.', kind='candidate_validation',
+                             issues=['semantic_structure_duplicate_ref'])
+        repeated[entry.source_ref] = entry
+    if repeated:
+        if trace:
+            trace('semantic_coverage_structure_receipt_reused', {'source_refs': sorted(repeated)})
+        response = response.model_copy(update={
+            'coverage': [entry for entry in response.coverage if entry.source_ref not in repeated]})
+    # 모델이 생략한 값 없는 공식 라벨만 복원한다. 본문 누락/중복/오판은 그대로 거부한다.
+    restored = indexed_structural_refs(payload, label_only=True) - excluded - {e.source_ref for e in response.coverage}
+    if restored and trace:
+        trace('semantic_coverage_label_receipt_restored', {'source_refs': sorted(restored)})
+    entries = [CoverageReadEntry(source_ref=i, facts=[CoverageReadFact(
+        description=payload['source_segments'][i]['text'], disposition='not_requirement',
+        read_refs=[], reason='검증된 양식의 제목·섹션 또는 값 없는 라벨 자체', missing_targets=[])])
+        for i in sorted(excluded | restored)]
+    if trace:
+        trace('semantic_coverage_structure_transport', {'source_segment_count': len(payload['source_segments']),
+                    'local_structure_count': len(excluded | restored), 'model_source_segment_count': len(wire['source_segments'])})
+    return CoverageReadResponse(coverage=[*response.coverage, *entries])
 
 
 # 외부의 간결한 계약을 기존 내부 계약으로 변환한다. 오류를 숨기지 않는다.
@@ -196,13 +256,19 @@ def coverage_errors(verdict, window, template, draft, state, *, coverage_only=Fa
     errors = basic_verdict_errors(verdict, segments, coverage_only=coverage_only)
     aliases = candidate_aliases(draft, state)
     # 공통 커버리지 검증기를 재사용하되 실제 미해결 사실은 구조 오류가 아닌 교정 대상으로 유지한다.
-    errors.extend(e for e in coverage_issues(coverage_validation_view(verdict, template, state, aliases), window, template, state, aliases, required=True)
+    errors.extend(e for e in coverage_issues(coverage_validation_view(verdict, template, state, aliases), window, template, state, aliases, required=True, allow_explicit_empty=True)
                   if not e.startswith('coverage_unresolved:'))
     mapped = set()
     for entry in verdict.coverage:
         for fact_index, fact in enumerate(entry.facts, 1):
             refs = fact.issue_indices
             if fact.disposition == 'represented':
+                cells = {k: c for target in fact.targets
+                         for k, c in read_cells(target, template, state, aliases).items()}
+                # 빈 목록만으로 다른 원문 사실을 반영했다고 주장할 수 없다.
+                if cells and all(c.value == [] for c in cells.values()) and entry.source_ref not in read_source_indices(
+                        fact.targets, template, state, aliases, segments):
+                    errors.append(f'coverage_explicit_empty_unrelated_evidence:source_ref={entry.source_ref}:fact={fact_index}')
                 for target in fact.targets:
                     if target.path in SYSTEM_OWNED_PATHS:
                         errors.append('coverage_system_owned_target')
@@ -357,6 +423,109 @@ def accuracy_errors(verdict, coverage, window, template, draft, state):
         errors.append('semantic_missing_checks_incomplete')
     return list(dict.fromkeys(errors))
 
+def pending_accuracy_indices(verdict, check):
+    """Only a missing receipt set may be recovered incrementally, not a bad judgment."""
+    if not isinstance(verdict, AccuracyVerdict) or verdict.field_audit is None:
+        return []
+    errors = check(verdict)
+    prefix = 'semantic_field_audit_incomplete:'
+    if len(errors) != 1 or not errors[0].startswith(prefix):
+        return []
+    return [int(i) for i in errors[0][len(prefix):].split(',')]
+
+
+def merge_accuracy_retry(previous, current, pending, request):
+    """Preserve prior receipts only for the same unchanged candidate.
+
+    Full replies follow the normal validation path. A partial reply may add
+    judgments for missing indices, not overwrite earlier judgments or drop
+    earlier issues. Any ambiguity returns the unmerged reply to the validator.
+    """
+    if not pending or current.field_audit is None or previous.field_audit is None:
+        return current
+    old, new = previous.field_audit, current.field_audit
+    returned = [*new.supported, *(r.field_index for r in new.problems),
+                *(r.field_index for r in new.uncertain)]
+    if (not returned or len(set(returned)) != len(returned) or not set(returned) <= set(pending)
+            or current.valid != (not current.issues)
+            or (current.missing_checks and current.missing_checks != previous.missing_checks)):
+        return current
+    fields = request.get('current_draft', [])
+    mapped = set()
+    for receipt in new.problems:
+        n = receipt.field_index
+        if not 0 <= n < len(fields) or not receipt.issue_indices:
+            return current
+        key = (fields[n]['path'], fields[n]['local_key'])
+        for i in receipt.issue_indices:
+            if not 0 <= i < len(current.issues):
+                return current
+            targets = current.issues[i].targets
+            if len(targets) != 1 or (targets[0].path, targets[0].local_key) != key:
+                return current
+            mapped.add(i)
+    if mapped != set(range(len(current.issues))):
+        return current
+    offset = len(previous.issues)
+    result = previous.model_copy(deep=True)
+    result.issues.extend(i.model_copy(deep=True) for i in current.issues)
+    result.valid = not result.issues
+    result.field_audit.supported.extend(new.supported)
+    result.field_audit.uncertain.extend(r.model_copy(deep=True) for r in new.uncertain)
+    result.field_audit.problems.extend(r.model_copy(update={'issue_indices': [i + offset for i in r.issue_indices]}, deep=True)
+                                       for r in new.problems)
+    return result
+
+
+def normalize_conditional_accuracy_receipts(verdict, coverage, window, template, draft, state, *, trace=None):
+    """Reuse the existing exact source proof for a conditional-required missing fact.
+
+    A nullable required leaf is not a readable fact. Only the independent proof
+    of the exact data row, source condition and existing criterion can replace
+    that reference. A valid confirmed/uncertain receipt for the same proven
+    fact is reconciled to that evidence, not a request to write null again.
+    Other findings, field audit and malformed receipts are left untouched.
+    """
+    expected = {issue_id(i): i for i in coverage.issues}
+    checks = verdict.missing_checks
+    if not checks:
+        return verdict
+    if (len(expected) != len(coverage.issues) or len(checks) != len(expected)
+            or {c.issue_id for c in checks} != set(expected)
+            or any(not c.reason.strip() for c in checks)):
+        return verdict
+    segments = review_segments(window)
+    aliases = candidate_aliases(draft, state)
+    result = None
+    for idx, check in enumerate(checks):
+        if check.status == 'represented':
+            # Do not repair arbitrary bad/empty/multiple locations. This is the
+            # precise nullable leaf reference, not a general null read waiver.
+            if len(check.locations) != 1 or check.locations[0].path != 'data_rules.fields.required':
+                continue
+            if actual_location(check.locations[0], template, state, aliases):
+                continue
+        elif check.locations:
+            continue
+        proof = conditional_required_proof(expected[check.issue_id], window, segments, template, draft, state)
+        if proof is None:
+            continue
+        if check.status == 'represented':
+            loc = check.locations[0]
+            if not loc.item or row_matches(state, 'data_rules.fields', loc.item, aliases) != {proof[0]}:
+                continue
+        if result is None:
+            result = verdict.model_copy(deep=True)
+        item = result.missing_checks[idx]
+        item.status = 'represented'
+        item.locations = [CoverageTarget(path='release_scope.features.done_criteria', item=proof[3])]
+        item.reason = f'독립 원문 검증: 조건부 필수 원문 {proof[2]} 및 실제 완료 기준 {proof[5]} 확인. / ' + item.reason
+        if trace:
+            trace('structured_semantic_accuracy_conditional_proof', {'issue_id': item.issue_id,
+                  'source_refs': [proof[2], proof[5]], 'feature_item': proof[3], 'previous_status': check.status})
+    return result if result is not None else verdict
+
+
 # 누락 검토와 정확성 검토를 기존 오류와 근거를 보존하며 결합한다.
 def combine_reviews(coverage, accuracy, *, unproven_represented=()):
     checks = {c.issue_id: c for c in accuracy.missing_checks}
@@ -372,6 +541,158 @@ def combine_reviews(coverage, accuracy, *, unproven_represented=()):
     return StructuredVerdict(valid=not issues, issues=issues)
 
 # 교정 후 실제 변경과 기존 오류에 대한 재검토가 빠짐없이 수행됐는지 확인한다.
+def recheck_change_scope(previous, changes, template, before, after):
+    """실제 적용된 변경만 기준으로 각 오류의 해결 가능 범위를 알려준다."""
+    result = []
+    for issue in previous:
+        affected = issue_affects_changes(issue, changes, template, before, after)
+        row = {'issue_id': issue_id(issue),
+               'affected_changes': [{'path': p, 'local_key': k} for p, k in sorted(affected, key=repr)],
+               'resolved_allowed_by_change': bool(affected)}
+        if issue._completion_gap and issue._completion_fact:
+            fact = issue._completion_fact['fact']
+            receipt = issue._completion_fact['receipt']
+            # Reuse the already audited source fact instead of asking the model to
+            # reconstruct its classification from the free-text issue description.
+            row['completion_audit'] = {
+                'fact_id': fact['fact_id'], 'source_ref': fact['source_ref'],
+                'source_quotes': fact['quotes'], 'classification_reason': fact['reason'],
+                'required_feature_ids': fact['feature_ids'],
+                'missing_feature_ids': receipt['missing_feature_ids'],
+                'prior_bindings': receipt['bindings']}
+        result.append(row)
+    return result
+
+
+def retain_unapplied_resolutions(verdict, scope, *, trace=None):
+    """적용되지 않은 교정을 해결로 인정하지 않고 원래 오류를 유지한다.
+
+    잘못된/누락된 ID와 중복 영수증 등 구조 오류는 교정하지 않는다.
+    실제 변경의 정확성/참조/관계 검증은 기존 검증기에 그대로 맡긴다.
+    """
+    expected = {r['issue_id']: r for r in scope}
+    checks = verdict.issue_checks
+    if (len(checks) != len(expected) or {c.issue_id for c in checks} != set(expected)
+            or any(not c.reason.strip() for c in checks)):
+        return verdict
+    retained = [c.issue_id for c in checks if c.status == 'resolved'
+                and not expected[c.issue_id]['resolved_allowed_by_change']]
+    if not retained:
+        return verdict
+    result = verdict.model_copy(deep=True)
+    for c in result.issue_checks:
+        if c.issue_id in retained:
+            c.status = 'unresolved'
+            c.locations = []
+            c.reason = '실제 관련 변경이 없어 해결을 입증하지 못함. 기존 오류 유지. / ' + c.reason
+    if trace:
+        trace('structured_semantic_recheck_unproven_resolution_retained', {'issue_ids': retained})
+    return result
+
+
+def _conditional_recheck_proof(issue, window, segments, template, draft, state, previous_draft, previous_state):
+    if issue is None or previous_draft is None or previous_state is None:
+        return None
+    before = conditional_required_proof(issue, window, segments, template, previous_draft, previous_state)
+    if before is None:
+        return None
+    after = conditional_required_proof(issue, window, segments, template, draft, state)
+    return before if before == after else None
+
+
+def _false_positive_error(check, issue, window, segments, template, draft, state,
+                          aliases, previous_draft, previous_state):
+    if not check.locations or not all(actual_location(t, template, state, aliases) for t in check.locations):
+        return 'semantic_recheck_false_positive_without_location'
+    if previous_draft is None or previous_state is None:
+        return None
+    previous_aliases = candidate_aliases(previous_draft, previous_state)
+    if not all(actual_location(t, template, previous_state, previous_aliases) for t in check.locations):
+        return 'semantic_recheck_false_positive_new_location'
+    if any(t.path in template.rows and not unchanged_read_row(t, template, state, aliases, previous_state, previous_aliases) for t in check.locations):
+        return 'semantic_recheck_false_positive_changed_row_requires_field'
+    if any(not stable_location(t, template, state, aliases, previous_state, previous_aliases) for t in check.locations):
+        error = 'semantic_recheck_false_positive_changed_location'
+    elif issue is not None and issue.source_indices and not set(issue.source_indices).intersection(
+            read_source_indices(check.locations, template, previous_state, previous_aliases, segments)):
+        error = 'semantic_recheck_false_positive_unrelated_evidence'
+    else:
+        return None
+    # A whole list may change while the exact source-backed condition in it stays intact.
+    # Only a canonical reference to the independently established proof qualifies.
+    proof = _conditional_recheck_proof(issue, window, segments, template, draft, state, previous_draft, previous_state)
+    if proof and check.locations == [CoverageTarget(path='release_scope.features.done_criteria', item=proof[3])]:
+        return None
+    return error
+
+
+def retain_disputed_false_positives(verdict, previous, window, template, draft, state, *, previous_draft, previous_state, trace=None):
+    """Retain disputed findings without accepting insufficient evidence.
+
+    A missing finding can use the existing independent conditional proof, whether
+    still writable or held. Only a held finding can use the unproven fallback.
+    For a certified completion gap, an unrelated but otherwise stable read location
+    cannot cancel the earlier audit: keep the original finding unresolved instead.
+    Unknown IDs, invalid/new locations, and other receipt errors still fail validation.
+    """
+    expected = {issue_id(i): i for i in previous}
+    checks = verdict.issue_checks
+    if (len(expected) != len(previous) or len(checks) != len(expected)
+            or {c.issue_id for c in checks} != set(expected) or any(not c.reason.strip() for c in checks)):
+        return verdict
+    segments = review_segments(window)
+    aliases = candidate_aliases(draft, state)
+    result = None
+    for idx, check in enumerate(checks):
+        issue = expected[check.issue_id]
+        if check.status != 'false_positive':
+            continue
+        held_missing = issue.kind == 'missing' and not issue.targets and bool(issue_locations(issue))
+        gap = completion_gap_scope(issue) if issue._completion_gap else None
+        certified_gap = bool(gap is not None and 0 <= gap[0] < len(segments))
+        if not certified_gap and (issue.kind != 'missing' or not issue_locations(issue)):
+            continue
+        error = _false_positive_error(check, issue, window, segments, template, draft, state, aliases,
+                                      previous_draft, previous_state)
+        if certified_gap:
+            # The existing source-backed gap is retained, not declared solved or
+            # false positive. Do not waive a malformed or changed read location.
+            if error != 'semantic_recheck_false_positive_unrelated_evidence':
+                continue
+            if result is None:
+                result = verdict.model_copy(deep=True)
+            item = result.issue_checks[idx]
+            item.status = 'unresolved'
+            item.locations = []
+            item.reason = '기존 완료 기준 검토를 반박할 원문 연결이 입증되지 않아 미해결 유지. / ' + item.reason
+            if trace:
+                trace('structured_semantic_recheck_disputed_completion_retained', {'issue_id': item.issue_id, 'error': error})
+            continue
+        if error not in {'semantic_recheck_false_positive_changed_location',
+                         'semantic_recheck_false_positive_unrelated_evidence'}:
+            continue
+        proof = _conditional_recheck_proof(issue, window, segments, template, draft, state, previous_draft, previous_state)
+        if not proof and not held_missing:
+            # Active findings without an exact unchanged proof retain the
+            # original receipt validation, including a hard error if invalid.
+            continue
+        if result is None:
+            result = verdict.model_copy(deep=True)
+        item = result.issue_checks[idx]
+        if proof:
+            item.locations = [CoverageTarget(path='release_scope.features.done_criteria', item=proof[3])]
+            item.reason = f'독립 원문 검증: 조건부 필수 원문 {proof[2]} 및 교정 전후 동일 완료 기준 {proof[5]} 확인. / ' + item.reason
+            if trace:
+                trace('structured_semantic_recheck_conditional_proof', {'issue_id': item.issue_id, 'source_refs': [proof[2], proof[5]], 'feature_item': proof[3]})
+        else:
+            item.status = 'unresolved'
+            item.locations = []
+            item.reason = '기존 오판의 독립 근거가 입증되지 않아 미해결 유지. / ' + item.reason
+            if trace:
+                trace('structured_semantic_recheck_disputed_missing_retained', {'issue_id': item.issue_id, 'error': error})
+    return result if result is not None else verdict
+
+
 def recheck_errors(verdict, previous, changes, window, template, draft, state, *, previous_draft=None, previous_state=None):
     segments = review_segments(window)
     errors = basic_verdict_errors(verdict, segments)
@@ -398,19 +719,10 @@ def recheck_errors(verdict, previous, changes, window, template, draft, state, *
                     if not relation_change_matches(issue, draft, state, previous_draft, previous_state):
                         errors.append('semantic_recheck_relation_not_added')
         if check.status == 'false_positive':
-            if not check.locations or not all(actual_location(t, template, state, aliases) for t in check.locations):
-                errors.append('semantic_recheck_false_positive_without_location')
-            elif previous_draft is not None and previous_state is not None:
-                previous_aliases = candidate_aliases(previous_draft, previous_state)
-                if not all(actual_location(t, template, previous_state, previous_aliases) for t in check.locations):
-                    errors.append('semantic_recheck_false_positive_new_location')
-                elif any(t.path in template.rows and not unchanged_read_row(t, template, state, aliases, previous_state, previous_aliases) for t in check.locations):
-                    errors.append('semantic_recheck_false_positive_changed_row_requires_field')
-                elif any(not stable_location(t, template, state, aliases, previous_state, previous_aliases) for t in check.locations):
-                    errors.append('semantic_recheck_false_positive_changed_location')
-                elif issue is not None and issue.source_indices and not set(issue.source_indices).intersection(
-                        read_source_indices(check.locations, template, previous_state, previous_aliases, segments)):
-                    errors.append('semantic_recheck_false_positive_unrelated_evidence')
+            error = _false_positive_error(check, issue, window, segments, template, draft, state, aliases,
+                                          previous_draft, previous_state)
+            if error:
+                errors.append(error)
         elif check.status == 'resolved' and check.locations:
             if any(not actual_location(t, template, state, aliases) for t in check.locations):
                 errors.append('semantic_recheck_invalid_resolved_location')
@@ -479,14 +791,72 @@ def semantic_issue_signature(issue):
             tuple(sorted((t.path, t.local_key, t.action) for t in issue_locations(issue))))
 
 
+def _completion_fact_identity(record):
+    f = record['fact']
+    return f['fact_id'], f['source_ref'], f['claim'], tuple(f['quotes'])
+
+
+def _still_required_missing(record, revised):
+    """Only classification, never coverage of a different candidate, may narrow a prior gap."""
+    fact = revised['fact']
+    required = set(fact['feature_ids']) if fact['disposition'] == 'required' else set()
+    return [fid for fid in record['receipt']['missing_feature_ids'] if fid in required]
+
+
+def completion_recheck_disputes(verdict, previous, changes, window, template, draft, state,
+                               *, previous_draft, previous_state):
+    """Identify an explicit, source-anchored disagreement, not mere field overlap.
+
+    A certified prior gap is called false-positive using a different existing
+    storage location, while the reviewer also objects to a changed criterion
+    for the same source and feature. This is a classification dispute to be
+    reconsidered by the existing completion auditor, not a new repair command.
+    Invalid locations, ordinary new errors, and uncertain evidence retain the
+    existing rejection path. No free-text or domain-specific heuristics.
+    """
+    segments = review_segments(window)
+    aliases = candidate_aliases(draft, state)
+    expected = {issue_id(i): i for i in previous}
+    normalized = normalize_semantic_verdict(verdict, draft, template, state)
+    by_change = {(c.path, c.local_key): c for c in normalized.change_checks}
+    actual = {(c['path'], c['local_key']) for c in changes}
+    result = {}
+    for check in normalized.issue_checks:
+        issue = expected.get(check.issue_id)
+        if check.status != 'false_positive' or issue is None or not issue._completion_gap or not issue._completion_fact:
+            continue
+        scope = completion_gap_scope(issue)
+        fact = issue._completion_fact['fact']
+        # Supplemental E ids are candidate-specific; never infer identity from
+        # their position across independent audits.
+        if (scope is None or not fact['fact_id'].startswith('S') or scope[0] != fact['source_ref']
+                or _false_positive_error(check, issue, window, segments, template, draft, state,
+                                         aliases, previous_draft, previous_state)):
+            continue
+        located = {k: c for loc in check.locations for k, c in read_cells(loc, template, state, aliases).items()}
+        if completion_rejection_locations_ok(issue, state, aliases, located):
+            continue
+        ref, targets = scope
+        disputed_targets = {key for key in targets & actual if key in by_change
+                            and by_change[key].status == 'unsupported' and ref in by_change[key].source_indices}
+        if not disputed_targets:
+            continue
+        opposing = [i for i in normalized.issues if i.kind == 'classification'
+                    and ref in i.source_indices and disputed_targets.intersection(
+                        (t.path, t.local_key) for t in issue_locations(i))]
+        if opposing:
+            result[check.issue_id] = {'issue': issue, 'check': check, 'opposing': opposing}
+    return result
+
+
 # 다른 필드만 인용해 이미 확정된 완료 기준 오류를 취소하지 못하게 한다.
-def retain_unproven_completion_findings(verdict, previous, template, draft, state):
+def retain_unproven_completion_findings(verdict, previous, template, draft, state, *, reclassified=()):
     result = verdict.model_copy(deep=True)
     by_id = {issue_id(i): i for i in previous if i.targets}
     aliases = candidate_aliases(draft, state)
     for check in result.issue_checks:
         issue = by_id.get(check.issue_id)
-        if check.status != 'false_positive' or issue is None:
+        if check.status != 'false_positive' or issue is None or check.issue_id in reclassified:
             continue
         located = {k: c for loc in check.locations for k, c in read_cells(loc, template, state, aliases).items()}
         if not completion_rejection_locations_ok(issue, state, aliases, located):
@@ -495,8 +865,73 @@ def retain_unproven_completion_findings(verdict, previous, template, draft, stat
     return result
 
 
+def reconcile_literal_completion_gaps(verdict, previous, draft, state, segments, issue_checks, change_checks, changes):
+    """Reconcile certified gaps against source-backed criteria in the current candidate."""
+    aliases = candidate_aliases(draft, state)
+    fields = {(f.path, f.local_key): f for f in draft.fields}
+    supported = {(c.path, c.local_key): set(c.source_indices) for c in change_checks if c.status == 'supported'}
+    changed = {(c['path'], c['local_key']) for c in changes}
+    pending = {c.issue_id: c for c in issue_checks if c.status == 'unresolved'}
+    proofs = {}
+    remaining = {}
+    for issue in previous:
+        scope = completion_gap_scope(issue)
+        record = issue._completion_fact
+        if not scope or not issue._completion_gap or not record or issue_id(issue) not in pending:
+            continue
+        fact, receipt = record['fact'], record['receipt']
+        ref, targets = scope
+        quote = exact_completion_quote(fact, segments)
+        if not quote or fact['source_ref'] != ref or not fact['fact_id'].startswith('S'):
+            continue
+        by_target = {}
+        for path, key in targets:
+            rows = row_matches(state, path.rpartition('.')[0], key, aliases)
+            if len(rows) == 1:
+                by_target[path, key] = state.public_ids.get(next(iter(rows)))
+        missing_ids = set(receipt['missing_feature_ids'])
+        if (len(by_target) != len(targets) or len(missing_ids) != len(targets)
+                or set(by_target.values()) != missing_ids):
+            continue
+        present = {key for key in targets if key in fields and isinstance(fields[key].value, list)
+                   and fields[key].value.count(quote) == 1 and quote in fields[key].quotes
+                   and (key not in changed or ref in supported.get(key, ()))}
+        if not present:
+            continue
+        # A new classification warning is redundant only within the same
+        # explicit missing locations reported for this prior gap.
+        locations = pending[issue_id(issue)].locations
+        for path, key in present:
+            if any(loc.path == path and len(row_matches(state, path.rpartition('.')[0], loc.item or '', aliases)) == 1
+                   and row_matches(state, path.rpartition('.')[0], loc.item or '', aliases) ==
+                       row_matches(state, path.rpartition('.')[0], key, aliases) for loc in locations):
+                proofs.setdefault(ref, set()).add((path, key))
+        remaining[issue_id(issue)] = (targets - present, by_target, quote)
+    if not remaining:
+        return verdict
+    issues = []
+    for issue in verdict.issues:
+        entry = remaining.get(issue_id(issue))
+        scope = completion_gap_scope(issue)
+        if entry:
+            left, by_target, quote = entry
+            if left:
+                narrowed = issue.model_copy(deep=True)
+                narrowed.targets = [t for t in narrowed.targets if (t.path, t.local_key) in left]
+                receipt = narrowed._completion_fact['receipt']
+                receipt['bindings'].extend(
+                    {'feature_id': by_target[key], 'criterion_index': fields[key].value.index(quote),
+                     'criterion_quote': quote} for key in sorted(by_target.keys() - left))
+                receipt['missing_feature_ids'] = [fid for fid in receipt['missing_feature_ids']
+                                                  if fid in {by_target[key] for key in left}]
+                issues.append(narrowed)
+        elif not scope or issue._completion_gap or not scope[1] <= proofs.get(scope[0], set()):
+            issues.append(issue)
+    return verdict.model_copy(update={'valid': not issues, 'issues': issues})
+
+
 # 이전 오류와 교정 후 재검토 결과를 실제 변경·판정 근거에 맞춰 합친다.
-def merge_recheck(verdict, previous, changes, *, segments=(), feature_names=()):
+def merge_recheck(verdict, previous, changes, *, segments=(), feature_names=(), verified_drafts=None):
     checks = {c.issue_id:c for c in verdict.issue_checks}
     # 검토기가 오류 목록에서 이전 항목을 빼더라도 unresolved 판정은 Python이 유지한다.
     issues = [i for i in previous if checks[issue_id(i)].status == 'unresolved']
@@ -511,17 +946,36 @@ def merge_recheck(verdict, previous, changes, *, segments=(), feature_names=()):
     # 다른 필드/근거/독립 오류의 설명 차이는 합치지 않는다.
     unresolved_rows = {row_missing_signature(i) for i in issues} - {None}
     unresolved_relations = {_relation_signature(i, feature_names) for i in issues} - {None}
+    # Do not merge independent facts that share a source segment. Record only a possible
+    # overlap with a certified, still-unresolved completion gap. The validator separately
+    # proves append-only preservation; all findings remain pending for the next repair.
+    completion_pending = [(issue_id(i), completion_gap_scope(i)) for i in issues if i._completion_gap]
+    change_keys = {(c['path'], c['local_key']) for c in changes}
+    by_change = {(c['path'], c['local_key']): c for c in changes}
+    supported_checks = {(c.path, c.local_key) for c in verdict.change_checks
+        if c.status == 'supported' and (c.path, c.local_key) in by_change
+        and by_change[(c.path, c.local_key)]['after'] is not None
+        and c.source_indices and set(c.source_indices).intersection(
+            quote_indices(by_change[(c.path, c.local_key)]['after']['quotes'], segments))} if completion_pending else set()
+    supported_recheck = (bool(change_keys) and supported_checks == change_keys
+        and len(verdict.change_checks) == len(change_keys))
     # 재검토에서 같은 관계를 다시 발견해도 이전 오류를 유지한다. 보류 권한을 되살리지 않는다.
     for i in verdict.issues:
         signature = _relation_signature(i, feature_names)
         if row_missing_signature(i) in unresolved_rows or signature is not None and signature in unresolved_relations:
             continue
+        scope = completion_gap_scope(i) if supported_recheck else None
+        if scope is not None and 0 <= scope[0] < len(segments):
+            overlaps = tuple(iid for iid, prior in completion_pending if prior
+                and scope[0] == prior[0] and scope[1] <= prior[1])
+            if overlaps:
+                i = i.model_copy(deep=True)
+                i._pending_completion_overlap = overlaps
         issues.append(i)
         if signature is not None:
             unresolved_relations.add(signature)
-    by_target = {(c['path'], c['local_key']): c for c in changes}
     for check in verdict.change_checks:
-        change = by_target.get((check.path, check.local_key))
+        change = by_change.get((check.path, check.local_key))
         unrelated = bool(segments and change and change['after'] is not None and check.status == 'supported'
                          and not set(check.source_indices).intersection(quote_indices(change['after']['quotes'], segments)))
         if check.status != 'supported' or unrelated:
@@ -531,7 +985,26 @@ def merge_recheck(verdict, previous, changes, *, segments=(), feature_names=()):
                           source_indices=check.source_indices,
                           targets=[SemanticTarget(path=check.path, local_key=check.local_key, action='upsert')]))
     issues = unique_issues(issues)
-    return StructuredVerdict(valid=not issues, issues=issues)
+    result = StructuredVerdict(valid=not issues, issues=issues)
+    # Reuse the exact, already-supported change receipts. Non-completion edits
+    # need their own resolved single-target finding; a shared classification or
+    # a false-positive decision cannot establish independence.
+    if verified_drafts is not None and supported_recheck and any(i._pending_completion_overlap for i in issues):
+        refs = {(c.path, c.local_key): set(c.source_indices) for c in verdict.change_checks}
+        independent = set()
+        for old in previous:
+            if (old.kind not in {'missing', 'distorted', 'unsupported', 'relation'}
+                    or old._held_targets or len(old.targets) != 1
+                    or checks[issue_id(old)].status != 'resolved'):
+                continue
+            t = old.targets[0]
+            key = (t.path, t.local_key)
+            if t.action == 'upsert' and key in refs and refs[key].intersection(old.source_indices):
+                independent.add(key)
+        if independent:
+            result._completion_progress_proof = (tuple(segments), *(d.model_copy(deep=True) for d in verified_drafts),
+                                                 frozenset(independent))
+    return result
 
 
 # 이번 교정과 관련된 원문 반영 장부만 재검토에 전달한다.
@@ -603,9 +1076,12 @@ class SemanticReviewer:
         self.segments = review_segments(window)
         self.scoped = bool(getattr(model, 'supports_scoped_semantic_review', False))
         self.field_audit_required = self.scoped and bool(getattr(model, 'supports_field_semantic_audit', False))
+        self.separate_review_recovery = getattr(model, 'supports_separate_review_recovery', False) is True
         self.ledger = []
+        self.explicit_links = {}
         from extraction.completion_coverage import CompletionAuditor
         self.completion_auditor = CompletionAuditor(model, trace=trace, budget=budget)
+        self._completion_revisions = {}  # independently verified source classifications only
 
     # 모델 어댑터가 지원하는 검토 계약을 선택한다.
     def review(self, candidate, candidate_draft):
@@ -622,15 +1098,48 @@ class SemanticReviewer:
         return normalized
 
 
+    def reconcile_explicit_links(self, verdict, candidate, draft):
+        if not self.explicit_links:
+            return verdict
+        disproved = [i for i in verdict.issues if disproved_link_finding(
+            i, draft, candidate.state, self.explicit_links)]
+        if not disproved:
+            return verdict
+        issues = [i for i in verdict.issues if i not in disproved]
+        if self.trace:
+            self.trace('structured_explicit_link_findings_disproved', {
+                'window_start': self.start, 'issue_ids': [issue_id(i) for i in disproved]})
+        return verdict.model_copy(update={'issues': issues, 'valid': not issues})
+
+    def reconcile_form_completion_exceptions(self, verdict, candidate, draft):
+        if not self.completion_auditor.allow_form_completion:
+            return verdict
+        disproved = disproved_exception_completion_findings(
+            verdict.issues, self.window, self.segments, self.template, draft, candidate.state)
+        if not disproved:
+            return verdict
+        issues = [issue for issue in verdict.issues if issue not in disproved]
+        if self.trace:
+            self.trace('formal_completion_exception_findings_resolved', {
+                'window_start': self.start,
+                'issue_ids': [issue_id(issue) for issue in disproved],
+            })
+        return verdict.model_copy(update={'issues': issues, 'valid': not issues})
+
+
     # 검토할 후보·원문·실제 변경·기존 오류를 모델 입력으로 구성한다.
     def request_context(self, candidate, candidate_draft, changes=(), previous_issues=()):
-        return {'source_text': self.window, 'source_segments': self.segments,
+        document = self.template.export(candidate.state)
+        request = {'source_text': self.window, 'source_segments': self.segments,
                 'previous_context': self.payload['previous_context'], 'fields': self.fields,
                 'identities': self.payload['identities'],
-                'candidate_json': self.template.export(candidate.state),
+                'candidate_json': document,
                 'current_draft': [f.model_dump(mode='json', exclude={'quotes'}) for f in candidate_draft.fields],
                 'previous_changes': list(changes),
                 'previous_issues': [i.model_dump(mode='json') for i in previous_issues]}
+        if self.completion_auditor.verify_form_completion(self.window, document):
+            request['formal_completion_verified'] = True
+        return request
 
 
     # 기존 검토 계약을 사용하는 호환 경로를 실행한다.
@@ -650,14 +1159,28 @@ class SemanticReviewer:
                        current_draft=review_draft(candidate_draft, self.segments),
                        candidate_rows=candidate_rows(candidate_draft, candidate.state, self.template),
                        previous_issues=issue_records(previous_issues), existing=self.payload.get('existing', {}))
+        if self.explicit_links:
+            request['explicit_data_link_policy'] = (
+                '데이터 관련 기능 필드의 source_refs에 명시된 원문 목록을 기준으로 점검한다. '
+                '화면 표시나 다른 기능 설명에서 추가 연결을 추론하지 않는다. 명시 결정 간 충돌은 별도로 보고한다.')
         if self.field_audit_required:
             for n, f in enumerate(request['current_draft']):
                 f['review_index'] = n
+                if f['path'] == 'data_rules.fields.related_features' and f['local_key'] in self.explicit_links:
+                    f['source_refs'] = [self.explicit_links[f['local_key']][1]]
         return request
 
 
-    # 지정한 의미 검토 단계를 공유 예산 안에서 호출하고 응답을 검증한다.
-    def call_review(self, phase, request, check, *, recover=None, pending_refs=None, retry_reserve=None):
+    def review_recovery_available(self, reserve=0):
+        pool = recovery_pool('candidate_validation', review_recovery=self.separate_review_recovery)
+        return getattr(self.budget, pool) > (reserve if pool == 'remaining' else 0)
+
+    def consume_review_recovery(self):
+        pool = recovery_pool('candidate_validation', review_recovery=self.separate_review_recovery)
+        setattr(self.budget, pool, getattr(self.budget, pool) - 1)
+
+    # 지정한 의미 검토 단계를 제한된 예산 안에서 호출하고 응답을 검증한다.
+    def call_review(self, phase, request, check, *, recover=None, pending_refs=None, retry_reserve=None, normalize_receipt=None):
         request = dict(request, review_phase=phase,
                        field_audit_required=self.field_audit_required and phase in ('accuracy','combined'))
         last_response = None
@@ -671,6 +1194,26 @@ class SemanticReviewer:
                     previous = CoverageVerdict.model_validate(feedback['previous_response'])
                 except ValueError:
                     pass
+            accuracy_previous = None
+            accuracy_pending = []
+            if (self.separate_review_recovery and phase == 'accuracy'
+                    and feedback.get('previous_response')):
+                try:
+                    accuracy_previous = AccuracyVerdict.model_validate(feedback['previous_response'])
+                    accuracy_pending = pending_accuracy_indices(accuracy_previous, check)
+                except ValueError:
+                    accuracy_previous = None
+                if accuracy_pending:
+                    arguments = dict(arguments, retry_field_indices=accuracy_pending)
+                    # Keep all input context and the prior response. The scope
+                    # limits returned receipts, not the evidence to inspect.
+                    arguments['recovery_feedback'] = dict(feedback, instruction=(
+                        'retry_field_indices의 누락된 review_index만 검토한다. 이전 정상 판정은 유지한다. '
+                        'field_audit에는 해당 번호만 반환하며, issues는 이번 누락 필드의 새 문제만 현재 0 기반 번호로 연결한다. '
+                        'missing_checks는 []로 둔다. 다른 필드까지 새로운 오류가 발견되거나 이전 판정의 변경이 필요하면 전체 정확성 검토 결과를 반환한다.'))
+                    if self.trace:
+                        self.trace('structured_semantic_accuracy_retry_scope', {'window_start': self.start,
+                            'field_indices': accuracy_pending, 'review_retry_remaining': self.budget.review_remaining})
             last_retry_scope = None
             if previous is not None and pending_refs is not None:
                 pending = pending_refs(previous)
@@ -705,16 +1248,25 @@ class SemanticReviewer:
             if self.trace and normalized != response:
                 self.trace('structured_semantic_review_receipts_normalized', {'window_start': self.start, 'phase': phase,
                            'response': normalized.model_dump(mode='json')})
+            if accuracy_pending and isinstance(normalized, AccuracyVerdict):
+                merged = merge_accuracy_retry(accuracy_previous, normalized, accuracy_pending, request)
+                if merged is not normalized and self.trace:
+                    self.trace('structured_semantic_accuracy_retry_preserved', {'window_start': self.start,
+                        'field_indices': accuracy_pending})
+                normalized = merged
+            if normalize_receipt is not None:
+                normalized = normalize_receipt(normalized)
             last_response = normalized
             return normalized
         stage = 'structured_review_'+phase
         try:
             verdict = run_model_stage(invoke, request, REVIEW_SCHEMAS[phase],
-                                      stage, trace=self.trace, budget=self.budget, check=check, retry_reserve=retry_reserve)
+                                      stage, trace=self.trace, budget=self.budget, check=check, retry_reserve=retry_reserve,
+                                      review_recovery=self.separate_review_recovery)
         except ModelError as exc:
             # 동일 후보에서 복구한다. 완전성 추가 복구는 실패 구간이 줄어든 경우에만 허용한다.
             # 교정부터 다시 실행하거나 같은 실패 구간에 예산을 반복 소비하지 않는다.
-            if (exc.kind != 'candidate_validation' or self.budget.remaining <= 0
+            if (exc.kind != 'candidate_validation' or not self.review_recovery_available()
                     or getattr(exc, 'failed_stage', '') != stage):
                 raise
             if phase == 'coverage' and pending_refs is not None and isinstance(last_response, CoverageVerdict):
@@ -724,7 +1276,7 @@ class SemanticReviewer:
                     raise
             elif phase != 'recheck':
                 raise
-            self.budget.remaining -= 1
+            self.consume_review_recovery()
             feedback = {'stage': stage, 'kind': exc.kind, 'issues': list(exc.issues),
                         'instruction': ('실패 구간만 구체적인 실제 행/필드 근거로 다시 검토한다.' if phase == 'coverage' else
                             '동일 후보의 검토 결과만 고친다. 미해결은 예정 위치, 해결은 실제 위치, 오판은 변경 전의 실제 근거 위치를 사용한다.')}
@@ -732,9 +1284,10 @@ class SemanticReviewer:
                 feedback['previous_response'] = last_response.model_dump(mode='json')
             if self.trace:
                 self.trace('structured_semantic_'+phase+'_retry_remaining_budget', {'window_start': self.start,
-                    'retry_budget_remaining': self.budget.remaining, 'issues': list(exc.issues)})
+                    'retry_budget_remaining': self.budget.remaining, 'review_retry_remaining': self.budget.review_remaining, 'issues': list(exc.issues)})
             verdict = run_model_stage(invoke, dict(request, recovery_feedback=feedback), REVIEW_SCHEMAS[phase],
-                                      stage, trace=self.trace, budget=self.budget, check=check, retry_reserve=retry_reserve)
+                                      stage, trace=self.trace, budget=self.budget, check=check, retry_reserve=retry_reserve,
+                                      review_recovery=self.separate_review_recovery)
         if self.trace:
             self.trace('structured_semantic_review_phase', {'window_start': self.start, 'phase': phase,
                   'response': verdict.model_dump(mode='json')})
@@ -746,10 +1299,26 @@ class SemanticReviewer:
         def proposed(items):
             return [dict(r, verification_risk=issue_risk(i)) for r,i in zip(issue_records(items), items)]
 
+        def assessment_request(items):
+            # The coverage ledger is prior opinion, not evidence. Keep related
+            # entries; the independent reviewer still receives the full source,
+            # candidate, draft, change history and original correction scope.
+            scoped = dict(request, proposed_issues=proposed(items))
+            if 'coverage_ledger' in request:
+                locations = [{'path': t.path, 'local_key': t.local_key}
+                             for i in items for t in issue_locations(i)]
+                # Row-level and unknown scopes keep the full reference context.
+                if locations and all(t['path'] in self.template.fields for t in locations):
+                    related = relevant_ledger(request['coverage_ledger'], locations, items,
+                        template=self.template, draft=candidate_draft, state=candidate.state)
+                    if related:
+                        scoped['coverage_ledger'] = related
+            return scoped
+
         def check(response, items):
             return assessment_errors(response, items, self.window, self.template, candidate_draft, candidate.state)
 
-        response = self.call_review('adjudicate', dict(request, proposed_issues=proposed(assessed)),
+        response = self.call_review('adjudicate', assessment_request(assessed),
                                     lambda v: check(v, assessed))
         first = apply_assessments(response, verdict, self.template, candidate_draft, candidate.state, self.segments)
         confirmed = {a.issue_id for a in response.assessments if a.decision == 'confirmed'}
@@ -757,20 +1326,20 @@ class SemanticReviewer:
         retry = [i for i in assessed if issue_id(i) in confirmed & held and build_correction_plan(
             StructuredVerdict(valid=False, issues=[i]), self.template, len(self.segments),
             candidate_draft, candidate.state, scoped=True).original_allowed]
-        if not retry or self.budget.remaining <= 1:
+        if not retry or not self.review_recovery_available(reserve=1):
             return first
         retry_ids = {issue_id(i) for i in retry}
         prior = IssueAuditVerdict(assessments=[a for a in response.assessments if a.issue_id in retry_ids])
         feedback = {'stage': 'structured_review_adjudicate', 'kind': 'candidate_validation',
                     'issues': ['semantic_assessment_proof_not_established:' + key for key in sorted(retry_ids)],
                     'previous_response': prior.model_dump(mode='json'),
-                    'instruction': '확인 판정의 근거를 실제 원문·현재 값·읽기 위치·예정 교정 대상과 대조해 해당 오류만 재판단한다. 근거가 부족하면 uncertain으로 유지한다. 쓰기 범위를 확대하지 않는다.'}
-        self.budget.remaining -= 1
+                    'instruction': '해당 오류만 실제 원문·현재 값·읽기 위치·교정 대상과 대조한다. 일부 값을 유지하며 교체할 때는 유지할 값의 원문 인용과 번호를 explicit로 입증한다. 불충분하면 uncertain으로 유지하고 쓰기 대상을 확대하지 않는다.'}
+        self.consume_review_recovery()
         if self.trace:
             self.trace('structured_semantic_adjudication_retry', {'issue_ids': sorted(retry_ids),
-                       'retry_budget_remaining': self.budget.remaining})
+                       'retry_budget_remaining': self.budget.remaining, 'review_retry_remaining': self.budget.review_remaining})
         try:
-            repaired = self.call_review('adjudicate', dict(request, proposed_issues=proposed(retry), recovery_feedback=feedback),
+            repaired = self.call_review('adjudicate', dict(assessment_request(retry), recovery_feedback=feedback),
                                         lambda v: check(v, retry), retry_reserve=lambda: 1)
             second = apply_assessments(repaired, StructuredVerdict(valid=False, issues=retry), self.template,
                                        candidate_draft, candidate.state, self.segments)
@@ -816,17 +1385,35 @@ class SemanticReviewer:
                 if self.field_audit_required:
                     errors.extend(field_audit_errors(v, candidate_draft, self.template, candidate.state))
                 return errors
+            def normalize_accuracy(v):
+                return normalize_conditional_accuracy_receipts(v, covered, self.window, self.template,
+                    candidate_draft, candidate.state, trace=self.trace) if self.field_audit_required else v
             accurate = self.call_review('accuracy', dict(request, missing_issues=issue_records(covered.issues),
-                                                    coverage_ledger=next_ledger), check_accuracy)
+                                                    coverage_ledger=next_ledger), check_accuracy,
+                                        normalize_receipt=normalize_accuracy)
             unproven = set()
             if self.field_audit_required:
                 aliases = candidate_aliases(candidate_draft, candidate.state)
                 original = {issue_id(i): i for i in covered.issues}
                 for c in accurate.missing_checks:
                     i = original[c.issue_id]
-                    if c.status == 'represented' and not set(i.source_indices).intersection(
-                            read_source_indices(c.locations, self.template, candidate.state, aliases, self.segments)):
-                        unproven.add(c.issue_id)
+                    if c.status == 'represented':
+                        proof = conditional_required_proof(i, self.window, self.segments, self.template,
+                                                           candidate_draft, candidate.state)
+                        if proof is None:
+                            if not set(i.source_indices).intersection(read_source_indices(
+                                    c.locations, self.template, candidate.state, aliases, self.segments)):
+                                unproven.add(c.issue_id)
+                        else:
+                            # Update only the fact proved by the original conditional label
+                            # and the exact existing criterion. Never rewrite the source or its IDs.
+                            for entry in next_ledger:
+                                if entry['source_ref'] == proof[2] and entry['issue_ids'] == [c.issue_id]:
+                                    entry.update(disposition='represented', issue_ids=[], targets=[{
+                                        'path': 'release_scope.features.done_criteria', 'item': proof[3]}])
+                            if self.trace:
+                                self.trace('structured_semantic_conditional_proof', {'issue_id': c.issue_id,
+                                    'source_refs': [proof[2], proof[5]], 'feature_item': proof[3]})
             verdict = combine_reviews(covered, accurate, unproven_represented=unproven)
             # 완전성 검토에서 반영됐다는 판단을 정확성 검토가 반박할 수 있다.
             # 정확성 호출에서 새로 발견한 오류는 독립 판단 확인 대상으로 둔다.
@@ -839,6 +1426,8 @@ class SemanticReviewer:
             uncertain = field_uncertainty_issues(covered, candidate_draft, self.segments) if self.field_audit_required else []
         # 추가 호출은 실제 교정 권한이 필요한 정확성 신규 판단 또는 단일 통합 검토 오류가 있을 때만.
         # 두 번 독립 확인된 완전성 누락은 기존 경로를 유지한다.
+        verdict = self.reconcile_explicit_links(verdict, candidate, candidate_draft)
+        verdict = self.reconcile_form_completion_exceptions(verdict, candidate, candidate_draft)
         assessed = [i for i in verdict.issues if issue_id(i) in assessment_ids and i.targets]
         if self.field_audit_required and assessed:
             try:
@@ -854,17 +1443,18 @@ class SemanticReviewer:
                     self.trace('structured_semantic_adjudication_failed', {'window_start': self.start, 'issues': list(getattr(exc,'issues',()))})
         # 모델이 정상이라고 답했더라도 정확히 같은 문장의 리터럴 변형은 독립 검사한다.
         literal_issues = literal_mutation_issues(candidate_draft, self.segments) if self.field_audit_required else []
-        issues = unique_issues([*verdict.issues, *uncertain, *literal_issues])
-        verdict = StructuredVerdict(valid=not issues, issues=issues)
+        input_issues = automatic_input_issues(candidate_draft, self.window, self.segments) if self.field_audit_required else []
+        issues = unique_issues([*verdict.issues, *uncertain, *literal_issues, *input_issues])
+        verdict = self.reconcile_explicit_links(StructuredVerdict(valid=not issues, issues=issues), candidate, candidate_draft)
         self.ledger = next_ledger
         if self.trace:
             self.trace('structured_semantic_coverage', {'window_start': self.start, 'verification_kind': request['verification_kind'],
                   'fact_count': len(self.ledger), 'source_segment_count': len(self.segments), 'facts': self.ledger})
             self.trace('structured_semantic_review', {'window_start': self.start, 'response': verdict.model_dump(mode='json')})
-        return self.audit_completion(verdict, candidate, candidate_draft)
+        return self.audit_completion(verdict, candidate, candidate_draft, final=final)
 
     # 기능별 명시 조건이 완료 기준에 보존됐는지 별도로 확인한다.
-    def audit_completion(self, verdict, candidate, candidate_draft):
+    def audit_completion(self, verdict, candidate, candidate_draft, *, final=False):
         normalized = self.normalize(verdict, candidate, candidate_draft)
         
         
@@ -872,11 +1462,10 @@ class SemanticReviewer:
         
         
         if normalized.valid or normalized.issues:
-            from extraction.structured_contracts import SemanticTarget
-            from hashlib import sha256
-            import json
             document = self.template.export(candidate.state)
-            problems = self.completion_auditor.audit(self.window, document)
+            context = {}
+            problems = self.completion_auditor.audit(self.window, document,
+                verify_bindings=normalized.valid and not normalized.issues, context=context)
             issues = []
             for problem in problems:
                 targets = [SemanticTarget(path='release_scope.features.done_criteria',
@@ -884,17 +1473,102 @@ class SemanticReviewer:
                 issue = SemanticIssue(kind='classification',
                     description=f"완료 기준 분류 미충족: {problem['claim']} / {problem['reason']}",
                     source_indices=[problem['source_ref']], targets=targets)
-                
-                
                 identity = [self.start, self.window, problem['fact_id'], problem['source_ref'],
                             problem['claim'], problem['quotes'], sorted(problem['feature_ids'])]
                 issue._stable_id = 'SI-' + sha256(json.dumps(identity, ensure_ascii=False).encode()).hexdigest()[:16]
+                issue._completion_gap = problem['decision'] == 'missing'
+                if issue._completion_gap:
+                    issue._completion_fact = deepcopy(context.get(problem['fact_id']))
                 issues.append(issue)
             if issues:
+                ordinary_passed = normalized.valid and not normalized.issues
                 normalized = self.normalize(StructuredVerdict(valid=False,
                     issues=unique_issues([*normalized.issues, *issues])), candidate, candidate_draft)
+                if final and any(certified_completion_gap(i) for i in normalized.issues):
+                    normalized._final_completion_proof = (
+                        tuple(self.segments), candidate_draft.model_copy(deep=True),
+                        tuple(i.model_copy(deep=True) for i in normalized.issues), ordinary_passed)
         return normalized
 
+
+    def reconcile_prior_classification(self, verdict, candidate, draft):
+        """Narrow only an old source-classification gap, not candidate coverage.
+
+        A rejected candidate must not cause the next patch to request a source
+        condition that the existing independent audit has reclassified. Keep all
+        other findings and never expand write permissions. A final full review
+        remains mandatory when no issues remain.
+        """
+        issues = []
+        changed = False
+        for issue in verdict.issues:
+            revised = self._completion_revisions.get(issue_id(issue))
+            old = issue._completion_fact
+            if (not issue._completion_gap or issue._held_targets or not issue.targets or not revised or not old
+                    or _completion_fact_identity(old) != _completion_fact_identity(revised)):
+                issues.append(issue)
+                continue
+            keep = _still_required_missing(old, revised)
+            if keep == old['receipt']['missing_feature_ids']:
+                issues.append(issue)
+                continue
+            changed = True
+            if keep:
+                narrowed = issue.model_copy(deep=True)
+                narrowed.targets = [SemanticTarget(path='release_scope.features.done_criteria', local_key=fid,
+                                      action='upsert') for fid in keep]
+                narrowed._completion_fact = deepcopy(revised)
+                # This is still the old candidate's gap, not the new candidate's
+                # receipt. Preserve only original missing targets and old bindings.
+                narrowed._completion_fact['receipt'] = deepcopy(old['receipt'])
+                narrowed._completion_fact['receipt']['missing_feature_ids'] = keep
+                narrowed._completion_fact['receipt']['bindings'] = [b for b in old['receipt']['bindings']
+                    if b['feature_id'] in revised['fact']['feature_ids']]
+                narrowed.description = '완료 기준 분류 미충족: ' + revised['fact']['claim'] + ' / 기존 후보의 미충족 대상 중 독립 재분류 후에도 필요한 대상만 유지.'
+                narrowed = self.normalize(StructuredVerdict(valid=False, issues=[narrowed]), candidate, draft).issues[0]
+                if not narrowed.targets or not {(t.path, t.local_key, t.action) for t in narrowed.targets} <= {
+                        (t.path, t.local_key, t.action) for t in issue.targets}:
+                    issues.append(issue)
+                    continue
+                issues.append(narrowed)
+        if not changed or issues == verdict.issues:
+            return verdict
+        return self.normalize(StructuredVerdict(valid=not issues, issues=issues), candidate, draft)
+
+    def _reconcile_completion_disputes(self, disputes, candidate, previous_state):
+        """Reuse the verified inventory; independently review disputed facts only."""
+        document = self.template.export(candidate.state)
+        before = self.template.export(previous_state)
+        by_fact = {}
+        for dispute in disputes.values():
+            old = deepcopy(dispute['issue']._completion_fact)
+            fid = old['fact']['fact_id']
+            reason = dispute['check'].reason + '\n' + '\n'.join(i.description for i in dispute['opposing'])
+            if fid in by_fact:
+                by_fact[fid]['review_reason'] += '\n' + reason
+            else:
+                by_fact[fid] = dict(old, review_reason=reason)
+        context = self.completion_auditor.reconcile_scoped(self.window, document, before, list(by_fact.values()))
+        reconciled = {}
+        for iid, dispute in disputes.items():
+            old = dispute['issue']._completion_fact
+            current = context.get(old['fact']['fact_id'])
+            if (not current or _completion_fact_identity(old) != _completion_fact_identity(current)
+                    or current['fact']['disposition'] not in ('required', 'other')
+                    or current['receipt']['decision'] not in ('covered', 'missing', 'not_required')
+                    or (current['fact']['disposition'] == 'other') != (current['receipt']['decision'] == 'not_required')):
+                raise ModelError('기존 완료 조건과 재검토의 동일 원문 분류를 확인하지 못했어.',
+                                 kind='candidate_validation', issues=['completion_recheck_disagreement'])
+            reconciled[iid] = current
+        if self.budget.remaining <= 0:
+            raise ModelError('완료 조건 분류 이견 재검토 예산을 소진했어.', kind='candidate_validation',
+                             issues=['completion_recheck_disagreement'])
+        self.budget.remaining -= 1
+        if self.trace:
+            self.trace('structured_semantic_completion_reconciliation', {'window_start': self.start,
+                'issue_ids': list(reconciled), 'fact_ids': [r['fact']['fact_id'] for r in reconciled.values()],
+                'retry_budget_remaining': self.budget.remaining})
+        return reconciled
 
     # 교정 후 후보와 실제 변경을 비교해 기존 오류 해결 및 새 오류를 검토한다.
     def recheck(self, candidate, candidate_draft, changes, previous_issues, *, previous_draft, previous_state):
@@ -903,15 +1577,63 @@ class SemanticReviewer:
         request = self.scoped_request(candidate, candidate_draft, changes, previous_issues)
         request['related_coverage_facts'] = relevant_ledger(self.ledger, changes, previous_issues, template=self.template, draft=previous_draft, state=previous_state)
         request['coverage_context_note'] = '마지막 전체 검토 시점의 참고 사실 목록이며, 현재 변경된 후보와 다시 대조한다.'
-        checked = self.call_review('recheck', request, lambda v: recheck_errors(
-            v, previous_issues, changes, self.window, self.template, candidate_draft, candidate.state,
-            previous_draft=previous_draft, previous_state=previous_state))
+        scope = recheck_change_scope(previous_issues, changes, self.template, previous_draft, candidate_draft)
+        request['recheck_change_scope'] = scope
+        list_changes = exact_list_changes(changes)
+        if list_changes:
+            request['exact_list_changes'] = list_changes
+        raw = None
+        def normalize_receipt(v):
+            nonlocal raw
+            raw = v
+            v = retain_unapplied_resolutions(v, scope, trace=self.trace)
+            if self.field_audit_required:
+                v = retain_disputed_false_positives(v, previous_issues, self.window, self.template,
+                    candidate_draft, candidate.state, previous_draft=previous_draft,
+                    previous_state=previous_state, trace=self.trace)
+            return v
+        def validate(v):
+            return recheck_errors(v, previous_issues, changes, self.window, self.template,
+                candidate_draft, candidate.state, previous_draft=previous_draft, previous_state=previous_state)
+        def disputes(v):
+            return completion_recheck_disputes(v, previous_issues, changes, self.window, self.template,
+                candidate_draft, candidate.state, previous_draft=previous_draft, previous_state=previous_state)
+        checked = self.call_review('recheck', request, validate, normalize_receipt=normalize_receipt)
+        reclassified = set()
+        conflicting = disputes(raw) if self.field_audit_required and raw is not None else {}
+        if conflicting:
+            reconciled = self._reconcile_completion_disputes(conflicting, candidate, previous_state)
+            reclassified = {iid for iid, current in reconciled.items()
+                            if not _still_required_missing(conflicting[iid]['issue']._completion_fact, current)}
+            # Recheck the exact same candidate with the independent current audit,
+            # not a new correction that reverses the first repair.
+            request = dict(request, completion_reconciliation=[dict(issue_id=iid, **r) for iid, r in reconciled.items()])
+            checked = self.call_review('recheck', request, validate, normalize_receipt=normalize_receipt)
+            repeated = set(disputes(raw)) - reclassified if raw is not None else set()
+            if repeated:
+                raise ModelError('완료 조건의 독립 분류 판단이 재검토에서도 일치하지 않아.',
+                                 kind='candidate_validation', issues=['completion_recheck_disagreement'])
+            self._completion_revisions.update(reconciled)
         feature_names = [f.value for f in candidate_draft.fields if f.path == 'release_scope.features.name' and isinstance(f.value, str)]
         # 신규 지적도 정확한 행 키로 정규화한 뒤 이전 오류와 비교한다.
-        checked = self.normalize(checked, candidate, candidate_draft)
-        checked = retain_unproven_completion_findings(checked, previous_issues, self.template, candidate_draft, candidate.state)
+        checked = self.normalize(self.reconcile_explicit_links(checked, candidate, candidate_draft), candidate, candidate_draft)
+        checked = retain_unproven_completion_findings(checked, previous_issues, self.template, candidate_draft, candidate.state,
+                                                    reclassified=reclassified)
         verdict = self.normalize(merge_recheck(checked, previous_issues, changes, segments=self.segments,
-                                               feature_names=feature_names), candidate, candidate_draft)
+                                               feature_names=feature_names, verified_drafts=(previous_draft, candidate_draft)),
+                                 candidate, candidate_draft)
+        # A model's supported receipt alone cannot hide a newly introduced explicit contradiction.
+        if self.field_audit_required:
+            input_issues = new_automatic_input_issues(previous_draft, candidate_draft, self.window, self.segments)
+            if input_issues:
+                verdict = self.normalize(StructuredVerdict(valid=False,
+                    issues=unique_issues([*verdict.issues, *input_issues])), candidate, candidate_draft)
+        if self.completion_auditor.scoped_classification:
+            verdict = reconcile_literal_completion_gaps(verdict, previous_issues, candidate_draft,
+                                                         candidate.state, self.segments, checked.issue_checks,
+                                                         checked.change_checks, changes)
+        verdict = self.reconcile_prior_classification(verdict, candidate, candidate_draft)
+        verdict = self.reconcile_form_completion_exceptions(verdict, candidate, candidate_draft)
         # 변경 중심 검토의 성공만으로 인계하지 않는다. 전체 검토가 실제 통과해야 한다.
         if verdict.valid and not verdict.issues:
             verdict = self.full_review(candidate, candidate_draft, changes, previous_issues, final=True)

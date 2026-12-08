@@ -148,14 +148,15 @@ python create_user.py kim --name 김기획
 
 | 설정 | 값 | 더 필요한 것 |
 |---|---|---|
-| `ORBIT_A01_AGENT` | `planning_agent` | `ANTHROPIC_API_KEY`. 기획서 PDF를 만들려면 LibreOffice |
+| `ORBIT_A01_AGENT` | `planning_agent` | `OPENAI_API_KEY`와 `openai` 패키지. 기획서 PDF를 만들려면 LibreOffice |
 | `ORBIT_A02_AGENT` | `design_agent` | `ANTHROPIC_API_KEY`, Codex CLI 로그인과 Figma MCP 연결 (`design_agent/README.md`) |
 | `ORBIT_A03_AGENT` | `code_agent` | `ANTHROPIC_API_KEY` |
 | `ORBIT_A04_AGENT` | `test_agent` | `ANTHROPIC_API_KEY`. 배포 전 검사. 배포 뒤에는 A05가 첫 화면과 `/version` 커밋을 확인 |
 | `ORBIT_A05_AGENT` | `deployer` | Docker, `GITHUB_TOKEN`(또는 `GITHUB_PUSH_TOKEN`), 배포 저장소 설정 |
 | `ORBIT_A06_AGENT` | `qa_agent` | Docker, Codex CLI 로그인, Node.js의 `npx`와 Playwright 브라우저, `reportlab`, Issues 쓰기 권한이 있는 GitHub 토큰. 보안 검사는 `osv-scanner`가 있을 때만 |
 
-- 모델은 Claude입니다. 기본은 `claude-sonnet-5-5`이고 A04만 `claude-opus-5-5`입니다 (`ANTHROPIC_MODEL`, A04는 `ORBIT_A04_MODEL`로 바꾼다). A05는 모델을 쓰지 않습니다.
+- A01은 OpenAI `gpt-6-luna`로 고정입니다 (planning_agent가 모델을 비교해 고른 운영 모델).
+- A02·A03·A04는 Claude입니다. 기본은 `claude-sonnet-5-5`이고 A04만 `claude-opus-5-5`입니다 (`ANTHROPIC_MODEL`, A04는 `ORBIT_A04_MODEL`로 바꾼다). A05는 모델을 쓰지 않습니다.
 - 실제 에이전트는 오래 걸리므로 백그라운드에서 돌고, 화면은 3초마다 다시 조회합니다. 동시에 도는 수는 `ORBIT_AGENT_WORKERS`(기본 2)입니다.
 - 그 밖의 선택 기능 (기본은 모두 꺼짐)
 

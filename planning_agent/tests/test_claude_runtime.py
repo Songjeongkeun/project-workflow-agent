@@ -25,7 +25,8 @@ from core.object_contract import initial_slot_contract, typed_contract
 from core.planning_schema import IDENTITIES, ProjectState, Template
 from extraction.initial_strategy import initial_partitions
 from extraction.structured_contracts import CoverageReadResponse, AccuracyVerdict
-from planning_agent import ClaudeExtractor, PlanningProcessor, system_prompt
+from planning_agent import ClaudeExtractor, system_prompt
+from experiment import ExperimentPlanningProcessor
 from tests.test_stage2_slot_extraction import decode_claude_payload, claude_message, attach_claude_client, claude_system_text
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -77,7 +78,7 @@ class ClaudeSettingsTests(unittest.TestCase):
 
     def test_missing_key_only_fails_on_actual_model_call(self):
         with patch.dict(os.environ, {}, clear=True):
-            p = PlanningProcessor(Template(ROOT/'templates'/'planning-template.json'))
+            p = ExperimentPlanningProcessor(Template(ROOT/'templates'/'planning-template.json'))
             self.assertIsInstance(p.model, ClaudeExtractor)
             self.assertTrue(p.require_semantic_audits)
             self.assertTrue(p.require_quality_audits)
