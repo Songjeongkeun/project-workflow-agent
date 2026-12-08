@@ -24,7 +24,17 @@ export default function DesignPage() {
   const { project, reloadProject, run, reloadRun } = useOutletContext();
   const navigate = useNavigate();
   const [, error, data, reload] = useApi(`/projects/${project.id}/agents/A02`, POLL_MS);
-  const [, , shots] = useApi(data?.version ? `/projects/${project.id}/screen-images?v=${data.version}` : null);
+  // 화면 그림: 페이지를 열 때마다 받는다. 서버는 Figma 파일이 고쳐졌을 때만 새 그림을 받아 온다
+  const [, , shots, reloadShots] = useApi(data?.version ? `/projects/${project.id}/screen-images?v=${data.version}` : null);
+  const [reloading, setReloading] = useState(false);
+  const reloadFigma = async () => {
+    setReloading(true);
+    try {
+      await reloadShots();
+    } finally {
+      setReloading(false);
+    }
+  };
   const refresh = () => Promise.all([reload(), reloadProject(), reloadRun()]);
   const [busy, actionError, act] = useAction(refresh);
   const [picked, setPicked] = useState(null);
@@ -122,6 +132,12 @@ export default function DesignPage() {
   return (
     <AgentLayout side={side}>
       <ArtHead title="화면 설계안" sub={screen.changed ? `${screen.name} · 방금 수정` : screen.name}>
+        {Object.keys(images).length > 0 && (
+          <button type="button" className={styles.linkButton} disabled={reloading} onClick={reloadFigma}
+            title="Figma에서 직접 고친 내용을 다시 받아 옵니다">
+            {reloading ? "불러오는 중…" : "Figma에서 다시 불러오기"}
+          </button>
+        )}
         {screen.figma_url && (
           <a className={styles.linkButton} href={screen.figma_url} target="_blank" rel="noreferrer">
             Figma에서 열기
