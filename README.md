@@ -247,6 +247,20 @@ cd backend
 pytest -q
 ```
 
+테스트는 `.env`와 상관없이 임시 에이전트로 돕니다 (`backend/tests/conftest.py`).
+
+에이전트 폴더 자체 테스트는 그 폴더 안에서 `--confcutdir .`를 붙여 돌립니다.
+붙이지 않으면 pytest가 상위의 `backend/agents/__init__.py`를 먼저 불러와 `backend`가 import 경로 맨 앞에 오고,
+에이전트의 `main.py` 대신 Orbit의 `main.py`가 잡힙니다.
+
+```bash
+cd backend/agents/code_agent
+```
+
+```bash
+python -m pytest -q tests --confcutdir .
+```
+
 ```bash
 cd frontend
 ```

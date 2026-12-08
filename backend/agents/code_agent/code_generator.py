@@ -4,7 +4,9 @@ from __future__ import annotations
 from typing import Any
 
 from agent_loop import Tool, run_with_tools
-from code_prompts import CODE_SYSTEM_PROMPT, PLAN_SYSTEM_PROMPT, build_code_message, build_plan_message
+from code_prompts import (
+    CODE_SYSTEM_PROMPT, PLAN_SYSTEM_PROMPT, REVISE_SYSTEM_PROMPT, build_code_message, build_plan_message, build_revise_message,
+)
 from code_schema import CodeResult, WorkPlan
 from extractor import ExtractionError, run_structured
 from spec_generator import assign_feature_ids
@@ -186,6 +188,55 @@ def write_code(
         "scope_violations": sorted(set(ws.scope_violations)),
         # 함수 이름에는 하이픈을 못 쓰므로 AC-001-01 과 AC_001_01 형태를 모두 인정한다
         "ac_not_referenced": [a for a in ac_ids if not ws.files_containing(a, a.replace("-", "_"))],
+        "entry_warnings": entry_warnings(ws) + readme_warnings(ws),
+        "tests": ws.run_tests() if test_command else None,
+    }
+    return result, report
+
+
+# ---------- 3단계: 대화로 코드 수정 ----------
+
+def revise_code(
+    request: str,
+    spec: dict[str, Any],
+    plan: dict[str, Any],
+    workspace_dir: str,
+    *,
+    acceptance_criteria: list[dict[str, Any]] | None = None,
+    screen_plan: dict[str, Any] | str | None = None,
+    tech_stack: str | None = None,
+    execution_contract: str | None = None,
+    test_command: list[str] | None = None,
+    client: Any = None,
+    model: str | None = None,
+    max_rounds: int = 40,
+    trace: list[dict[str, Any]] | None = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """이미 쓴 코드를 수정 요청에 맞게 고친다. 쓸 수 있는 범위는 지금 있는 파일과 README.md뿐이다.
+
+    반환: (모델의 요약, 코드가 확인한 보고서: 바뀐 파일, 범위 위반, 경고, 테스트 결과)
+    """
+    if not request.strip():
+        raise ExtractionError("수정 요청이 비어 있습니다.")
+    probe = Workspace(workspace_dir)
+    existing = probe.list_files()
+    if not existing:
+        raise ExtractionError("수정할 코드가 없습니다. 먼저 코드를 작성하세요.")
+    ws = Workspace(workspace_dir, allowed_files=sorted(set(existing) | {"README.md"}), test_command=test_command)
+    before = {p: (ws.root / p).read_bytes() for p in existing}
+    user = build_revise_message(
+        request, existing, assign_feature_ids(plan), plan, spec,
+        acceptance_criteria=acceptance_criteria, screen_plan=screen_plan, tech_stack=tech_stack, execution_contract=execution_contract,
+    )
+    result = run_with_tools(
+        REVISE_SYSTEM_PROMPT, user, CodeResult, "code_result", make_workspace_tools(ws, bool(test_command)),
+        max_rounds=max_rounds, client=client, model=model, trace=trace,
+    )
+    after = ws.list_files()
+    changed = sorted(p for p in after if before.get(p) != (ws.root / p).read_bytes())
+    report = {
+        "changed_files": changed,
+        "scope_violations": sorted(set(ws.scope_violations)),
         "entry_warnings": entry_warnings(ws) + readme_warnings(ws),
         "tests": ws.run_tests() if test_command else None,
     }
