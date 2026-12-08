@@ -176,6 +176,9 @@ def test_full_flow(client):
     new_run = ok(client.post(f"/api/projects/{pid}/planning/confirm", json={"version": 3, "hash": plan["hash"]}, headers=kim))["run_id"]
     assert ok(client.get(f"/api/change-requests/{cid}", headers=kim))["status"] == "rerunning"
     assert ok(client.get(f"/api/runs/{new_run}", headers=kim))["trace"]["change_request_id"] == cid
+    with get_connection() as conn:  # 변경 요청으로 다시 하는 실행도 테스트 뒤에 QA를 거친다
+        steps = fetch_one(conn, "select p.steps from runs r join run_plans p on p.id = r.plan_id where r.id = ?", (new_run,))["steps"]
+    assert steps[-3:] == ["A04", "A06", "A05"]
 
 
 def test_g1_reject_from_inbox_makes_new_draft(client):
@@ -722,3 +725,15 @@ def test_old_run_steps_table_is_upgraded(tmp_path, monkeypatch):
     with sqlite3.connect(config.DB_PATH) as conn:  # 프로젝트 1은 만들지 않아서 외래 키 검사 없이 연다
         assert [r[0] for r in conn.execute("select summary from run_steps")] == ["예전 기록"]
         conn.execute("insert into run_steps (project_id, agent, status, created_at) values (1, 'A06', 'completed', 'y')")
+
+
+def test_old_change_request_steps_get_qa(client):
+    """A06을 넣기 전에 분석한 변경 요청(다시 할 단계에 QA 없음)으로 시작해도 테스트 뒤에 QA를 넣는다."""
+    kim = login(client, "kim")
+    pid = ok(client.post("/api/projects", json={"name": "p"}, headers=kim), 201)["id"]
+    with get_connection() as conn:
+        project = fetch_one(conn, "select * from projects where id = ?", (pid,))
+        planning = {"id": None, "version": 1, "content_hash": "x"}
+        rid = controller.start_run(conn, project, planning, steps=["A03", "A04", "A05"])
+        steps = fetch_one(conn, "select p.steps from runs r join run_plans p on p.id = r.plan_id where r.id = ?", (rid,))["steps"]
+    assert steps == ["A03", "A04", "A06", "A05"]

@@ -103,6 +103,9 @@ def start_run(conn, project: dict, planning: dict, steps: list[str] | None = Non
         raise HTTPException(status_code=409, detail="이 프로젝트에 진행 중인 실행이 있습니다.")
     if steps is None:
         steps = (["A02"] if project["has_ui"] else []) + ["A03", "A04", "A06", "A05"]
+    elif "A04" in steps and "A06" not in steps:
+        # A06을 넣기 전에 분석한 변경 요청은 다시 할 단계에 QA가 없다. 테스트 뒤에는 늘 QA를 거친다
+        steps = [s for x in steps for s in ([x, "A06"] if x == "A04" else [x])]
 
     prev = fetch_one(conn, "select version from run_plans where project_id = ? order by version desc limit 1", (project["id"],))
     gates = {"G3": "developer", "G4": "deployer"}

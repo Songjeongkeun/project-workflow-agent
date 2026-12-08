@@ -56,3 +56,24 @@ def test_qa_process_gets_no_orbit_secrets(monkeypatch):
     monkeypatch.setenv("HOME", "/home/orbit")
     env = a06_qa._qa_env()
     assert "GITHUB_TOKEN" not in env and "ANTHROPIC_API_KEY" not in env and env["HOME"] == "/home/orbit"
+
+
+def test_retry_resumes_saved_results(tmp_path, monkeypatch):
+    """같은 커밋을 검사하다 멈춘 폴더가 있으면 --resume-dir로 이어서 하고 그 폴더를 돌려준다."""
+    calls = []
+
+    def fake_run(cmd, **kw):
+        calls.append(cmd)
+        if "--resume-dir" not in cmd:
+            d = tmp_path / "runs" / "p1_new"
+            d.mkdir(parents=True)
+        return type("R", (), {"returncode": 0, "stdout": "[QA 완료] x.pdf", "stderr": ""})()
+
+    monkeypatch.setattr(a06_qa.subprocess, "run", fake_run)
+    first = a06_qa._run_qa("p1", "http://x", tmp_path, tmp_path, tmp_path)
+    assert first.name == "p1_new" and "--resume-dir" not in calls[0]
+
+    (first / "run_info.json").write_text("{}", encoding="utf-8")  # 1차를 끝내고 멈춘 상태
+    (first / "exploratory_result.json").write_text("{}", encoding="utf-8")
+    again = a06_qa._run_qa("p1", "http://x", tmp_path, tmp_path, tmp_path)
+    assert again == first and calls[1][calls[1].index("--resume-dir") + 1] == str(first)

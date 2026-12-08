@@ -336,7 +336,7 @@ def _analyze_change(conn, cr_id: int, new: dict) -> None:
     tests = len([i for i in added + modified if i.startswith("AC-")])
     anything = bool(changed)
 
-    rerun = (["A02"] if needs_screens and anything else []) + (["A03", "A04", "A05"] if anything else [])
+    rerun = (["A02"] if needs_screens and anything else []) + (["A03", "A04", "A06", "A05"] if anything else [])
     gates = ["G1"] + (["G2"] if "A02" in rerun else []) + (["G4"] if rerun else [])
     carried = [] if "A02" in rerun or not project["has_ui"] else [{"gate": "G2", "reason": "화면이 바뀌지 않는다."}]
     update(

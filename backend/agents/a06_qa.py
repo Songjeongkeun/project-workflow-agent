@@ -43,6 +43,9 @@ LOCKFILES = (
 SECRET = re.compile(r"TOKEN|KEY|SECRET|PASSWORD|CREDENTIAL", re.I)
 
 
+SECURITY_TEXT = {"pass": "통과", "fail": "취약한 의존성 있음", "error": "오류", "not_run": "하지 않음"}
+
+
 def qa_root(project_id: int, run_id: int) -> Path:
     """이 실행의 QA 결과 폴더 (보고서, 결과 JSON)."""
     return config.DATA_DIR / "qa" / f"p{project_id}" / f"run{run_id}"
@@ -99,7 +102,11 @@ def _qa_env() -> dict:
 
 
 def _run_qa(name: str, url: str, source: Path, context: Path, out: Path) -> Path:
-    """1차·2차 검사와 PDF를 만든다. 이번 검사의 결과 폴더(runs/...)를 돌려준다."""
+    """1차·2차 검사와 PDF를 만든다. 이번 검사의 결과 폴더(runs/...)를 돌려준다.
+
+    out은 실행·커밋마다 따로 쓰므로, 앞서 같은 커밋을 검사하다 멈춘 폴더가 있으면 이어서 한다
+    (끝낸 1차·2차 결과는 다시 검사하지 않는다. 예: PDF 만들기에서 실패한 뒤 [다시 시도]).
+    """
     out.mkdir(parents=True, exist_ok=True)
     before = set((out / "runs").glob("*")) if (out / "runs").exists() else set()
     cmd = [
@@ -107,6 +114,12 @@ def _run_qa(name: str, url: str, source: Path, context: Path, out: Path) -> Path
         "--program-name", name, "--source", str(source), "--context", str(context),
         "--timeout", str(config.QA_TIMEOUT), "--output-dir", str(out),
     ]
+    resumable = sorted(
+        (d for d in before if (d / "run_info.json").is_file() and (d / "exploratory_result.json").is_file()),
+        key=lambda d: d.stat().st_mtime,
+    )
+    if resumable:
+        cmd += ["--resume-dir", str(resumable[-1])]
     try:
         r = subprocess.run(
             cmd, cwd=QA_MAIN.parent, env=_qa_env(), capture_output=True, text=True,
@@ -118,6 +131,8 @@ def _run_qa(name: str, url: str, source: Path, context: Path, out: Path) -> Path
     if r.returncode != 0:
         tail = [line for line in (r.stdout or "").splitlines() if line.strip()][-3:]
         raise RuntimeError("QA 검사 실패: " + (" / ".join(tail) or (r.stderr or "")[-500:]))
+    if resumable:
+        return resumable[-1]
     new = sorted(set((out / "runs").glob("*")) - before, key=lambda p: p.stat().st_mtime)
     if not new:
         raise RuntimeError("QA 검사 결과 폴더를 찾지 못했습니다.")
@@ -246,7 +261,7 @@ def qa(ctx: dict, sha: str) -> dict:
         summary += f", 이슈 {len(issue_urls)}건 등록"
         if failed:
             summary += f" ({failed}건은 등록하지 못함)"
-    summary += f" · 보안 검사 {security}"
+    summary += f" · 보안 검사 {SECURITY_TEXT.get(security, security)}"
     return {
         "sha": sha, "url": url, "defect_count": len(defects),
         "defects": [{k: d.get(k) for k in ("id", "name", "phase", "note", "issue_url")} for d in defects],
