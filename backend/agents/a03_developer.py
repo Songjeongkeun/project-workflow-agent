@@ -2,6 +2,8 @@
 
 code_agent 순서: 기술 명세 -> 작업 계획(쓸 수 있는 파일 범위) -> 코드 작성.
 - 작업 계획은 사람 확인 없이 바로 쓴다. 계획 밖 파일은 code_agent가 쓰기를 거부하고, 그 기록을 G3에 넘긴다.
+- 같은 실행 안에서 다시 개발하면(반려, 실패한 완료 조건, 개발 담당 요청) 처음부터 다시 쓰지 않고
+  revise_code로 있는 코드에서 고칠 곳만 고친다. 새 파일은 만들 수 없어서, 아무 파일도 못 고치면 실패로 돌려준다.
 - 코드는 프로젝트 작업 공간(data/projects/저장소 이름, 저장소가 없으면 data/projects/p{id})에 쓰고 git으로 커밋해 후보 버전을 만든다.
 - 모델은 ANTHROPIC_API_KEY로 Claude를 쓴다.
 """
@@ -18,7 +20,7 @@ AGENT_DIR = Path(__file__).resolve().parent / "code_agent"
 STATE_DIR = config.DATA_DIR / "code_agent"
 
 sys.path.append(str(AGENT_DIR))
-from code_generator import plan_work, write_code # noqa: E402
+from code_generator import plan_work, revise_code, write_code # noqa: E402
 from spec_generator import generate_tech_spec   # noqa: E402
 
 APP_PORT = 8000 # 컨테이너 안 서비스 포트
@@ -112,6 +114,40 @@ def _with_release_flag(planning: dict) -> dict:
              for f in rs.get("features") or []]
     return {**planning, "release_scope": {**rs, "features": feats}}
 
+def _spec_only(previous: dict) -> dict:
+    """지난 tech_spec에서 Orbit이 덧붙인 값을 뺀 기술 명세"""
+    return {k: v for k, v in previous.items() if k not in ("planned_paths", "work_plan", "spec_problems", "base_sha")}
+
+
+def _revise(ctx: dict, root: Path, previous: dict, planning: dict, feedback: list[str], common: dict, base_sha, notes: list[str]) -> dict:
+    """반려 의견, 실패한 완료 조건, 개발 담당 요청을 수정 요청으로 넘겨 있는 코드에서 고칠 곳만 고친다."""
+    run_id = ctx["run_id"]
+    request = "\n".join(f"- {f}" for f in feedback)
+    # 고칠 것은 수정 요청으로 따로 주므로 실행 계약에는 붙이지 않는다
+    common = {**common, "execution_contract": _contract(planning, [])}
+    code_result, report = revise_code(request, _spec_only(previous), planning, str(root), **common)
+    _save(run_id, "revise_report.json", {"request": request, "result": code_result, "report": report})
+
+    unresolved = code_result.get("unresolved") or []
+    if not report["changed_files"]:
+        reason = "; ".join(unresolved) or code_result.get("summary") or "이유를 남기지 않았습니다."
+        raise Exception(f"수정 요청을 받았지만 고친 파일이 없습니다: {reason}")
+
+    # 배포 설정은 고정 틀로 Orbit이 쓴다 (수정 중에 바뀌었어도 되돌린다)
+    (root / "docker-compose.yml").write_text(COMPOSE, encoding="utf-8", newline="\n")
+    sha = _commit(root, run_id)
+
+    out_of_plan = [{"path": p, "reason": "지금 있는 파일만 고칠 수 있어 쓰지 않았습니다."} for p in report["scope_violations"]]
+    notes.append("고칠 곳만 수정")
+    if report["entry_warnings"]:
+        notes.append(f"실행 안내 경고 {len(report['entry_warnings'])}개")
+    summary = f"파일 {len(report['changed_files'])}개 수정, 후보 {sha[:12]} ({', '.join(notes)})"
+    if unresolved:
+        summary += " / 남은 질문: " + "; ".join(unresolved)
+    tech_spec = {**previous, "base_sha": previous.get("base_sha", base_sha)}
+    return {"tech_spec": tech_spec, "candidate_sha": sha, "out_of_plan": out_of_plan, "summary": summary}
+
+
 def develop(ctx: dict) -> dict:
     pid, run_id = ctx["project_id"], ctx["run_id"]
     planning = _with_release_flag(ctx["planning"])
@@ -139,10 +175,14 @@ def develop(ctx: dict) -> dict:
         notes.append(f"지난 실패의 커밋 안 된 변경 {len(leftover)}개를 되돌림")
 
     previous = ctx.get("tech_spec") or {}
+    feedback = ctx.get("feedback") or []
+    if ctx.get("candidate_sha") and previous.get("work_plan") and feedback:
+        # 같은 실행 안에서 고칠 것이 있어 다시 개발: 있는 코드에서 고칠 곳만 고친다
+        return _revise(ctx, root, previous, planning, feedback, common, base_sha, notes)
     if ctx.get("candidate_sha") and previous.get("work_plan"):
-        # 같은 실행 안에서 다시 개발(검사 실패, 반려, 다시 시도): 명세와 작업 계획을 그대로 쓰고 코드만 고친다.
+        # 같은 실행 안에서 고칠 것 없이 다시 개발(다시 시도): 명세와 작업 계획을 그대로 쓰고 코드를 다시 쓴다.
         # 계획을 새로 세우면 파일 이름이 바뀌어, 이미 있는 파일과 새 이름의 파일이 엇갈린다
-        spec = {k: v for k, v in previous.items() if k not in ("planned_paths", "work_plan", "spec_problems", "base_sha")}
+        spec = _spec_only(previous)
         spec_problems = previous.get("spec_problems") or []
         work_plan = previous["work_plan"]
         notes.append("지난 명세와 작업 계획으로 수정")
