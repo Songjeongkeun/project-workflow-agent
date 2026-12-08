@@ -1,0 +1,148 @@
+<!doctype html>
+<meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="common.css" rel="stylesheet">
+<style>
+  .bt { font-size: 17px; font-weight: 600; fill: #24232d; }
+  .bs { font-size: 14px; fill: #5f5d6b; }
+  .el { font-size: 15px; fill: #5f5d6b; font-weight: 500; }
+  .lane { font-size: 18px; font-weight: 600; fill: #24232d; }
+  .lane-s { font-size: 14px; fill: #6f6c7c; }
+  .dash { fill: none; stroke: #8f8c9c; stroke-width: 1.8; stroke-dasharray: 6 5; }
+  .reddash { fill: none; stroke: #b3261e; stroke-width: 2; stroke-dasharray: 6 5; }
+  .note { font-size: 14px; fill: #b3261e; }
+  .person { fill: #fff; stroke: #8f8c9c; stroke-width: 2; }
+  .ctl { fill: #f1f0f5; stroke: #6f6c7c; stroke-width: 2; }
+  .stop { fill: #fbeceb; stroke: #b3261e; stroke-width: 2; }
+  .pill { fill: #24232d; }
+  .end { text-anchor: end; }
+  .pill-t { fill: #fff; font-size: 17px; font-weight: 600; }
+</style>
+<svg width="1240" height="2265" viewBox="0 0 1240 2265" xmlns="http://www.w3.org/2000/svg"><defs>
+  <marker id="ar" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M1 1L11 6L1 11Z" fill="#5f5d6b"/></marker>
+  <marker id="arr" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M1 1L11 6L1 11Z" fill="#b3261e"/></marker>
+  <marker id="ard" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1L11 6L1 11Z" fill="#8f8c9c"/></marker>
+</defs>
+<text class="h" x="40" y="48">Orbit 플로차트 · 요구사항에서 배포까지</text>
+<rect class="llm" x="40" y="66" width="26" height="18" rx="4"/>
+<text class="lane-s" x="76" y="81">AI 에이전트 (Claude)</text>
+<rect class="gray" x="270" y="66" width="26" height="18" rx="4"/>
+<text class="lane-s" x="306" y="81">LLM 없음 · 판단</text>
+<rect class="gate" x="500" y="66" width="26" height="18" rx="4"/>
+<text class="lane-s" x="536" y="81">사람의 승인 · 확인</text>
+<rect class="ctl" x="730" y="66" width="26" height="18" rx="4"/>
+<text class="lane-s" x="766" y="81">Orbit 제어기</text>
+<rect class="stop" x="960" y="66" width="26" height="18" rx="4"/>
+<text class="lane-s" x="996" y="81">멈춤</text>
+<path class="a" d="M560 166.0V196.0" marker-end="url(#ar)"/>
+<path class="a" d="M560 272.0V296.0" marker-end="url(#ar)"/>
+<path class="a" d="M560 402.0V436.0" marker-end="url(#ar)"/>
+<text class="el" x="574" y="426.0">아니오</text>
+<path class="a" d="M560 542.0V576.0" marker-end="url(#ar)"/>
+<text class="el" x="574" y="566.0">확정</text>
+<path class="a" d="M560 652.0V676.0" marker-end="url(#ar)"/>
+<path class="a" d="M560 752.0V771.0" marker-end="url(#ar)"/>
+<path class="a" d="M560 847.0V866.0" marker-end="url(#ar)"/>
+<path class="a" d="M560 942.0V966.0" marker-end="url(#ar)"/>
+<path class="a" d="M560 1072.0V1106.0" marker-end="url(#ar)"/>
+<text class="el" x="574" y="1096.0">승인</text>
+<path class="a" d="M560 1182.0V1206.0" marker-end="url(#ar)"/>
+<path class="a" d="M560 1312.0V1346.0" marker-end="url(#ar)"/>
+<text class="el" x="574" y="1336.0">승인 · 해당 없음</text>
+<path class="a" d="M560 1422.0V1446.0" marker-end="url(#ar)"/>
+<path class="a" d="M560 1552.0V1586.0" marker-end="url(#ar)"/>
+<text class="el" x="574" y="1576.0">예</text>
+<path class="a" d="M560 1662.0V1686.0" marker-end="url(#ar)"/>
+<path class="a" d="M560 1792.0V1826.0" marker-end="url(#ar)"/>
+<text class="el" x="574" y="1816.0">승인</text>
+<path class="a" d="M560 1902.0V1926.0" marker-end="url(#ar)"/>
+<path class="a" d="M560 2032.0V2066.0" marker-end="url(#ar)"/>
+<text class="el" x="574" y="2056.0">예</text>
+<path class="a" d="M560 2142.0V2167.0" marker-end="url(#ar)"/>
+<path class="a" d="M730.0 350H808.0" marker-end="url(#ar)"/>
+<text class="el mid" x="770.0" y="340">예</text>
+<path class="a" d="M960 315V223H727.0" marker-end="url(#ar)"/>
+<path class="red" d="M730.0 490H808.0" marker-end="url(#arr)"/>
+<text class="red-l mid" x="770.0" y="480">반려</text>
+<path class="red" d="M1110.0 490H1150.0V247H727.0" marker-end="url(#arr)"/>
+<path class="red" d="M390.0 1020H335.0V905H393.0" marker-end="url(#arr)"/>
+<text class="red-l end" x="386.0" y="1010">반려</text>
+<path class="red" d="M390.0 1260H335.0V1145H393.0" marker-end="url(#arr)"/>
+<text class="red-l end" x="386.0" y="1250">반려</text>
+<path class="red" d="M390.0 1740H285.0V1159H393.0" marker-end="url(#arr)"/>
+<text class="red-l end" x="386.0" y="1730">반려</text>
+<path class="red" d="M730.0 1500H808.0" marker-end="url(#arr)"/>
+<text class="red-l mid" x="770.0" y="1490">아니오</text>
+<path class="red" d="M960 1454V1145H727.0" marker-end="url(#arr)"/>
+<path class="red" d="M730.0 1980H808.0" marker-end="url(#arr)"/>
+<text class="red-l mid" x="770.0" y="1970">아니오</text>
+<path class="dash" d="M245.0 670V1080"/>
+<text class="lane-s end" x="235.0" y="695">화면 없는 프로젝트는</text>
+<text class="lane-s end" x="235.0" y="717">A02·G2를 건너뜀</text>
+<rect class="pill" x="395.0" y="114.0" width="330" height="52" rx="26.0"/><text class="pill-t mid" x="560" y="146">사용자가 요구사항을 보냄</text>
+<rect class="llm" x="395" y="198" width="330" height="74" rx="10"/>
+<text class="bt mid" x="560" y="232" style="fill:#1c3f73">A01 기획</text>
+<text class="bs mid" x="560" y="250" style="fill:#3f5f8f">요구사항 추출 · 기획서 작성</text>
+<polygon class="gray" points="560,298.0 730.0,350 560,402.0 390.0,350"/>
+<text class="bt mid" x="560" y="346">답해야 할 질문이</text>
+<text class="bs mid" x="560" y="364">남았나?</text>
+<polygon class="gate" points="560,438.0 730.0,490 560,542.0 390.0,490"/>
+<text class="bt mid" x="560" y="486" style="fill:#7a5208">G1 기획서 확정</text>
+<text class="bs mid" x="560" y="504" style="fill:#7a5208">기획 담당</text>
+<rect class="ctl" x="395" y="578" width="330" height="74" rx="10"/>
+<text class="bt mid" x="560" y="612">제어기: 실행 계획</text>
+<text class="bs mid" x="560" y="630">변경 요청이면 필요한 단계만</text>
+<rect class="llm" x="395" y="678" width="330" height="74" rx="10"/>
+<text class="bt mid" x="560" y="712" style="fill:#1c3f73">A02 화면 범위 제안</text>
+<text class="bs mid" x="560" y="730" style="fill:#3f5f8f">그릴 화면과 바뀔 화면</text>
+<rect class="gate" x="395" y="773" width="330" height="74" rx="10"/>
+<text class="bt mid" x="560" y="806" style="fill:#7a5208">범위 확인</text>
+<text class="bs mid" x="560" y="824" style="fill:#7a5208">디자인 담당</text>
+<rect class="llm" x="395" y="868" width="330" height="74" rx="10"/>
+<text class="bt mid" x="560" y="902" style="fill:#1c3f73">A02 화면 설계</text>
+<text class="bs mid" x="560" y="920" style="fill:#3f5f8f">화면 계획 · Figma 화면</text>
+<polygon class="gate" points="560,968.0 730.0,1020 560,1072.0 390.0,1020"/>
+<text class="bt mid" x="560" y="1016" style="fill:#7a5208">G2 화면 승인</text>
+<text class="bs mid" x="560" y="1034" style="fill:#7a5208">디자인 담당</text>
+<rect class="llm" x="395" y="1108" width="330" height="74" rx="10"/>
+<text class="bt mid" x="560" y="1142" style="fill:#1c3f73">A03 개발</text>
+<text class="bs mid" x="560" y="1160" style="fill:#3f5f8f">기술 명세 · 코드 작성 · 커밋</text>
+<polygon class="gate" points="560,1208.0 730.0,1260 560,1312.0 390.0,1260"/>
+<text class="bt mid" x="560" y="1256" style="fill:#7a5208">G3 계획 밖 파일 승인</text>
+<text class="bs mid" x="560" y="1274" style="fill:#7a5208">개발 담당 · 해당할 때만</text>
+<rect class="llm" x="395" y="1348" width="330" height="74" rx="10"/>
+<text class="bt mid" x="560" y="1382" style="fill:#1c3f73">A04 테스트</text>
+<text class="bs mid" x="560" y="1400" style="fill:#3f5f8f">완료 조건별 테스트 작성 · 검사</text>
+<polygon class="gray" points="560,1448.0 730.0,1500 560,1552.0 390.0,1500"/>
+<text class="bt mid" x="560" y="1496">필수 완료 조건이</text>
+<text class="bs mid" x="560" y="1514">모두 통과했나?</text>
+<rect class="llm" x="395" y="1588" width="330" height="74" rx="10"/>
+<text class="bt mid" x="560" y="1622" style="fill:#1c3f73">A06 QA</text>
+<text class="bs mid" x="560" y="1640" style="fill:#3f5f8f">QA 보고서 · GitHub 이슈</text>
+<polygon class="gate" points="560,1688.0 730.0,1740 560,1792.0 390.0,1740"/>
+<text class="bt mid" x="560" y="1736" style="fill:#7a5208">G4 배포 승인</text>
+<text class="bs mid" x="560" y="1754" style="fill:#7a5208">배포 담당</text>
+<rect class="gray" x="395" y="1828" width="330" height="74" rx="10"/>
+<text class="bt mid" x="560" y="1862">A05 배포 (LLM 없음)</text>
+<text class="bs mid" x="560" y="1880">release 브랜치 푸시 · 서버 배포</text>
+<polygon class="gray" points="560,1928.0 730.0,1980 560,2032.0 390.0,1980"/>
+<text class="bt mid" x="560" y="1976">A05: 첫 화면이 응답하고</text>
+<text class="bs mid" x="560" y="1994">승인한 커밋이 떠 있나?</text>
+<rect class="ctl" x="395" y="2068" width="330" height="74" rx="10"/>
+<text class="bt mid" x="560" y="2102">제어기: PR 열기 · main 병합</text>
+<text class="bs mid" x="560" y="2120">에이전트별 브랜치마다</text>
+<rect class="pill" x="395.0" y="2169.0" width="330" height="52" rx="26.0"/><text class="pill-t mid" x="560" y="2201">완료 · Slack 알림</text>
+<rect class="person" x="810" y="315" width="300" height="70" rx="10"/>
+<text class="bt mid" x="960" y="356">사용자가 질문에 답함</text>
+<rect class="person" x="810" y="455" width="300" height="70" rx="10"/>
+<text class="bt mid" x="960" y="486">반려 의견을 남김</text>
+<text class="bs mid" x="960" y="504">A01이 기획서를 고침</text>
+<rect class="stop" x="810" y="1454" width="300" height="92" rx="10"/>
+<text class="bt mid" x="960" y="1488" style="fill:#8c1d18">멈춤 · 개발 담당이 고름</text>
+<text class="bs mid" x="960" y="1506" style="fill:#8c1d18">[다시 개발] → A03 (최대 5회)</text>
+<text class="bs mid" x="960" y="1524" style="fill:#8c1d18">또는 직접 확인해 통과로</text>
+<rect class="stop" x="810" y="1934" width="300" height="92" rx="10"/>
+<text class="bt mid" x="960" y="1968" style="fill:#8c1d18">실패로 멈춤</text>
+<text class="bs mid" x="960" y="1986" style="fill:#8c1d18">90초 안에 응답 없음</text>
+<text class="bs mid" x="960" y="2004" style="fill:#8c1d18">배포 담당이 [다시 시도]</text>
+</svg>
