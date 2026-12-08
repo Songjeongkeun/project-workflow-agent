@@ -41,14 +41,17 @@ def test_each_agent_pushes_its_branch(client, monkeypatch, tmp_path):  # noqa: F
     assert files("A03/code_agent") == ["app.py"]
 
 
-def test_branches_build_on_main_and_get_pull_requests(client, monkeypatch, tmp_path):  # noqa: F811
-    """프로젝트 저장소: 코드와 문서 브랜치가 main 위에 쌓이고, 배포가 끝나면 브랜치마다 PR을 연다."""
-    from db import fetch_all, get_connection, update
+def _run_with_repository(client, monkeypatch, tmp_path, opened: list | None = None):  # noqa: F811
+    """프로젝트 저장소(team/room)가 있는 프로젝트로 실행 하나를 배포까지 끝낸다.
+
+    GitHub 대신 폴더 저장소를 쓰고, 저장소를 만들 때처럼 main에 README 커밋이 하나 있다.
+    PR은 GitHub처럼 흉내 낸다: 브랜치가 없으면 no_branch, 이력이 이어지지 않으면 거절.
+    """
+    from db import get_connection, update
     from integrations import github
     from integrations.mcp_client import McpError
     from test_api import login, ok
 
-    # GitHub 대신 폴더 저장소. 저장소를 만들 때처럼 main에 README 커밋이 하나 있다
     remote = tmp_path / "remote.git"
     remote.mkdir()
     gitops.git(remote, "init", "--bare", "-b", "main")
@@ -66,9 +69,10 @@ def test_branches_build_on_main_and_get_pull_requests(client, monkeypatch, tmp_p
     monkeypatch.setattr(publish, "_remote", lambda repository: str(remote))
     monkeypatch.setattr(publish, "_push", lambda root, sha, repo, branch: gitops.git(root, "push", "--force", str(remote), f"{sha}:refs/heads/{branch}"))
     monkeypatch.setattr(github, "default_branch", lambda repository: "main")
-    opened = []
+    monkeypatch.setattr(config, "SLACK_CHANNEL_ID", "CTEST")  # PR 알림이 쌓이는지 보려고 (보내지는 않는다)
+    opened = [] if opened is None else opened  # (저장소, head, base). PR 번호는 순서 + 1
 
-    def open_pr(repository, head, base, title, body):  # GitHub처럼: 브랜치가 없으면 no_branch, 이력이 이어지지 않으면 거절
+    def open_pr(repository, head, base, title, body):
         try:
             gitops.git(remote, "rev-parse", "--verify", f"refs/heads/{head}")
         except RuntimeError:
@@ -78,7 +82,8 @@ def test_branches_build_on_main_and_get_pull_requests(client, monkeypatch, tmp_p
         except RuntimeError:
             raise McpError(f"{head}: no history in common")
         opened.append((repository, head, base))
-        return {"branch": head, "status": "opened", "url": f"https://github.com/{repository}/pull/{len(opened)}"}
+        n = len(opened)
+        return {"branch": head, "status": "opened", "url": f"https://github.com/{repository}/pull/{n}", "number": n}
 
     monkeypatch.setattr(github, "open_pull_request", open_pr)
 
@@ -91,7 +96,7 @@ def test_branches_build_on_main_and_get_pull_requests(client, monkeypatch, tmp_p
 
     monkeypatch.setitem(AGENTS, "develop", develop)
 
-    # 프로젝트 저장소가 있는 프로젝트 (test_agent_screen.start와 같고, 기획 확정 전에 저장소를 정한다)
+    # test_agent_screen.start와 같고, 기획 확정 전에 저장소를 정한다
     kim, lee, park, choi = (login(client, u) for u in ("kim", "lee", "park", "choi"))
     pid = ok(client.post("/api/projects", json={"name": "회의실 예약"}, headers=kim), 201)["id"]
     with get_connection() as conn:
@@ -114,6 +119,22 @@ def test_branches_build_on_main_and_get_pull_requests(client, monkeypatch, tmp_p
 
     approve(client, pid, lee)   # G2 → A03 → A04 → A06 → G4 (main의 README 때문에 G3가 열리면 여기서 막힌다)
     approve(client, pid, choi)  # G4 → A05 → 완료 → PR
+    return remote, main_sha, opened, run_id
+
+
+def _last_step_and_notes(run_id):
+    from db import fetch_all, get_connection
+
+    with get_connection() as conn:
+        assert fetch_one(conn, "select status from runs where id = ?", (run_id,))["status"] == "done"
+        step = fetch_one(conn, "select * from run_steps where run_id = ? order by id desc limit 1", (run_id,))
+        notes = fetch_all(conn, "select * from notifications where event = 'pull_requests'")
+    return step, notes
+
+
+def test_branches_build_on_main_and_get_pull_requests(client, monkeypatch, tmp_path):  # noqa: F811
+    """프로젝트 저장소: 코드와 문서 브랜치가 main 위에 쌓이고, 배포가 끝나면 브랜치마다 PR을 연다 (병합은 사람이)."""
+    remote, main_sha, opened, run_id = _run_with_repository(client, monkeypatch, tmp_path)
 
     # 모든 브랜치가 main에서 이어진다
     for b in ("A01/planning_agent", "A02/design_agent", "A03/code_agent", "A04/test_agent", "A05/deployer"):
@@ -126,9 +147,80 @@ def test_branches_build_on_main_and_get_pull_requests(client, monkeypatch, tmp_p
     # 브랜치 5개에 PR (release/p{id}는 임시 A05가 올리지 않아 건너뜀). 실행 기록과 Slack 알림
     assert [h for _, h, _ in opened] == ["A01/planning_agent", "A02/design_agent", "A03/code_agent", "A04/test_agent", "A05/deployer"]
     assert {(r, b) for r, _, b in opened} == {("team/room", "main")}
-    with get_connection() as conn:
-        assert fetch_one(conn, "select status from runs where id = ?", (run_id,))["status"] == "done"
-        step = fetch_one(conn, "select * from run_steps where run_id = ? order by id desc limit 1", (run_id,))
-        notes = fetch_all(conn, "select * from notifications where event = 'pull_requests'")
+    assert gitops.git(remote, "rev-parse", "main") == main_sha  # 자동 병합이 꺼져 있으면 main은 그대로
+    step, notes = _last_step_and_notes(run_id)
     assert step["agent"] == "A05" and step["summary"] == "PR 5건 열림" and len(step["links"]) == 5
-    assert all("PR 5건" in str(n["payload"]) for n in notes)
+    [note] = notes
+    assert "PR 5건" in note["payload"]["text"] and "검토한 뒤 병합" in note["payload"]["text"]
+
+
+def test_auto_merge_puts_everything_on_main(client, monkeypatch, tmp_path):  # noqa: F811
+    """ORBIT_AUTO_MERGE_PRS=true: 연 PR을 코드(배포에 가까운 커밋)부터 병합하고, 같은 커밋이 든 PR은 함께 병합된 것으로 본다."""
+    from integrations import github
+
+    monkeypatch.setattr(config, "AUTO_MERGE_PRS", True)
+    remote = tmp_path / "remote.git"  # _run_with_repository가 만드는 폴더 저장소
+    opened, merged, calls = [], set(), []
+
+    def contained(branch):
+        try:
+            gitops.git(remote, "merge-base", "--is-ancestor", f"refs/heads/{branch}", "refs/heads/main")
+            return True
+        except RuntimeError:
+            return False
+
+    def branch_of(number):
+        return opened[number - 1][1]
+
+    def state(repository, number):  # GitHub처럼: 브랜치 커밋이 main에 들어가면 병합된 PR로 바뀐다
+        return "merged" if number in merged or contained(branch_of(number)) else "open"
+
+    def merge(repository, number, title):  # 폴더 저장소에서 병합 커밋을 만들어 main에 올린다
+        calls.append(branch_of(number))
+        work = tmp_path / f"merge{number}"
+        gitops.git(tmp_path, "clone", "-q", "-b", "main", str(remote), str(work))
+        gitops.git(work, "-c", "user.name=t", "-c", "user.email=t@t", "merge", "--no-ff", "-m", title, f"origin/{branch_of(number)}")
+        gitops.git(work, "push", "-q", "origin", "main")
+        merged.add(number)
+        return gitops.git(work, "rev-parse", "HEAD")
+
+    monkeypatch.setattr(github, "pull_request_state", state)
+    monkeypatch.setattr(github, "merge_pull_request", merge)
+    monkeypatch.setattr(github, "branch_contained", lambda repository, base, head: contained(head))
+
+    _, _, _, run_id = _run_with_repository(client, monkeypatch, tmp_path, opened)
+
+    # A05를 먼저 병합하면 같은 커밋인 A04, 그 앞 커밋인 A03은 함께 병합된다. 그다음 문서
+    assert calls == ["A05/deployer", "A01/planning_agent", "A02/design_agent"]
+    files = set(gitops.git(remote, "ls-tree", "-r", "--name-only", "main").split())
+    assert {"app.py", "docs/planning/planning.json", "docs/screen_plan/screen_plan.json"} <= files
+    for b in ("A01/planning_agent", "A02/design_agent", "A03/code_agent", "A04/test_agent", "A05/deployer"):
+        assert contained(b), b
+    step, notes = _last_step_and_notes(run_id)
+    assert step["summary"] == "PR 5건 열림 · main에 병합 5건" and step["error"] is None
+    [note] = notes
+    assert "main에 병합했습니다" in note["payload"]["text"] and "다른 PR로 함께 병합됨" in note["payload"]["text"]
+
+
+def test_auto_merge_failure_leaves_pr_open(client, monkeypatch, tmp_path):  # noqa: F811
+    """병합이 거절되면(충돌, 리뷰 필수 규칙 등) PR은 열어 두고 실행 기록과 Slack에 남긴다. 실행은 done."""
+    from integrations import github
+    from integrations.mcp_client import McpError
+
+    monkeypatch.setattr(config, "AUTO_MERGE_PRS", True)
+    monkeypatch.setattr(publish.time, "sleep", lambda s: None)
+    monkeypatch.setattr(github, "pull_request_state", lambda repository, number: "open")
+    monkeypatch.setattr(github, "branch_contained", lambda repository, base, head: False)
+
+    def refuse(repository, number, title):
+        raise McpError(f"PR #{number}을 병합하지 못했습니다: 405 At least 1 approving review is required")
+
+    monkeypatch.setattr(github, "merge_pull_request", refuse)
+    remote, main_sha, _, run_id = _run_with_repository(client, monkeypatch, tmp_path)
+
+    assert gitops.git(remote, "rev-parse", "main") == main_sha
+    step, notes = _last_step_and_notes(run_id)
+    assert step["summary"] == "PR 5건 열림 · main에 병합 0건, 병합 못 함 5건"
+    assert "approving review" in step["error"]
+    [note] = notes
+    assert "병합하지 못한 PR을 확인" in note["payload"]["text"]

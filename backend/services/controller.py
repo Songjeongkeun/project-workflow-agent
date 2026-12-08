@@ -501,23 +501,32 @@ def _still_here(run: dict | None, step: str) -> bool:
 
 
 def _open_pull_requests(project_id: int, run_id: int) -> None:
-    """배포까지 끝난 실행: 올린 브랜치마다 PR을 열고 실행 기록과 Slack에 남긴다. 실패해도 실행은 done 그대로다."""
+    """배포까지 끝난 실행: 올린 브랜치마다 PR을 열고(설정하면 바로 병합하고) 실행 기록과 Slack에 남긴다.
+    실패해도 실행은 done 그대로다."""
     try:
         prs = publish.open_pull_requests(project_id, run_id)
+        if config.AUTO_MERGE_PRS and any(pr.get("number") for pr in prs):
+            prs = publish.merge_pull_requests(project_id, run_id, prs)
     except Exception:
-        log.exception("PR을 열지 못했습니다: run=%s", run_id)
+        log.exception("PR을 열거나 병합하지 못했습니다: run=%s", run_id)
         return
     opened = [pr for pr in prs if pr.get("url")]
     failed = [pr for pr in prs if pr["status"] == "failed"]
     if not opened and not failed:
         return  # 올린 브랜치가 없거나 main과 같다
+    merged = [pr for pr in opened if pr.get("merge") in ("merged", "already")]
+    merge_failed = [pr for pr in opened if pr.get("merge") == "failed"]
     summary = f"PR {len(opened)}건 열림" + (f", {len(failed)}건 실패" if failed else "")
+    if config.AUTO_MERGE_PRS:
+        summary += f" · main에 병합 {len(merged)}건" + (f", 병합 못 함 {len(merge_failed)}건" if merge_failed else "")
+    errors = [f"{pr['branch']}: {pr.get('reason', '')}" for pr in failed]
+    errors += [f"{pr['branch']} 병합: {pr.get('merge_reason', '')}" for pr in merge_failed]
     with get_connection() as conn:
         write_lock(conn)
         run = get_run(conn, run_id)
         _add_step(conn, run, "A05", "failed" if failed and not opened else "completed", summary,
                   None, [{"label": f"PR {pr['branch']}", "url": pr["url"]} for pr in opened],
-                  error="; ".join(f"{pr['branch']}: {pr.get('reason', '')}" for pr in failed) or None)
+                  error="; ".join(errors) or None)
         notify.pull_requests(conn, run, prs)
 
 

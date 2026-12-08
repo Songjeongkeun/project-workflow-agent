@@ -3,12 +3,14 @@
 - A01, A02의 결과물은 문서다. 문서 폴더로 커밋을 만들어 올린다 (프로젝트 저장소면 기본 브랜치 위 docs/ 아래로).
 - A03~A05의 결과물은 작업 공간의 커밋이다. 그 커밋을 그대로 올린다.
 - 실패해도 실행은 멈추지 않는다. 로그만 남긴다.
-- 배포까지 끝나면 올린 브랜치마다 기본 브랜치(main)로 PR을 연다 (프로젝트 저장소일 때만, 병합은 사람이).
+- 배포까지 끝나면 올린 브랜치마다 기본 브랜치(main)로 PR을 연다 (프로젝트 저장소일 때만).
+  ORBIT_AUTO_MERGE_PRS=true면 그 PR을 바로 병합하고, 아니면 사람이 병합한다.
 """
 
 import json
 import logging
 import shutil
+import time
 from pathlib import Path
 
 import config
@@ -217,3 +219,51 @@ def open_pull_requests(project_id: int, run_id: int) -> list[dict]:
             log.exception("PR을 열지 못했습니다: %s %s", repository, branch)
             results.append({"branch": branch, "status": "failed", "url": None, "reason": str(e)})
     return results
+
+
+def _merge_order(prs: list[dict]) -> list[dict]:
+    """코드는 가장 앞선 커밋(배포 브랜치 → A05 → A04 → A03)부터, 그다음 문서(A01, A02).
+    배포 브랜치를 먼저 병합하면 같은 커밋을 가진 A03~A05 PR은 GitHub이 병합된 것으로 바꾼다."""
+    docs = [BRANCH["A01"], BRANCH["A02"]]
+    code = [BRANCH["A05"], BRANCH["A04"], BRANCH["A03"]]
+    rank = {b: i for i, b in enumerate(code + docs)}
+    return sorted(prs, key=lambda pr: rank.get(pr["branch"], -1))  # 배포 브랜치(release/...)가 맨 앞
+
+
+def merge_pull_requests(project_id: int, run_id: int, prs: list[dict]) -> list[dict]:
+    """open_pull_requests가 연 PR을 기본 브랜치에 병합한다. 각 PR에 merge(merged / already / failed)를 적어 돌려준다.
+
+    이미 다른 PR로 같은 커밋이 들어가 병합된 것으로 바뀐 PR은 already. 충돌이나 저장소 규칙으로
+    병합하지 못한 PR은 failed로 두고 열어 둔다 (사람이 고쳐서 병합한다).
+    """
+    with get_connection() as conn:
+        project = fetch_one(conn, "select * from projects where id = ?", (project_id,))
+    repository = project["repository"]
+    base = github.default_branch(repository)
+    for pr in _merge_order([pr for pr in prs if pr.get("number")]):
+        try:
+            state = github.pull_request_state(repository, pr["number"])
+            if state == "merged" or (state == "open" and github.branch_contained(repository, base, pr["branch"])):
+                pr["merge"] = "already"  # 앞에서 병합한 PR에 같은 커밋이 들어 있었다
+                continue
+            if state != "open":
+                continue  # 누가 닫은 PR은 건드리지 않는다
+            for attempt in range(3):  # 막 연 PR은 GitHub이 병합 가능 여부를 계산하는 동안 잠깐 거절할 수 있다
+                try:
+                    github.merge_pull_request(repository, pr["number"], f"Merge {pr['branch']} (Orbit 실행 {run_id})")
+                    pr["merge"] = "merged"
+                    break
+                except Exception:
+                    if attempt == 2 or github.pull_request_state(repository, pr["number"]) != "open":
+                        raise
+                    time.sleep(3)
+        except Exception as e:
+            log.exception("PR을 병합하지 못했습니다: %s #%s", repository, pr["number"])
+            try:
+                merged_meanwhile = github.pull_request_state(repository, pr["number"]) == "merged"
+            except Exception:
+                merged_meanwhile = False
+            pr["merge"] = "already" if merged_meanwhile else "failed"
+            if not merged_meanwhile:
+                pr["merge_reason"] = str(e)
+    return prs

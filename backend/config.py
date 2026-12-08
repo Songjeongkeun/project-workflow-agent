@@ -151,3 +151,5 @@ FIGMA_TOKEN = os.getenv("FIGMA_TOKEN", "")
 
 # true면 에이전트가 끝날 때마다 결과물을 GitHub 브랜치에 올린다.
 PUBLISH_BRANCHES = os.getenv("ORBIT_PUBLISH_BRANCHES", "false") == "true"
+# true면 배포 후 검사까지 끝난 뒤 연 PR을 기본 브랜치(main)에 바로 병합한다 (G4 배포 승인을 병합 승인으로 본다)
+AUTO_MERGE_PRS = os.getenv("ORBIT_AUTO_MERGE_PRS", "false") == "true"

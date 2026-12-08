@@ -270,18 +270,30 @@ def deployed(conn, run: dict, results: list[dict]) -> None:
 
 
 PR_STATUS = {"opened": "새로 엶", "already": "이미 열려 있음"}
+PR_MERGE = {"merged": "main에 병합함", "already": "다른 PR로 함께 병합됨", "failed": "병합하지 못함, 확인 필요"}
 
 
 def pull_requests(conn, run: dict, prs: list[dict]) -> None:
-    """배포 뒤 연 PR → 배포 담당, 개발 담당, 프로젝트 채널. 열린 PR이 없으면 보내지 않는다."""
+    """배포 뒤 연 PR(자동 병합했으면 그 결과까지) → 배포 담당, 개발 담당, 프로젝트 채널. 열린 PR이 없으면 보내지 않는다."""
     opened = [pr for pr in prs if pr.get("url")]
     if not opened:
         return
     p = _project(conn, run["project_id"])
-    lines = [f"- {slack_link(pr['url'], pr['branch'])} ({PR_STATUS.get(pr['status'], pr['status'])})" for pr in opened]
+    merging = any("merge" in pr for pr in opened)  # 자동 병합(ORBIT_AUTO_MERGE_PRS)을 했는지
+    lines = [
+        f"- {slack_link(pr['url'], pr['branch'])} "
+        f"({PR_MERGE.get(pr.get('merge'), '열어 둠') if merging else PR_STATUS.get(pr['status'], pr['status'])})"
+        for pr in opened
+    ]
     failed = [pr["branch"] for pr in prs if pr["status"] == "failed"]
+    if merging and all(pr.get("merge") in ("merged", "already") for pr in opened):
+        head = f"배포한 브랜치의 PR {len(opened)}건을 열고 main에 병합했습니다."
+    elif merging:
+        head = f"배포한 브랜치의 PR {len(opened)}건을 열었습니다. 병합하지 못한 PR을 확인해 주세요."
+    else:
+        head = f"배포한 브랜치의 PR {len(opened)}건을 열었습니다. 검토한 뒤 병합해 주세요."
     text = (
-        f"[{p['name']}] 배포한 브랜치의 PR {len(opened)}건을 열었습니다. 검토한 뒤 병합해 주세요.\n" + "\n".join(lines)
+        f"[{p['name']}] {head}\n" + "\n".join(lines)
         + (f"\nPR을 열지 못한 브랜치: {', '.join(failed)}" if failed else "")
     )
     enqueue(conn, p["id"], "pull_requests", f"run{run['id']}-prs", text, run_id=run["id"],
