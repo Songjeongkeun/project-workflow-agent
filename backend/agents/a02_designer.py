@@ -5,7 +5,7 @@ from pathlib import Path
 
 import config
 
-AGENT_DIR = Path(__file__).resolve().parents[2] / "design_agent"
+AGENT_DIR = Path(__file__).resolve().parent / "design_agent"
 STATE_DIR = config.DATA_DIR / "design_agent"
 
 sys.path.append(str(AGENT_DIR))

@@ -38,17 +38,17 @@ backend/                  FastAPI 서버
     stubs.py              임시 에이전트
     __init__.py           ★ 어떤 에이전트를 쓸지 고르는 곳 (AGENTS)
     a01_planner.py ~ a06_qa.py   실제 에이전트를 서버에 맞춰 부르는 연결 코드
+    planning_agent/       A01 실제 에이전트 (팀원 코드, 폴더 구조 그대로)
+    design_agent/         A02 실제 에이전트 (화면 계획은 Claude, Figma 작업은 Codex)
+    code_agent/           A03 실제 에이전트
+    A04/                  A04 실제 에이전트 (배포 전 검사)
+    qa_agent/             A06 실제 에이전트 (feature/QA-agent 브랜치에서 가져옴: 탐색 QA, 보안 검사)
   integrations/           GitHub, Slack, Notion, Figma, workspace 서버 호출
   workspace_server/       ★ 파일 작업·명령·커밋·게시·배포를 검사한 뒤 대신 하는 MCP 서버
   scripts/                Slack·Notion 연결 확인
   seed_demo.py            팀원 계정과 예시 프로젝트 만들기
   create_user.py          계정 만들기
   tests/                  API 전체 흐름, 알림, workspace 서버, 브랜치 게시, 에이전트 화면, A02 CSS
-planning_agent/           A01 실제 에이전트
-design_agent/             A02 실제 에이전트 (화면 계획은 Claude, Figma 작업은 Codex)
-code_agent/               A03 실제 에이전트
-A04/                      A04 실제 에이전트 (배포 전 검사)
-qa_agent/                 A06 실제 에이전트 (feature/QA-agent 브랜치에서 가져옴: 탐색 QA, OSV 검사)
 frontend/                 React + Vite (JavaScript)
   src/
     main.jsx, App.jsx     시작점, createBrowserRouter로 화면 연결
@@ -149,7 +149,7 @@ python create_user.py kim --name 김기획
 | 설정 | 값 | 더 필요한 것 |
 |---|---|---|
 | `ORBIT_A01_AGENT` | `planning_agent` | `OPENAI_API_KEY`와 `openai` 패키지. 기획서 PDF를 만들려면 LibreOffice |
-| `ORBIT_A02_AGENT` | `design_agent` | `ANTHROPIC_API_KEY`, Codex CLI 로그인과 Figma MCP 연결 (`design_agent/README.md`) |
+| `ORBIT_A02_AGENT` | `design_agent` | `ANTHROPIC_API_KEY`, Codex CLI 로그인과 Figma MCP 연결 (`backend/agents/design_agent/README.md`) |
 | `ORBIT_A03_AGENT` | `code_agent` | `ANTHROPIC_API_KEY` |
 | `ORBIT_A04_AGENT` | `test_agent` | `ANTHROPIC_API_KEY`. 배포 전 검사. 배포 뒤에는 A05가 첫 화면과 `/version` 커밋을 확인 |
 | `ORBIT_A05_AGENT` | `deployer` | Docker, `GITHUB_TOKEN`(또는 `GITHUB_PUSH_TOKEN`), 배포 저장소 설정 |
@@ -222,12 +222,12 @@ API 서버와 workspace 서버는 systemd 서비스(`orbit-api`, `orbit-workspac
 
 ## QA 에이전트 (A06)
 
-실행 흐름에 연결했습니다. 연결 코드는 `backend/agents/a06_qa.py`이고, 검사 도구는 `qa_agent/`(`feature/QA-agent` 브랜치)를 고치지 않고 부릅니다.
+실행 흐름에 연결했습니다. 연결 코드는 `backend/agents/a06_qa.py`이고, 검사 도구는 `backend/agents/qa_agent/`(`feature/QA-agent` 브랜치)를 고치지 않고 부릅니다.
 v2.1 문서에는 아직 `(계획)`으로 적혀 있습니다(02 1.6, 05 SCR-015).
 
 - **위치**: A04 테스트를 통과한 다음, G4 배포 승인 앞입니다. 순서는 `A04 → A06 → G4 → A05`이고, A01~A05 번호는 그대로 둡니다.
 - **하는 일**: A04가 검사한 커밋을 QA 전용 Docker Compose 프로젝트(`orbit-qa-p{번호}`, 포트 `ORBIT_QA_PORT_BASE`+번호)로 띄웁니다.
-  `qa_agent/exploratory_test/main.py`가 Codex와 Playwright MCP로 화면을 눌러 보며 1차 탐색과 2차 요구사항 확인을 하고, 끝나면 QA 환경을 내립니다.
+  `backend/agents/qa_agent/exploratory_test/main.py`가 Codex와 Playwright MCP로 화면을 눌러 보며 1차 탐색과 2차 요구사항 확인을 하고, 끝나면 QA 환경을 내립니다.
   `osv-scanner`가 있으면 잠금 파일의 의존성도 검사합니다. QA 도구에는 Orbit의 토큰·키 환경 변수를 넘기지 않습니다.
 - **결함이 나오면**: 실행을 멈추지 않습니다. 결함(FAIL)마다 Orbit의 GitHub 연결(REST API)로 프로젝트 저장소에 이슈를 남기고 G4로 넘어갑니다.
   같은 커밋·같은 결함은 이슈 본문의 표시로 찾아 다시 만들지 않습니다. 배포 담당이 G4에서 결함 수, 이슈 링크, 보안 검사 상태를 보고 승인이나 반려를 정합니다.

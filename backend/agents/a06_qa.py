@@ -1,4 +1,4 @@
-"""A06 QA: 저장소 최상위의 qa_agent(팀원 코드)를 Orbit의 qa(ctx, sha) 약속(agents/schemas.py)에 맞춰 부른다.
+"""A06 QA: 옆 폴더 qa_agent(팀원 코드)를 Orbit의 qa(ctx, sha) 약속(agents/schemas.py)에 맞춰 부른다.
 
 순서 (A04 통과 → A06 → G4)
 1. A04가 통과시킨 커밋(tested_sha)을 QA 전용 폴더에 꺼내 QA 전용 Docker 환경으로 띄운다.
@@ -32,8 +32,7 @@ from workspace_server import sandbox
 from workspace_server.guards import workspace_dir
 from workspace_server.server import COMPOSE_ENV, _checkout, _compose_up
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-QA_DIR = REPO_ROOT / "qa_agent"
+QA_DIR = Path(__file__).resolve().parent / "qa_agent"
 QA_MAIN = QA_DIR / "exploratory_test" / "main.py"
 QA_SECURITY = QA_DIR / "security_test"
 PHASES = (("1차 탐색", "exploratory_result.json"), ("2차 요구사항", "requirement_result.json"))

@@ -1,4 +1,4 @@
-"""A03 개발: 저장소 최상위의 code_agent를 Orbit의 developer(ctx) 약속(agents/schemas.py)에 맞춰 부른다.
+"""A03 개발: 옆 폴더 code_agent(팀원 코드)를 Orbit의 developer(ctx) 약속(agents/schemas.py)에 맞춰 부른다.
 
 code_agent 순서: 기술 명세 -> 작업 계획(쓸 수 있는 파일 범위) -> 코드 작성.
 - 작업 계획은 사람 확인 없이 바로 쓴다. 계획 밖 파일은 code_agent가 쓰기를 거부하고, 그 기록을 G3에 넘긴다.
@@ -14,7 +14,7 @@ import config
 from workspace_server import gitops
 from workspace_server.guards import workspace_dir
 
-AGENT_DIR = Path(__file__).resolve().parents[2] / "code_agent"
+AGENT_DIR = Path(__file__).resolve().parent / "code_agent"
 STATE_DIR = config.DATA_DIR / "code_agent"
 
 sys.path.append(str(AGENT_DIR))

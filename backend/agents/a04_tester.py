@@ -1,4 +1,4 @@
-"""A04 테스트: 저장소 최상위의 A04(test-agent)를 Orbit의 test(ctx, phase, sha, url) 약속(agents/schemas.py)에 맞춰 부른다.
+"""A04 테스트: 옆 폴더 A04(test-agent)를 Orbit의 test(ctx, phase, sha, url) 약속(agents/schemas.py)에 맞춰 부른다.
 
 A04 순서 (배포 전 검사만): 테스트 계획(T01) -> 테스트 코드 작성(T02) -> 테스트 파일 병합·커밋(T03) -> pytest 실행·집계(T04).
 - 완료 조건은 A04가 기획서에서 다시 만들지 않고, Orbit이 확정한 완료 조건(ctx["criteria"])을 그대로 쓴다.
@@ -13,7 +13,6 @@ A04 순서 (배포 전 검사만): 테스트 계획(T01) -> 테스트 코드 작
 import asyncio
 import json
 import os
-import sys
 from pathlib import Path, PurePosixPath
 from types import SimpleNamespace
 
@@ -23,14 +22,12 @@ from agents import stubs
 from workspace_server import gitops, sandbox
 from workspace_server.guards import workspace_dir
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
 STATE_DIR = config.DATA_DIR / "test_agent"
 
-# A04 폴더는 저장소 최상위에 있다 (from A04.planning import ...). 뒤에 붙여 Orbit 모듈이 먼저 잡히게 한다
-sys.path.append(str(REPO_ROOT))
-from A04.generation import analyze_test_failures, commit_test_drafts,  generate_test_drafts, run_candidate_tests, summarize_test_results  # noqa: E402
-from A04.planning import build_test_plan, extract_tech_spec  # noqa: E402
-from A04.schemas import parse_acceptance_criteria  # noqa: E402
+# A04 폴더는 이 파일 옆(backend/agents/A04)에 있다. A04는 상대 import를 써서 agents.A04 패키지로 그대로 불러온다
+from agents.A04.generation import analyze_test_failures, commit_test_drafts,  generate_test_drafts, run_candidate_tests, summarize_test_results  # noqa: E402
+from agents.A04.planning import build_test_plan, extract_tech_spec  # noqa: E402
+from agents.A04.schemas import parse_acceptance_criteria  # noqa: E402
 
 DEFAULT_MODEL = "claude-opus-5-5"
 MAX_TOKENS = 32000           # 테스트 파일 전체를 다시 쓰는 병합 응답이 길 수 있다 (스트리밍으로 받는다)
