@@ -269,6 +269,25 @@ def deployed(conn, run: dict, results: list[dict]) -> None:
             notion_docs.deploy(run, results, _criteria(conn, p["id"]), record), run_id=run["id"])
 
 
+PR_STATUS = {"opened": "새로 엶", "already": "이미 열려 있음"}
+
+
+def pull_requests(conn, run: dict, prs: list[dict]) -> None:
+    """배포 뒤 연 PR → 배포 담당, 개발 담당, 프로젝트 채널. 열린 PR이 없으면 보내지 않는다."""
+    opened = [pr for pr in prs if pr.get("url")]
+    if not opened:
+        return
+    p = _project(conn, run["project_id"])
+    lines = [f"- {slack_link(pr['url'], pr['branch'])} ({PR_STATUS.get(pr['status'], pr['status'])})" for pr in opened]
+    failed = [pr["branch"] for pr in prs if pr["status"] == "failed"]
+    text = (
+        f"[{p['name']}] 배포한 브랜치의 PR {len(opened)}건을 열었습니다. 검토한 뒤 병합해 주세요.\n" + "\n".join(lines)
+        + (f"\nPR을 열지 못한 브랜치: {', '.join(failed)}" if failed else "")
+    )
+    enqueue(conn, p["id"], "pull_requests", f"run{run['id']}-prs", text, run_id=run["id"],
+            roles=("deployer", "developer"), to_channel=True)
+
+
 def _roles_line(conn, project_id: int, user_id: int) -> str:
     roles = members.roles_of(conn, project_id, user_id)
     return "맡은 역할: " + (", ".join(members.role_label(r) for r in roles) if roles else "아직 없음")

@@ -138,3 +138,45 @@ def create_issue(repository: str, title: str, body: str) -> str:
     if r.status_code != 201:
         raise McpError(f"이슈를 만들지 못했습니다: {r.status_code} {r.text[:200]}")
     return r.json()["html_url"]
+
+
+def default_branch(repository: str) -> str:
+    """저장소의 기본 브랜치 이름 (보통 main). PR의 받는 쪽으로 쓴다."""
+    try:
+        r = httpx.get(f"https://api.github.com/repos/{repository}", headers=_issue_headers(), timeout=20)
+    except httpx.HTTPError as e:
+        raise McpError(f"저장소 정보를 읽지 못했습니다: GitHub에 연결하지 못했습니다 ({type(e).__name__})") from e
+    if r.status_code != 200:
+        raise McpError(f"저장소 정보를 읽지 못했습니다: {r.status_code} {r.text[:200]}")
+    return r.json()["default_branch"]
+
+
+def open_pull_request(repository: str, head: str, base: str, title: str, body: str) -> dict:
+    """head 브랜치 → base 브랜치 PR을 연다. 병합은 하지 않는다 (사람이 검토하고 병합한다).
+
+    status: opened(새로 엶) / already(이미 열려 있음) / nothing(올릴 커밋이 없음) / no_branch(브랜치가 없음)
+    토큰에 Pull requests 쓰기 권한이 있어야 한다.
+    """
+    h = _issue_headers()
+    try:
+        r = httpx.post(
+            f"https://api.github.com/repos/{repository}/pulls", headers=h,
+            json={"title": title[:250], "head": head, "base": base, "body": body}, timeout=20,
+        )
+        if r.status_code == 201:
+            return {"branch": head, "status": "opened", "url": r.json()["html_url"]}
+        if r.status_code == 422 and "already exists" in r.text:
+            owner = repository.split("/")[0]
+            g = httpx.get(
+                f"https://api.github.com/repos/{repository}/pulls", headers=h,
+                params={"head": f"{owner}:{head}", "base": base, "state": "open"}, timeout=20,
+            )
+            items = g.json() if g.status_code == 200 else []
+            return {"branch": head, "status": "already", "url": items[0]["html_url"] if items else None}
+    except httpx.HTTPError as e:
+        raise McpError(f"{head} PR을 만들지 못했습니다: GitHub에 연결하지 못했습니다 ({type(e).__name__})") from e
+    if r.status_code == 422 and "No commits between" in r.text:
+        return {"branch": head, "status": "nothing", "url": None}
+    if r.status_code == 422 and '"field":"head"' in r.text.replace(" ", ""):
+        return {"branch": head, "status": "no_branch", "url": None}
+    raise McpError(f"{head} PR을 만들지 못했습니다: {r.status_code} {r.text[:200]}")

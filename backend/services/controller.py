@@ -500,6 +500,27 @@ def _still_here(run: dict | None, step: str) -> bool:
     return run is not None and run["status"] == "running" and run["current_step"] == step
 
 
+def _open_pull_requests(project_id: int, run_id: int) -> None:
+    """배포까지 끝난 실행: 올린 브랜치마다 PR을 열고 실행 기록과 Slack에 남긴다. 실패해도 실행은 done 그대로다."""
+    try:
+        prs = publish.open_pull_requests(project_id, run_id)
+    except Exception:
+        log.exception("PR을 열지 못했습니다: run=%s", run_id)
+        return
+    opened = [pr for pr in prs if pr.get("url")]
+    failed = [pr for pr in prs if pr["status"] == "failed"]
+    if not opened and not failed:
+        return  # 올린 브랜치가 없거나 main과 같다
+    summary = f"PR {len(opened)}건 열림" + (f", {len(failed)}건 실패" if failed else "")
+    with get_connection() as conn:
+        write_lock(conn)
+        run = get_run(conn, run_id)
+        _add_step(conn, run, "A05", "failed" if failed and not opened else "completed", summary,
+                  None, [{"label": f"PR {pr['branch']}", "url": pr["url"]} for pr in opened],
+                  error="; ".join(f"{pr['branch']}: {pr.get('reason', '')}" for pr in failed) or None)
+        notify.pull_requests(conn, run, prs)
+
+
 def make_agent_node(step: str):
     def node(state: RunState) -> dict:
         run_id = state["run_id"]
@@ -509,6 +530,8 @@ def make_agent_node(step: str):
                 return {"stop": "moved"}
             ctx = _context(conn, run)
 
+        if step == "A03":
+            publish.prepare_workspace(run["project_id"])  # 기준 커밋을 정하기 전에 작업 공간을 GitHub 기본 브랜치와 잇는다
         try:
             out = _call_agent(step, ctx, run)  # 에이전트는 DB 연결 밖에서 부른다
         except Exception as e:  # 에이전트 오류는 실행 실패로 기록한다
@@ -530,6 +553,8 @@ def make_agent_node(step: str):
             state = _next_state(conn, run_id)
         if step in BRANCH_STEPS:
             publish.publish(run["project_id"], step, run_id)
+        if step == "A04_post" and state["stop"] == "done":
+            _open_pull_requests(run["project_id"], run_id)
         return state
     return node
 
