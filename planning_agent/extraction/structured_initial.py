@@ -1,7 +1,7 @@
 # 최초 입력의 추출·구조 교정·독립 의미 검토를 수행하고 검증된 결과 또는 미완료 초안을 보존한다.
 
 from __future__ import annotations
-from core.object_contract import CORRECT_PROMPT, EXTRACT_PROMPT
+from core.object_contract import CORRECT_PROMPT, initial_extract_prompt
 from core.planning_logic import Source, TurnResult
 from core.planning_schema import IDENTITIES, ProjectState, ensure_public_ids, validate_state
 from extraction.semantic_coordinator import review_and_repair
@@ -76,7 +76,7 @@ def ingest_initial(processor, state: ProjectState, text: str, source_name=None, 
         trace('structured_initial_start', {
             'source_sha256': source.digest,
             'length': len(text),
-            'extract_prompt_sha256': sha256(EXTRACT_PROMPT.encode('utf-8')).hexdigest(),
+            'extract_prompt_sha256': sha256(initial_extract_prompt(text).encode('utf-8')).hexdigest(),
             'correct_prompt_sha256': sha256(CORRECT_PROMPT.encode('utf-8')).hexdigest(),
             'structural_correct_prompt_sha256': sha256(STRUCTURAL_CORRECT_PROMPT.encode('utf-8')).hexdigest(),
             'review_prompt_sha256': sha256(REVIEW_PROMPT.encode('utf-8')).hexdigest(),
@@ -100,6 +100,7 @@ def ingest_initial(processor, state: ProjectState, text: str, source_name=None, 
         last_errors = []
         from extraction.initial_strategy import extract_initial_window
         draft = extract_initial_window(processor.model, payload, budget, trace)
+        form_completion_preserved = draft._form_completion_preserved
         while True:
             if trace:
                 trace('structured_initial_cycle', {'window_start': start, 'revision': revision, 'prior_errors': last_errors})
@@ -153,8 +154,23 @@ def ingest_initial(processor, state: ProjectState, text: str, source_name=None, 
                 continue
 
             # 구조 검증을 통과한 후보는 의미 검토 실패 시에도 미확정 초안으로 보존한다.
+            if start == 0 and end == len(text) and form_completion_preserved:
+                from extraction.form_completion import preserve_form_policies
+
+                preserved = preserve_form_policies(report.normalized, payload)
+                if preserved is not report.normalized:
+                    preserved_trial, preserved_report = inspect_candidate(
+                        processor.template, result.state, preserved, source, start, end)
+                    if not preserved_report.problems:
+                        if trace:
+                            original = {(field.path, field.local_key): field for field in report.normalized.fields}
+                            paths = [field.path for field in preserved.fields
+                                     if field != original.get((field.path, field.local_key))]
+                            trace('formal_policy_fields_preserved', {'paths': paths})
+                        trial, report = preserved_trial, preserved_report
             trial, issues = review_and_repair(processor, result.state, report.normalized, trial,
-                                              source, start, end, payload, budget, trace)
+                                              source, start, end, payload, budget, trace,
+                                              form_completion_preserved=form_completion_preserved)
             result.state = trial.state
             result.saved += trial.saved
             if issues:

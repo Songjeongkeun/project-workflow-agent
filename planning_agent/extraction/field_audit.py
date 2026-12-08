@@ -13,7 +13,7 @@ def assess_platform(processor,text,before,budget,trace):
         return None
     from core.planning_schema import PlatformAssessment
     from planning_graph import run_model_stage
-    from planning_agent import ModelError
+    from core.model_runtime import ModelError
     from core.planning_logic import locate
     if processor.review_platform is None:
         raise ModelError('플랫폼 의미 검토 모델이 없어.',kind='candidate_validation',issues=['platform_reviewer_missing'])

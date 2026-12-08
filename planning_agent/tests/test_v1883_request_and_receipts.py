@@ -194,14 +194,11 @@ def test_production_turn_reviewer_receives_partial_preservation_catalog():
     assert schema is TurnReview and model.request.call_args.kwargs['review']
 
 
-def test_basic_six_steps_run_through_real_graph_with_standard_request_contract(tmp_path):
-    """Actual graph/persistence/rendering; controlled LLM replies at the wire."""
-    from main import Project
+def _basic_six_steps_case(*, enable_optional_binding_audit=False):
+    """Shared controlled wire fixture; no provider API access."""
     from planning_agent import build_processor
-    from tests.test_v1880_completion_coverage import Adapter
     from extraction.completion_coverage import CompletionInventory, SourceConditionSegment, SourceCondition, CompletionCoverageReview, CompletionReceipt, CriterionBinding
-    from document.document_flow import document_status
-    from core.rule_catalog import expand_requirements
+    from extraction.completion_evidence import CompletionBindingReview, BINDING_REVIEW_PROMPT
     t, before = state_for(FIX['basic_requirements'])
     rid = next(r for r, fid in before.public_ids.items() if fid == 'FEAT-003')
     base_behavior = before.cells[f'release_scope.features.behavior_and_value@{rid}'].value
@@ -210,9 +207,12 @@ def test_basic_six_steps_run_through_real_graph_with_standard_request_contract(t
     added = '지급 대기와 지급 완료 상태로 목록을 필터링할 수 있다.'
     texts = {kind: FIX[kind]['request_plan_candidate']['actions'][0]['source_text'] for kind in ('retention', 'addition')}
     texts['deletion'] = '요청 내역 조회 기능에서 방금 추가한 상태 필터 조건만 삭제해 줘.'
-    current = {'kind': 'read'}
+    current = {'kind': 'read', 'binding_status': 'supported'}
     calls = []
-    model = ClaudeExtractor.__new__(ClaudeExtractor)
+    class OptionalAuditClaude(ClaudeExtractor):
+        supports_completion_binding_audit = True
+    model_class = OptionalAuditClaude if enable_optional_binding_audit else ClaudeExtractor
+    model = model_class.__new__(model_class)
     def request(payload, prompt, schema, **kwargs):
         calls.append((current['kind'], schema.__name__, prompt))
         kind = current['kind']
@@ -241,11 +241,41 @@ def test_basic_six_steps_run_through_real_graph_with_standard_request_contract(t
             features = payload['candidate_requirements']['release_scope']['features']
             criteria = next(f['done_criteria'] for f in features if f['id']=='FEAT-003')
             return CompletionCoverageReview(checks=[CompletionReceipt(fact_id=f['fact_id'], decision='covered' if kind=='addition' else 'not_required', bindings=[CriterionBinding(feature_id='FEAT-003', criterion_index=criteria.index(added), criterion_quote=added)] if kind=='addition' else [], missing_feature_ids=[], source_quotes=f['quotes'], reason='현재 후보의 추가 조건 또는 명시 삭제 확인') for f in payload['source_conditions']])
+        if schema is CompletionBindingReview:
+            # Explicitly exercise the new semantic stage, not a bypass. The
+            # independent response refers only to the actual added criterion.
+            assert kind == 'addition'
+            assert prompt == BINDING_REVIEW_PROMPT and kwargs.get('review') is True
+            assert payload['source_text'] == texts['addition']
+            assert payload['bindings']
+            facts = {f['fact_id']: f for f in payload['source_facts']}
+            catalog = {f['feature_id']: {c['index']: c['text'] for c in f['criteria']}
+                       for f in payload['feature_catalog']}
+            ids = []
+            for binding in payload['bindings']:
+                assert binding['feature_id'] == 'FEAT-003'
+                assert binding['fact_id'] in facts
+                assert [catalog['FEAT-003'][i] for i in binding['criterion_indices']] == [added]
+                ids.append(binding['binding_id'])
+            status = current['binding_status']
+            return CompletionBindingReview(supported_ids=ids if status == 'supported' else [],
+                problems=[] if status == 'supported' else [
+                    {'binding_id': i, 'status': status, 'reason': '모의 독립 검토에서 근거를 확정하지 못함'}
+                    for i in ids])
         raise AssertionError(schema)
     model.request = request
     processor = build_processor(t, Mock(), plan_turn=model.plan_turn, review_turn=model.review_turn, plan_request=model.plan_request, review_request=model.review_request, require_semantic_audits=False, require_quality_audits=False)
     processor.model = model
     processor.assess = None
+    return t, before, criteria_key, base_criteria, added, texts, current, calls, processor
+
+
+def test_basic_six_steps_run_through_real_graph_with_standard_request_contract(tmp_path):
+    """Actual graph/persistence/rendering; controlled LLM replies at the wire."""
+    from main import Project
+    from document.document_flow import document_status
+    from core.rule_catalog import expand_requirements
+    t, before, criteria_key, base_criteria, added, texts, current, calls, processor = _basic_six_steps_case()
     p = Project(tmp_path, 'BASIC', t, processor, diagnostics=True)
     p._commit(before)
     def run(kind, text):
@@ -275,3 +305,5 @@ def test_basic_six_steps_run_through_real_graph_with_standard_request_contract(t
     assert not p.read().input_requests and not p.read().questions
     assert document_status(p.output_path)['status'] == 'pending'
     assert expand_requirements(json.loads(p.rules_path.read_text(encoding='utf-8'))) == expected
+
+    assert not any(name == 'CompletionBindingReview' for _, name, _ in calls)

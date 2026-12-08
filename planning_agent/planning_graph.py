@@ -8,7 +8,7 @@ from core.planning_logic import Source, TurnResult, label
 from core.action_routing import plan_actions, classify_readonly_natural, slash_command_error
 from core.natural_commands import resolve_natural, proposal_snapshot
 from core.read_queries import query_spec, read_message, read_only_command
-from core.user_response import blocked_document_message, result_message, external_message
+from core.user_response import blocked_document_message, result_message, external_message, gpt_usage_limit_message
 from proposals.proposal_policy import explicit_recommendation
 from langgraph.graph import StateGraph, START, END
 from core.planning_schema import ProjectState, ensure_public_ids, validate_public_ids, validate_state, validate_transition
@@ -24,7 +24,7 @@ from questions.decision_flow import assessment_issue
 from questions.required_check import close_removed_dynamic_questions, record_required
 
 # 기존 import 경로를 유지하되 모델 호출마다 작은 그래프를 다시 만들지 않는다.
-from core.model_runtime import (MAX_EXTRA_ATTEMPTS, MAX_STAGE_ATTEMPTS, RETRYABLE_KINDS,
+from core.model_runtime import (GPT_USAGE_BUDGET_EXHAUSTED, MAX_EXTRA_ATTEMPTS, MAX_STAGE_ATTEMPTS, RETRYABLE_KINDS,
     RecoveryBudget, validated_model_response, model_error_kind, run_model_stage)
 
 MAX_LINK_ATTEMPTS = 2
@@ -55,6 +55,8 @@ def is_proposal_request(message: str) -> bool:
 # 그래프 노드 사이에서 전달하는 후보·작업·검토·저장 상태를 정의한다.
 class PlanningGraphState(TypedDict, total=False):
     original: ProjectState
+    initial_analysis: bool
+    before_registration: bool
     text: str
     source_name: str | None
     trace: Any
@@ -225,7 +227,7 @@ def build_planning_graph(processor):
         if data.get('managed'):
             actions = data.get('actions')
             if actions is None:
-                semantic=(data.get('source_name') is None and not data['text'].strip().startswith('/')
+                semantic=(not data.get('before_registration') and data.get('source_name') is None and not data['text'].strip().startswith('/')
                           and callable(getattr(processor,'plan_request',None)))
                 planning_budget=data.get('budget') or RecoveryBudget()
                 if semantic:
@@ -235,15 +237,21 @@ def build_planning_graph(processor):
                             raise ValueError('request_review_model_missing')
                         planned=plan_request_actions(processor,data['original'],data['text'],trace=data.get('trace'),budget=planning_budget)
                     except Exception as exc:
-                        if data.get('trace'):data['trace']('request_plan_failed',{'error_type':type(exc).__name__,'issues':list(getattr(exc,'issues',()))})
+                        kind = getattr(exc, 'kind', None)
+                        issues = getattr(exc, 'issues', ())
+                        if data.get('trace'):
+                            data['trace']('request_plan_failed', {'error_type': type(exc).__name__, 'kind': kind, 'issues': list(issues)})
+                        message = (gpt_usage_limit_message(next(iter(issues), 'estimated_token_limit'))
+                                   if kind == GPT_USAGE_BUDGET_EXHAUSTED else
+                                   '요청의 작업과 범위를 검증하지 못했어요. 기존 요구사항은 유지했어요. 원하는 작업과 대상을 다시 알려 주세요.')
                         planned=[{'text':data['text'],'command':'@clarify','semantic':True,
-                                  'clarification':'요청의 작업과 범위를 검증하지 못했어요. 기존 요구사항은 유지했어요. 원하는 작업과 대상을 다시 알려 주세요.'}]
+                                  'clarification':message}]
                 else:
                     
                     
                     planned=plan_actions(data['text'],source_name=data.get('source_name'),is_proposal_request=is_proposal_request)
                 actions=action_dependencies(planned)
-                if (not semantic and len(actions) == 1 and not actions[0]['command'] and
+                if (not data.get('before_registration') and not semantic and len(actions) == 1 and not actions[0]['command'] and
                         data.get('source_name') is None):
                     
                     
@@ -301,6 +309,8 @@ def build_planning_graph(processor):
                     error='이전 요청을 안전하게 재실행할 수 없어요. 요청을 철회한 뒤 필요한 작업을 다시 입력해 주세요.'
                 elif not row.text.strip():error='이전 요청의 내용이 비어 있어요.'
                 else:text=row.text;command=None
+            if data.get('before_registration') and not error and not (read_only_command(command) or command in ('/generate-document','/approve-document')):
+                error='최초 요구사항은 지정된 TXT 양식으로 먼저 등록해 주세요.'
             if error:
                 report({**data,'action_index':index,'current_request':action['text']},'blocked',error)
                 failed_actions.append(action['id'])
@@ -343,6 +353,9 @@ def build_planning_graph(processor):
                 return 'document_review'
             if current and current.split(' ', 1)[0] not in ('/resume',):
                 return 'command'
+        # 명시적 최초 분석만 기존 상태의 셀/질문 유무보다 우선한다.
+        if data.get('initial_analysis'):
+            return 'extract'
         if data.get('document_action') == 'generate':
             return 'generate_document'
         if data.get('document_action') == 'approve':
@@ -381,8 +394,9 @@ def build_planning_graph(processor):
         if data.get('trace'):
             data['trace']('graph_node', {'node':'extract','status':'start'})
         try:
+            kwargs = {'initial_analysis':True} if data.get('initial_analysis') else {}
             result = processor.run_core(data['original'], data['text'], data.get('source_name'), trace=data.get('trace'), budget=data['budget'],
-                                        source_cache=data['source_cache'])
+                                        source_cache=data['source_cache'], **kwargs)
             return {'result':result,'source_error':None}
         except Exception as exc:
             if not processor.require_quality_audits:raise
@@ -422,7 +436,7 @@ def build_planning_graph(processor):
                 from core.planning_schema import TurnReview
                 from proposals.proposal_flow import digest
                 if processor.review_turn is None or data['budget'].remaining<=0:
-                    from planning_agent import ModelError
+                    from core.model_runtime import ModelError
                     raise ModelError('복구 후보를 재검증할 수 없어.',kind='candidate_validation')
                 data['budget'].remaining-=1
                 before=data['original'];candidate=result.state;targets=sorted(candidate.cells)
@@ -704,7 +718,7 @@ def build_planning_graph(processor):
                                              trace=data.get('trace'), budget=data['budget'], check=check_questions, preserve_rejected=True)
                 if processor.require_quality_audits or (assessment_questions(assessment) and (processor.require_semantic_audits or processor.review_questions is not None)):
                     if processor.review_questions is None:
-                        from planning_agent import ModelError
+                        from core.model_runtime import ModelError
                         raise ModelError('질문 의미 검토 모델이 없어.',kind='candidate_validation')
                     original_assessment=assessment
                     if data.get('trace'):
@@ -823,7 +837,11 @@ def build_planning_graph(processor):
             create_proposal(processor, result, data['budget'], data.get('trace'), force=False)
         validate_transition(processor.template, data['original'], result.state, data['text'])
         if data.get('trace'):
-            data['trace']('recovery_budget', {'used':MAX_EXTRA_ATTEMPTS-data['budget'].remaining, 'remaining':data['budget'].remaining})
+            data['trace']('recovery_budget', {'used':MAX_EXTRA_ATTEMPTS-data['budget'].remaining,
+                'remaining':data['budget'].remaining,
+                **({'final_completion_repair_used': True} if data['budget'].final_completion_repair_used else {}),
+                **({'review_retry_remaining': data['budget'].review_remaining} if getattr(processor.model, 'supports_separate_review_recovery', False) is True else {}),
+                **({'correction_response_retry_remaining': data['budget'].correction_response_remaining} if getattr(processor.model, 'supports_independent_semantic_recovery', False) is True else {})})
             data['trace']('required_finish', {'question_count':len(result.state.questions), 'questions':[{'id':q.id,'text':q.text} for q in result.state.questions], 'warnings':list(result.reviews)})
         return {'result':result}
 
@@ -944,14 +962,19 @@ def invoke_document_graph(processor, state, requirements_path, *, action='genera
 
 # 순서별 작업 저장과 문서 생성 분기를 포함한 공통 LangGraph 실행을 수행한다.
 def invoke_managed_graph(processor, state, text, *, source_name=None, trace=None,
-                         requirements_path, persist_action, execute_command, user_facing=False, report_sink=None, action_started=None):
+                         requirements_path, persist_action, execute_command, user_facing=False, report_sink=None, action_started=None,
+                         initial_analysis=False, before_registration=False):
     if not isinstance(text, str) or not text.strip() or '\x00' in text:
         raise ValueError('읽을 수 있는 입력 텍스트가 없어.')
     if source_name is None and (error := slash_command_error(text)):
         return error
+    if initial_analysis and (state.initial_input_status != 'accepted'
+            or state.initial_analysis_status != 'pending' or source_name is None):
+        raise ValueError('등록되지 않은 원문은 최초 분석할 수 없어.')
     graph = build_planning_graph(processor)
     with processor.model_diagnostics(trace):
         outcome = graph.invoke({'original': state, 'text': text, 'source_name': source_name,
+                                'initial_analysis':initial_analysis, 'before_registration':before_registration,
                                 'trace': trace, 'managed': True,
                                 'requirements_path': str(requirements_path),
                                 'persist_action': persist_action,

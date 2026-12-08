@@ -101,6 +101,13 @@ def execute_command(self, message: str) -> str:
             return '\n'.join(lines) or '저장된 필수 질문 답변 이력이 없어.'
         if not self.state_path.exists():
             raise ValueError('저장된 프로젝트 기록이 없습니다.')
+        if message == '/brief':
+            from core.rule_catalog import pack_requirements
+            document = self.template.export(state)
+            # 기존 /brief의 내보내기 결과를 유지하되 이미 최신이면 상태를 다시 저장하지 않는다.
+            if (self._read_bytes(self.output_path) == json_text(document).encode('utf-8')
+                    and self._read_bytes(self.rules_path) == json_text(pack_requirements(document)).encode('utf-8')):
+                return f'요구사항 JSON을 저장했습니다. {self.output_path}'
         self._commit(state)
         return f'요구사항 JSON을 저장했습니다. {self.output_path}'
 

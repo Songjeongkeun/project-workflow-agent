@@ -1,7 +1,5 @@
-"""Routing, sequential execution, validation and persistence regression checks.
+# 실제 그래프의 분기·질문·제안·문서 실행 흐름을 검증한다. 기록된 입력·응답은 실행 데이터로 그대로 유지한다.
 
-These are offline tests (no live model API calls). Run together with all legacy tests.
-"""
 import tempfile
 import unittest
 from hashlib import sha256
@@ -158,8 +156,8 @@ class ManagedGraphRegression(unittest.TestCase):
         self.directory.cleanup()
 
     def test_fourteen_nodes_and_legacy_smoke(self):
-        # Compiled LangGraph includes the synthetic __start__ entrypoint.
-        # Count and verify only the 14 explicitly registered business nodes.
+        
+        
         graph_nodes = set(build_planning_graph(self.processor).nodes) - {'__start__'}
         self.assertEqual(graph_nodes, {
             'route', 'extract', 'interpret', 'command',
@@ -198,8 +196,16 @@ class ManagedGraphRegression(unittest.TestCase):
                          '저장된 요구사항이 없어. 먼저 요구사항을 입력해 줘.')
 
     def test_initial_input_and_state_are_preserved(self):
-        response = self.project.turn('새 공연 신청 웹서비스를 만들고 싶어.')
+        from storage.file_reader import read_document
+        form = TEMPLATE_PATH.with_name('planning_initial_input.txt').read_text(encoding='utf-8-sig')
+        path = Path(self.directory.name) / 'initial.txt'
+        path.write_text(form.replace('요약: ', '요약: 새 공연 신청 웹서비스를 만들고 싶어.', 1), encoding='utf-8')
+        self.assertIn('TXT', self.project.turn('새 공연 신청 웹서비스를 만들고 싶어.'))
+        self.assertFalse(self.project.state_path.exists())
+        response = self.project.turn(read_document(str(path)))
         self.assertIn('핵심 문제', response)
+        self.assertEqual(self.project.read().initial_input_status, 'accepted')
+        self.assertEqual(self.project.read().initial_analysis_status, 'completed')
         self.assertTrue(self.project.state_path.is_file())
         self.assertEqual(len(self.project.read().questions), 4)
 
@@ -229,7 +235,7 @@ class ManagedGraphRegression(unittest.TestCase):
         changed.cells['overview.project_name'] = Cell(value='NEW', evidence=[Evidence(
             source='chat', digest=sha256(text.encode('utf-8')).hexdigest(),
             start=index, end=index+3, quote='NEW')])
-        # This success-path mock represents a completed full semantic review.
+        
         return TurnResult(state=changed, updates=['이름을 변경했어.'], saved=1,
                           source_review_verified=True, reviewed_project=True)
 

@@ -26,6 +26,13 @@ from extraction.structured_contracts import (
 )
 
 
+def _explicit_empty_field(field):
+    # 명시적으로 근거가 있는 빈 목록과 미기재/삭제를 구분한다.
+    return (field.path not in FEATURE_LINK_PATHS and field.path not in SYSTEM_OWNED_PATHS
+            and field.mode == 'set' and field.value == [] and bool(field.quotes)
+            and all(q.strip() for q in field.quotes))
+
+
 # 기존 초안에 교정안 적용. 지정되지 않은 필드는 그대로 남김
 # 구조화 교정의 허용된 추가·변경·삭제를 후보 초안에 적용한다.
 def apply_patch(draft: StructuredDraft, patch: StructuredPatch) -> StructuredDraft:
@@ -45,7 +52,7 @@ def apply_patch(draft: StructuredDraft, patch: StructuredPatch) -> StructuredDra
         item.quotes=unique(item.quotes)
         empty=(item.value is None or isinstance(item.value,str) and not item.value.strip()
                or isinstance(item.value,list) and not item.value) and not item.feature_keys
-        if empty and target in records:
+        if empty and target in records and not (_explicit_empty_field(item) and records[target].value == []):
             raise ValueError('explicit_removal_required:'+str(target))
         previous=updates.get(target)
         if previous is not None:
@@ -299,7 +306,7 @@ def _normalize_report(template, base, draft, source, start, end):
                     f.feature_keys = []
             elif path not in FEATURE_LINK_PATHS:
                 f.feature_keys = []
-        if path not in FEATURE_LINK_PATHS and empty:
+        if path not in FEATURE_LINK_PATHS and empty and not (kind == 'list' and _explicit_empty_field(f)):
             continue
         if path in FEATURE_LINK_PATHS and not f.feature_keys:
             continue

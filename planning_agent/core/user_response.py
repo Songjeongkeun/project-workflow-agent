@@ -59,6 +59,9 @@ def question_rows(state):
 
 # 미처리 요청 유무에 맞춰 초안 확인·재처리·진단 확인 방법을 안내한다.
 def verification_next_action(state):
+    if state.initial_input_status == 'accepted' and state.initial_analysis_status != 'completed':
+        return ('`/state`로 현재 초안을 확인하고 `/retry-initial`로 등록된 최초 요구사항의 분석을 다시 요청할 수 있어요. '
+                '원문을 다시 등록할 필요는 없어요.')
     pending = [r for r in state.input_requests if r.status == 'pending']
     if pending:
         return ('“지금까지 정리한 요구사항 보여줘” 또는 `/state`로 검증 미완료 초안을 확인할 수 있어요. '
@@ -77,8 +80,15 @@ def blocker_details(template,state):
     result=[]
     def add(code,reason,next_action):
         result.append({'code':code,'reason':reason,'next_action':next_action})
+    if state.initial_input_status == 'accepted' and state.initial_analysis_status != 'completed':
+        add('initial_analysis_incomplete','최초 TXT 등록은 완료됐지만 최초 분석은 완료되지 않았어요.',
+            '“최초 요구사항을 다시 분석해 줘”라고 요청해 주세요.')
+        return result
     if not state.cells:
-        add('empty','저장된 요구사항이 없어요.','프로젝트 요구사항을 먼저 입력해 주세요.')
+        if state.initial_input_status == 'not_received':
+            add('empty','저장된 요구사항이 없어요.','지정된 planning_initial_input.txt 양식의 TXT 파일을 먼저 등록해 주세요.')
+        else:
+            add('empty','저장된 요구사항이 없어요.','필요한 요구사항을 자연어로 추가해 주세요.')
         return result
     if h['pending_inputs']:
         add('pending_input',f"처리하지 못한 요청이 {len(h['pending_inputs'])}개 있어요.",'“처리하지 못한 요청 보여줘”라고 요청한 뒤 다시 처리하거나 철회해 주세요.')
@@ -268,9 +278,21 @@ def external_message(command, raw, template, before, state, requirements_path):
 
 
 # 실제 저장·검토·제안 결과를 종합해 성공·보류·실패 메시지를 만든다.
+def gpt_usage_limit_message(reason, *, retry_input_id=None):
+    limit = 'HTTP 시도 한도' if reason == 'http_attempt_limit' else '토큰 한도'
+    recovery = (f'다시 연 뒤 /retry-input {retry_input_id}로 이어서 처리해 주세요.'
+                if retry_input_id else '같은 프로젝트를 다시 열고 요청을 다시 보내 주세요.')
+    return f'현재 실행의 GPT {limit}에 도달했어요. {recovery}'
+
+
 def result_message(template,before,result,command=None):
     state=result.state;changed=template.export(before)!=template.export(state)
     name=(command or '').split(' ',1)[0]
+    if result.usage_limit:
+        message = gpt_usage_limit_message(result.usage_limit, retry_input_id=result.retry_input_id)
+        if changed:
+            return '요구사항을 저장했어요. 후속 AI 제안은 보류됐어요. ' + message, 'success'
+        return '기존 저장 내용은 유지했어요. ' + message, 'blocked'
     if result.input_rejected or result.review_blocked:
         message = '이번 요청의 의미 또는 변경 범위를 확인하지 못했어요. '
         message += ('일부 내용이 저장되었지만 이번 변경은 검증 완료로 확정할 수 없어요.' if changed else '기존 저장 내용은 유지했어요.')
@@ -324,6 +346,9 @@ def result_message(template,before,result,command=None):
     elif result.replay:lines.append('이미 읽은 원문이에요.')
     elif not answered and result.source_review_verified and result.request_verified:
         lines.append('이미 반영된 내용으로 확인했어요. 기존 확정 요구사항은 유지했어요.')
+    elif name == '/propose' and any(batch.status == 'empty' and batch.recommendation_request
+                                    for batch in state.advisory_batches[len(before.advisory_batches):]):
+        lines.append('요청한 범위를 검토했어요. 제안할 개선 후보가 없어요.')
     elif not answered and not state.questions and not pending_batch(state):lines.append('새로 반영할 요구사항은 없어요.' if name!='/propose' else '새로 제안할 필수 항목이 없어요.')
     if state.questions:
         lines.append(question_text(state,state.questions[0]))
@@ -376,6 +401,10 @@ def chat_payload(project,state,message,actions):
     from document.document_flow import document_status
     h=handoff_status(project.template,state)
     return {'message':message,'actions':actions,'handoff_status':h['status'],
+            'initial_registration':{'status':state.initial_input_status,
+                'document_id':state.initial_document_id,'template_version':state.initial_template_version,
+                'registered_at':state.initial_registered_at,'analysis_status':state.initial_analysis_status},
+            'chat_enabled':state.initial_input_status in ('accepted','legacy'),
             'blockers':blocker_details(project.template,state),
             'questions':question_rows(state),'deferred_questions':[{'question_id':q.id,'text':question_text(state,q)} for q in state.deferred_questions], 'proposals':proposal_rows(project.template,state),
             'requirements':project.template.export(state),

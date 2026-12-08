@@ -10,14 +10,14 @@ from core.read_queries import query_command, query_spec, shared_read_objects
 # 개발자용. 지원하는 CLI 목록(질문/제안/상태/원문 조회, 대기 입력 및 질문 관리, AI 제안/승인/반려, 문서 생성/내보내기/요약)
 CLI_COMMANDS = frozenset({
     'questions', 'question-history', 'suggestions', 'state', 'sources', 'source',
-    'pending-inputs', 'retry-input', 'withdraw-input', 'resume', 'defer',
+    'pending-inputs', 'retry-input', 'retry-initial', 'withdraw-input', 'resume', 'defer',
     'propose', 'approve', 'reject', 'document-status', 'approve-document',
     'generate-document', 'export', 'brief', 'handoff',
 })
 
 _NO_ARGS = CLI_COMMANDS - {'source','retry-input','withdraw-input','resume','approve','reject'}
 COMMAND_HELP = ('사용 가능한 명령: /load 파일경로, /sources, /source 문서ID, /questions, /question-history, '
-    '/pending-inputs, /retry-input I번호, /withdraw-input I번호, /resume Q번호, /defer, /propose, '
+    '/pending-inputs, /retry-input I번호, /retry-initial, /withdraw-input I번호, /resume Q번호, /defer, /propose, '
     '/suggestions, /approve 제안ID, /reject 제안ID, /state, /export, /brief, /handoff, '
     '/generate-document, /document-status, /approve-document, /edit 요구사항, /new 요구사항, /exit')
 

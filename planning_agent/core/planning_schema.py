@@ -537,6 +537,13 @@ class ProjectState(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
     version: Literal[1] = 1
+    # 최초 TXT 접수 상태와 분석 완료는 독립이다. legacy는 기존 프로젝트 호환용이다.
+    initial_input_status: Literal['not_received', 'accepted', 'legacy'] = 'not_received'
+    initial_document_id: str | None = None
+    initial_document_digest: str | None = None
+    initial_template_version: str | None = None
+    initial_registered_at: str | None = None
+    initial_analysis_status: Literal['not_started', 'pending', 'completed', 'failed'] = 'not_started'
     rows: dict[str, Row] = Field(default_factory=dict)
     cells: dict[str, Cell] = Field(default_factory=dict)
     questions: list[Question] = Field(default_factory=list)
@@ -767,6 +774,13 @@ FEATURE_LINK_PATHS = {
 # 자동 발급 ID 등 프로그램 전용 필드
 SYSTEM_OWNED_PATHS = PUBLIC_ID_PATHS | {'release_scope.tech_stack.origin'}
 
+def evidence_backed_empty_list(path, cell):
+    """명시적 부재를 저장한 목록 셀만 인정한다. 자동값/관계 삭제와는 다르다."""
+    return (path not in FEATURE_LINK_PATHS and path not in SYSTEM_OWNED_PATHS
+            and cell is not None and cell.value == []
+            and bool(cell.evidence) and any(e.quote.strip() for e in cell.evidence))
+
+
 # 공개 ID가 없는 기능/화면 행에 고유한 FEAT/SCR 번호 발급(기존 ID를 유지하며 필요한 공개 ID만 발급)
 # 기존 ID를 유지하고 아직 없는 기능·행에만 중복 없는 공개 ID를 부여한다.
 def ensure_public_ids(state: ProjectState) -> None:
@@ -835,6 +849,17 @@ def row_matches(state: ProjectState, row_path: str, reference: str, aliases=None
 # 저장 직전의 전체 상태 검사. 필드 자료형/행 참조/질문/공개 ID/근거 이력을 순서대로 검증
 # 템플릿 자료형·행 ID·기능 참조·근거·질문·제안 상태의 전체 유효성을 검사한다.
 def validate_state(template: Template, state: ProjectState) -> None:
+    registration = (state.initial_document_id, state.initial_document_digest,
+                    state.initial_template_version, state.initial_registered_at)
+    if state.initial_input_status == 'accepted':
+        if (not all(isinstance(v, str) and v.strip() for v in registration)
+                or not re.fullmatch(r'DOC-[0-9]{6,}', state.initial_document_id or '')
+                or not re.fullmatch(r'[0-9a-f]{64}', state.initial_document_digest or '')
+                or state.initial_analysis_status == 'not_started'):
+            raise ValueError('최초 TXT 등록 상태와 원문 정보가 일치하지 않아.')
+    elif any(v is not None for v in registration) or state.initial_analysis_status != (
+            'completed' if state.initial_input_status == 'legacy' else 'not_started'):
+        raise ValueError('최초 TXT 미등록 또는 기존 프로젝트 상태가 올바르지 않아.')
     from core.technology_policy import ROLE_LABELS
     for area,decision in state.technology_decisions.items():
         if area not in ROLE_LABELS or decision.area!=area or not decision.evidence:
@@ -994,6 +1019,11 @@ def state_evidence(state: ProjectState):
 # 기존 상태와 새 상태를 비교해 근거·승인·이력이 부당하게 변경되지 않았는지 검사한다.
 def validate_transition(template: Template, before: ProjectState, after: ProjectState, text: str):
     validate_state(template, after)
+    # 등록 메타데이터는 모델 작업이 수정할 수 없다. 등록/분석 서비스만 별도 저장한다.
+    for key in ('initial_input_status','initial_document_id','initial_document_digest',
+                'initial_template_version','initial_registered_at','initial_analysis_status'):
+        if getattr(before,key) != getattr(after,key):
+            raise ValueError('요구사항 변경 중 최초 등록 상태를 변경할 수 없어.')
     if set(before.technology_decisions)-set(after.technology_decisions):
         raise ValueError('기술 결정은 삭제하지 말고 새 결정으로 변경해야 해.')
     for area,decision in after.technology_decisions.items():
