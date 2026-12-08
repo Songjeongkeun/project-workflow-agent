@@ -77,7 +77,7 @@
 .override div { display: flex; justify-content: flex-end; gap: 8px; }
 
 /* 배포 */
-.deployTitle { margin: 23px 0 16px; font-size: 20px; line-height: 1.35; letter-spacing: -0.045em; }
+.deployTitle { margin-block: 23px 16px; /* 좌우 여백은 옆 패널(.side > *)이 준다 */ font-size: 20px; line-height: 1.35; letter-spacing: -0.045em; }
 .facts { flex: 1 !important; }
 .facts > div { margin-bottom: 14px; }
 .facts dt { font-size: 12px; }
