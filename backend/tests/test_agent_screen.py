@@ -113,6 +113,19 @@ def test_developer_request_reaches_a03(client, monkeypatch):  # noqa: F811
     assert got == ["개발 담당 요청: 글자를 키워 줘"]
 
 
+def test_a03_gets_only_feedback_after_its_last_run(client, monkeypatch):  # noqa: F811
+    """이미 반영한 요청은 다시 넘기지 않는다."""
+    from agents import AGENTS, stubs
+
+    pid, _, lee, park, _ = start(client)
+    approve(client, pid, lee)
+    calls = []
+    monkeypatch.setitem(AGENTS, "develop", lambda ctx: (calls.append(list(ctx["feedback"])), stubs.develop(ctx))[1])
+    ok(client.post(f"/api/projects/{pid}/agents/A03/messages", json={"body": "글자를 키워 줘"}, headers=park), 202)
+    ok(client.post(f"/api/projects/{pid}/agents/A03/messages", json={"body": "버튼을 파랗게"}, headers=park), 202)
+    assert calls == [["개발 담당 요청: 글자를 키워 줘"], ["개발 담당 요청: 버튼을 파랗게"]]
+
+
 def test_code_diff(client, monkeypatch):  # noqa: F811
     pid, _, lee, park, _ = start(client)
     approve(client, pid, lee)

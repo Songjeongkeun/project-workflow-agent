@@ -159,9 +159,18 @@ def _context(conn, run: dict) -> dict:
 
 
 def _feedback(conn, run: dict) -> list[str]:
-    """고쳐야 할 것: 이 실행의 반려 의견과 마지막 배포 전 검사에서 실패한 조건."""
+    """고쳐야 할 것: 에이전트가 마지막으로 끝난 뒤에 나온 반려 의견·개발 담당 요청과, 마지막 배포 전 검사에서 실패한 조건.
+
+    마지막 완료 전에 나온 의견은 이미 반영했으므로 다시 넘기지 않는다 (같은 의견을 또 고치거나 옛 의견과 충돌하지 않게).
+    """
     out = []
-    gates = ("G2",) if (run["current_step"] or "").startswith("A02") else ("G3", "G4")
+    agent = "A02" if (run["current_step"] or "").startswith("A02") else "A03"
+    gates = ("G2",) if agent == "A02" else ("G3", "G4")
+    done = fetch_one(
+        conn, "select created_at from run_steps where run_id = ? and agent = ? and status = 'completed' order by id desc limit 1",
+        (run["id"], agent),
+    )
+    since = done["created_at"] if done else ""
     marks = ", ".join("?" for _ in gates)
     rejected = fetch_all(
         conn,
@@ -170,12 +179,13 @@ def _feedback(conn, run: dict) -> list[str]:
     )
     for req in rejected:
         decision = approvals.decision_of(conn, req["id"])
-        if decision and decision["comment"]:
+        if decision and decision["comment"] and decision["created_at"] > since:
             out.append(f"{req['gate']} 반려: {decision['comment']}")
 
     if run["current_step"] == "A03":
         asked = fetch_all(
-            conn, "select body from agent_messages where run_id = ? and agent = 'A03' and user_id is not null order by id", (run["id"],),
+            conn, "select body from agent_messages where run_id = ? and agent = 'A03' and user_id is not null and created_at > ? order by id",
+            (run["id"], since),
         )
         out += [f"개발 담당 요청: {m['body']}" for m in asked]
         last = fetch_one(conn, "select sha from test_results where run_id = ? and phase = 'pre' order by id desc limit 1", (run["id"],))
