@@ -531,36 +531,51 @@ def _open_pull_requests(project_id: int, run_id: int) -> None:
         notify.pull_requests(conn, run, prs)
 
 
+def _fail_on_error(run_id: int, step: str, e: Exception, what: str) -> dict:
+    """단계 처리 중 예외가 나면 실행을 실패로 남긴다.
+
+    실패로 바꾸지 않으면 실행이 running으로 남아 sweep이 15초마다 같은 단계를(유료 에이전트 호출까지) 되풀이한다.
+    예외가 난 DB 작업은 get_connection이 되돌렸으므로 새 연결에서 기록한다.
+    """
+    log.exception("%s 실패: run=%s step=%s", what, run_id, step)
+    with get_connection() as conn:
+        write_lock(conn)  # 확인과 기록 사이에 변경 요청이 실행을 무효로 만들지 못하게
+        run = get_run(conn, run_id)
+        if _still_here(run, step):
+            _fail(conn, run, step, str(e) or type(e).__name__)
+    return {"stop": "failed"}
+
+
 def make_agent_node(step: str):
     def node(state: RunState) -> dict:
         run_id = state["run_id"]
-        with get_connection() as conn:
-            run = get_run(conn, run_id)
-            if not _still_here(run, step):
-                return {"stop": "moved"}
-            ctx = _context(conn, run)
+        try:
+            with get_connection() as conn:
+                run = get_run(conn, run_id)
+                if not _still_here(run, step):
+                    return {"stop": "moved"}
+                ctx = _context(conn, run)
+        except Exception as e:  # 앞 단계 산출물을 읽지 못함
+            return _fail_on_error(run_id, step, e, "입력 준비")
 
         if step == "A03":
             publish.prepare_workspace(run["project_id"])  # 기준 커밋을 정하기 전에 작업 공간을 GitHub 기본 브랜치와 잇는다
         try:
             out = _call_agent(step, ctx, run)  # 에이전트는 DB 연결 밖에서 부른다
         except Exception as e:  # 에이전트 오류는 실행 실패로 기록한다
-            log.exception("에이전트 실패: run=%s step=%s", run_id, step)
-            with get_connection() as conn:
-                write_lock(conn)  # 확인과 기록 사이에 변경 요청이 실행을 무효로 만들지 못하게
-                run = get_run(conn, run_id)
-                if _still_here(run, step):
-                    _fail(conn, run, step, str(e) or type(e).__name__)
-            return {"stop": "failed"}
+            return _fail_on_error(run_id, step, e, "에이전트")
 
-        with get_connection() as conn:
-            # 에이전트가 도는 동안 실행이 무효가 됐을 수 있다. 확인부터 반영까지 한 덩어리로 한다
-            write_lock(conn)
-            run = get_run(conn, run_id)
-            if not _still_here(run, step):
-                return {"stop": "moved"}
-            _apply(conn, run, step, out)
-            state = _next_state(conn, run_id)
+        try:
+            with get_connection() as conn:
+                # 에이전트가 도는 동안 실행이 무효가 됐을 수 있다. 확인부터 반영까지 한 덩어리로 한다
+                write_lock(conn)
+                run = get_run(conn, run_id)
+                if not _still_here(run, step):
+                    return {"stop": "moved"}
+                _apply(conn, run, step, out)
+                state = _next_state(conn, run_id)
+        except Exception as e:  # 결과 모양이 다르거나 저장 중 오류. 반영은 모두 되돌려졌다
+            return _fail_on_error(run_id, step, e, "결과 반영")
         if step in BRANCH_STEPS:
             publish.publish(run["project_id"], step, run_id)
         if step == "A05" and state["stop"] == "done":
@@ -571,13 +586,16 @@ def make_agent_node(step: str):
 
 def make_gate_node(gate: str):
     def node(state: RunState) -> dict:
-        with get_connection() as conn:
-            write_lock(conn)
-            run = get_run(conn, state["run_id"])
-            if not _still_here(run, gate):
-                return {"stop": "moved"}
-            _open_gate(conn, run, gate)
-            return _next_state(conn, state["run_id"])
+        try:
+            with get_connection() as conn:
+                write_lock(conn)
+                run = get_run(conn, state["run_id"])
+                if not _still_here(run, gate):
+                    return {"stop": "moved"}
+                _open_gate(conn, run, gate)
+                return _next_state(conn, state["run_id"])
+        except Exception as e:  # 예: G3에서 git으로 바뀐 파일을 못 구함
+            return _fail_on_error(state["run_id"], gate, e, "승인 요청")
 
     return node
 
@@ -630,6 +648,15 @@ def on_decision(conn, req: dict, decision: str) -> int | None:
             version = artifacts.get_version(conn, req["target_version_id"])
             artifacts.confirm(conn, version, version["content_hash"])
         _move(conn, run, req["gate"])
+    elif run["redeploy_of_run_id"]:
+        # 재배포 반려: 같은 커밋을 다시 올리는 실행이라 고칠 코드가 없다. A03으로 돌리면 A05가 재배포라서
+        # GitHub에 올리지 않은 새 커밋을 배포하게 되므로, 재배포만 취소한다 (원래 실행과 실행 계획은 그대로)
+        update(conn, "runs", run["id"], status="void", current_step=None, finished_at=now())
+        # 배포 담당 본인이 반려한 것이라 Slack으로 알리지 않는다 (rejected 알림은 "코드를 다시 고친다"는 뜻)
+        decision_row = approvals.decision_of(conn, req["id"])
+        _add_step(conn, run, "A05", "failed", "재배포를 반려해 취소했습니다.",
+                  error=(decision_row["comment"] if decision_row else None) or None)
+        return None
     else:
         # 반려: 화면이면 다시 A02, 코드면 다시 A03
         update(conn, "runs", run["id"], current_step="A02" if req["gate"] == "G2" else "A03")

@@ -388,8 +388,9 @@ def test_change_request_closed_when_a01_fails(client, monkeypatch):
 # ── 배포 대상과 A05 결과 확인 ─────────────────────────────
 
 
-def _to_g4(client, monkeypatch) -> tuple[int, int, dict, dict]:
-    """화면 없는 프로젝트를 G4 승인 대기까지 진행한다. (pid, run_id, kim, choi)"""
+def _to_g4(client, monkeypatch, expect_g4: bool = True) -> tuple[int, int, dict, dict]:
+    """화면 없는 프로젝트를 G4 승인 대기까지 진행한다. (pid, run_id, kim, choi)
+    expect_g4=False면 실행을 시작만 하고 G4에 닿았는지는 보지 않는다."""
     monkeypatch.setattr(config, "DEPLOY_REPOSITORY", "team/demo")
     monkeypatch.setattr(config, "ALLOWED_REPOSITORIES", ["team/demo"])
     kim, choi = login(client, "kim"), login(client, "choi")
@@ -402,7 +403,8 @@ def _to_g4(client, monkeypatch) -> tuple[int, int, dict, dict]:
     with get_connection() as conn:
         update(conn, "projects", pid, has_ui=0)
     rid = ok(client.post(f"/api/projects/{pid}/planning/confirm", json={"version": plan["version"], "hash": plan["hash"]}, headers=kim))["run_id"]
-    assert ok(client.get(f"/api/projects/{pid}/run", headers=kim))["waiting"]["gate"] == "G4"
+    if expect_g4:
+        assert ok(client.get(f"/api/projects/{pid}/run", headers=kim))["waiting"]["gate"] == "G4"
     return pid, rid, kim, choi
 
 
@@ -484,6 +486,41 @@ def test_redeploy_tells_a05_to_skip_push(client, monkeypatch):
     assert seen["redeploy"] is True
     st = ok(client.get(f"/api/projects/{pid}/run", headers=kim))
     assert st["status"] == "done", st.get("failure")
+
+
+def test_rejecting_redeploy_cancels_it(client, monkeypatch):
+    """재배포를 G4에서 반려하면 A03으로 돌아가지 않고 재배포만 취소된다 (원래 실행은 done 그대로)."""
+    pid, rid, kim, choi = _to_g4(client, monkeypatch)
+    _approve_g4(client, rid, choi)
+    new_rid = ok(client.post(f"/api/runs/{rid}/redeploy", headers=choi), 201)["run_id"]
+    with get_connection() as conn:
+        req = fetch_one(conn, "select * from approval_requests where run_id = ? and gate = 'G4' and status = 'pending'", (new_rid,))
+    ok(client.post(f"/api/approvals/{req['id']}/reject", json={"target_hash": req["target_hash"], "comment": "지금은 안 됩니다."}, headers=choi))
+    with get_connection() as conn:
+        new = fetch_one(conn, "select * from runs where id = ?", (new_rid,))
+        old = fetch_one(conn, "select * from runs where id = ?", (rid,))
+        plan = fetch_one(conn, "select status from run_plans where id = ?", (new["plan_id"],))
+    assert new["status"] == "void" and new["current_step"] is None
+    assert old["status"] == "done" and plan["status"] != "void"
+    # 취소된 재배포는 다음 재배포를 막지 않는다
+    ok(client.post(f"/api/runs/{rid}/redeploy", headers=choi), 201)
+
+
+def test_error_while_saving_result_fails_the_run(client, monkeypatch):
+    """에이전트 결과를 반영하다 예외가 나면 running으로 남지 않고 실패가 된다 (sweep이 유료 호출을 되풀이하지 않게)."""
+    calls = []
+
+    def bad_develop(*args, **kwargs):
+        calls.append(1)
+        return {"summary": "모양이 다른 결과"}  # tech_spec, candidate_sha가 없다
+
+    monkeypatch.setitem(AGENTS, "develop", bad_develop)
+    pid, rid, kim, choi = _to_g4(client, monkeypatch, expect_g4=False)
+    st = ok(client.get(f"/api/projects/{pid}/run", headers=kim))
+    assert st["status"] == "failed" and st["failure"]["step"] == "A03"
+    assert len(calls) == 1
+    controller.advance(rid)  # sweep이 다시 불러도 실패한 실행은 움직이지 않는다
+    assert len(calls) == 1
 
 
 # ── txt 파일로 메시지 보내기 ──────────────────────────────
