@@ -34,3 +34,8 @@ qa_agent/.playwright-mcp/
 qa_agent/exploratory_test/outputs/
 qa_agent/exploratory_test/data/
 qa_agent/exploratory_test/workspace/
+qa_agent/exploratory_test/tool_logs/
+qa_agent/security_test/outputs/
+qa_agent/security_test/data/
+qa_agent/security_test/workspace/
+qa_agent/security_test/tool_logs/

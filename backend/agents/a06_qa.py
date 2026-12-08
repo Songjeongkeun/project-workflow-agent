@@ -35,6 +35,7 @@ from workspace_server.server import COMPOSE_ENV, _checkout, _compose_up
 REPO_ROOT = Path(__file__).resolve().parents[2]
 QA_DIR = REPO_ROOT / "qa_agent"
 QA_MAIN = QA_DIR / "exploratory_test" / "main.py"
+QA_SECURITY = QA_DIR / "security_test"
 PHASES = (("1차 탐색", "exploratory_result.json"), ("2차 요구사항", "requirement_result.json"))
 LOCKFILES = (
     "package-lock.json", "frontend/package-lock.json", "yarn.lock", "frontend/yarn.lock", "pnpm-lock.yaml",
@@ -172,15 +173,30 @@ def _defects(run_dir: Path) -> tuple[list[dict], dict]:
     return defects, counts
 
 
+def _load_qa_security():
+    """qa_agent/security_test/qa_security.py를 불러온다.
+
+    그 파일은 schemas, qa_contract를 짧은 이름으로 부른다. design_agent에도 schemas가 있어
+    이미 불러온 것이 있으면 잠시 빼 두었다가 되돌린다 (qa_security 안에는 자기 것이 남는다).
+    """
+    names = ("qa_security", "schemas", "qa_contract")
+    saved = {n: sys.modules.pop(n) for n in names if n in sys.modules}
+    sys.path.insert(0, str(QA_SECURITY))
+    try:
+        import qa_security
+        return qa_security.build_osv_issue_drafts, qa_security.run_osv_scan
+    finally:
+        sys.path.remove(str(QA_SECURITY))
+        for n in names:
+            sys.modules.pop(n, None)
+        sys.modules.update(saved)
+
+
 def _security(folder: Path, sha: str) -> tuple[str, list[dict]]:
     """osv-scanner로 잠금 파일을 검사한다. 상태와 결함(취약 의존성) 목록."""
     if not shutil.which("osv-scanner"):
         return "not_run", []
-    sys.path.insert(0, str(QA_DIR))
-    try:
-        from qa_security import build_osv_issue_drafts, run_osv_scan
-    finally:
-        sys.path.remove(str(QA_DIR))
+    build_osv_issue_drafts, run_osv_scan = _load_qa_security()
 
     statuses, defects = [], []
     for lockfile in [p for p in LOCKFILES if (folder / p).is_file()]:
