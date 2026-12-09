@@ -85,7 +85,7 @@ export default function PlanPage() {
       <ErrorBox error={actionError || (!data.processing && data.error)} />
       {data.locked && (
         <p className={styles.help}>
-          확정한 기획서입니다. 바꿀 내용은 변경 요청으로 등록해 주세요.
+          확정한 기획서입니다. 바꿀 내용은 기획 담당이 변경 요청으로 등록합니다.
           <Button block variant="secondary" to={`/projects/${project.id}/changes`}>
             변경 요청
           </Button>

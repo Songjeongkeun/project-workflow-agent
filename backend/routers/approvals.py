@@ -115,6 +115,8 @@ def _decide(aid: int, decision: str, body: DecisionRequest, request: Request) ->
             planning.reject_g1(conn, req, user, body.comment or "")
             rerun_a01_for = req["project_id"]
         else:
+            if decision == "approve":  # 바뀔 기획서로 다시 할지 모르는 실행을 앞으로 보내지 않는다 (반려는 된다)
+                planning.require_no_change(conn, req["project_id"], "승인할")
             approvals.decide(conn, req, user["id"], decision, body.target_hash, body.comment)
             run_id = controller.on_decision(conn, req, decision)
         status = req["status"]

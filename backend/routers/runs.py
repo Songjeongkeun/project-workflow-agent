@@ -10,7 +10,7 @@ from pydantic import BaseModel
 import config
 from agents import AGENTS
 from db import fetch_all, fetch_one, get_connection, update
-from services import agent_screen, artifacts, controller, jobs, members, publish, sessions, views
+from services import agent_screen, artifacts, controller, jobs, members, planning, publish, sessions, views
 
 
 router = APIRouter(prefix="/api", tags=["runs"])
@@ -332,5 +332,6 @@ def redeploy(rid: int, request: Request):
     with get_connection() as conn:
         user = sessions.get_login_user(conn, request)
         run = _run_for_member(conn, rid, user)
+        planning.require_no_change(conn, run["project_id"], "다시 배포할")
         new_run_id, approval_id = controller.redeploy(conn, run, user["id"])
         return {"run_id": new_run_id, "approval_id": approval_id}
