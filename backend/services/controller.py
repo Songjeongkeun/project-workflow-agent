@@ -420,7 +420,6 @@ def _open_gate(conn, run: dict, gate: str) -> None:
         ts = artifacts.latest(conn, pid, "tech_spec")
         # 1. A03이 만든 기술 명세에서 "바꿀 예정인 파일 폴더 목록을 꺼낸다"
         spec = artifacts.read_json(ts, "tech_spec.json") if ts else {}
-        # planned = artifacts.read_json(ts, "tech_spec.json").get("planned_paths", []) if ts else []
         planned = spec.get("planned_paths", [])
 
         if config.USE_WORKSPACE:
