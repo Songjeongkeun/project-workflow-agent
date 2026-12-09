@@ -1,10 +1,10 @@
 # 요청 분류부터 추출·검증·질문·제안·저장·문서 승인까지 LangGraph 실행 순서를 관리한다.
 
 
-from typing import TypedDict, Any, Callable
+from typing import TypedDict, Any
 from pathlib import Path
 import re
-from core.planning_logic import Source, TurnResult, label
+from core.planning_logic import Source, TurnResult
 from core.action_routing import plan_actions, classify_readonly_natural, slash_command_error
 from core.natural_commands import resolve_natural, proposal_snapshot
 from core.read_queries import query_spec, read_message, read_only_command
@@ -13,14 +13,13 @@ from proposals.proposal_policy import explicit_recommendation
 from langgraph.graph import StateGraph, START, END
 from core.planning_schema import ProjectState, ensure_public_ids, validate_public_ids, validate_state, validate_transition
 from updates.answer_flow import is_explicit_edit, process_turn
-from questions.required_check import (missing_candidates, reconcile_questions,
-                            register_questions, resolve_satisfied_questions, prune_required_status, essential_fallback_questions, RequiredAssessment, requirement_value,
-                            question_key, requirement_sufficient, dynamic_targets, register_dynamic_questions,
-                            apply_question_decisions, question_decision_issues, prune_advisory_questions, rank_questions, current_question,
-                            QuestionSemanticReview, assessment_questions, question_review_issues)
+from questions.required_check import (
+    current_question, missing_candidates, prune_required_status, question_key,
+    rank_questions, reconcile_questions, resolve_satisfied_questions,
+)
+from questions.question_node import process_questions
 from proposals.proposal_flow import create_proposal, apply_decision, invalidate_stale, handoff_status, proposal_ready
 from questions.required_check import missing_required_proposals
-from questions.decision_flow import assessment_issue
 from questions.required_check import close_removed_dynamic_questions, record_required
 
 # 기존 import 경로를 유지하되 모델 호출마다 작은 그래프를 다시 만들지 않는다.
@@ -63,7 +62,6 @@ class PlanningGraphState(TypedDict, total=False):
     result: Any
     document: dict
     candidates: list[dict]
-    assessment: RequiredAssessment
     answer_handled: bool
     repair_attempts: int
     recovery_status: str
@@ -84,15 +82,8 @@ class PlanningGraphState(TypedDict, total=False):
     action_index: int
     action_results: list[str]
     advance_pending: bool
-    request_text: str
-    saved_document_ids: list[str]
     current_command: str | None
-    command_response: str | None
     requirements_changed: bool
-    saved_ok: bool
-    skip_persist: bool
-    modified_in_request: bool
-    stop_remaining: bool
     user_facing: bool
     initial_proposals: Any
     report_sink: Any
@@ -154,30 +145,57 @@ def build_planning_graph(processor):
                          'request':data.get('current_request',data.get('text','')),
                          'status':status,'message':message})
 
+    def action_reply(data, message, status, *, kind='action', **extra):
+        report(data, status, message, kind=kind)
+        failed = list(data.get('failed_actions', []))
+        if kind == 'action' and status != 'success' and data.get('actions'):
+            action_id = data['actions'][data.get('action_index', 0)].get('id')
+            if action_id and action_id not in failed:
+                failed.append(action_id)
+        return {'action_results': [*data.get('action_results', []), message],
+                'advance_pending': True, 'failed_actions': failed, **extra}
+
+    def external_reply(data, result, message, status):
+        return action_reply(data, message, status, command='external',
+                            result=result, original=result.state)
+
     def document_reply(data, message, status, **extra):
-        explicit=data.get('current_command') in ('/generate-document','/approve-document')
-        report(data,status,message,kind='action' if explicit else 'document')
-        failed=list(data.get('failed_actions',[]))
-        if explicit and status!='success':
-            current=data.get('actions',[{}])[data.get('action_index',0)] if data.get('actions') else {}
-            if current.get('id') and current['id'] not in failed:failed.append(current['id'])
-        return {'action_results':[*data.get('action_results',[]),message],
-                'advance_pending':True,
-                'failed_actions':failed, **extra}
+        explicit = data.get('current_command') in ('/generate-document', '/approve-document')
+        return action_reply(data, message, status, kind='action' if explicit else 'document', **extra)
+
+    def document_gate(data, *, approve=False):
+        state = data['original']
+        user = data.get('user_facing')
+        if data.get('managed') and not state.cells:
+            return {}, ('저장된 요구사항이 없어요. 먼저 요구사항을 입력해 주세요.' if user
+                        else '저장된 요구사항이 없어. 먼저 요구사항을 입력해 줘.')
+        handoff = handoff_status(processor.template, state)
+        if handoff['status'] == 'ready':
+            return handoff, None
+        if user:
+            return handoff, blocked_document_message(processor.template, state, approve=approve)
+        if handoff['status'] in ('verification_failed', 'semantic_review_required') or state.source_review_issues:
+            message = ('원문 의미 검토가 미완료되어 기획서를 승인할 수 없어. /handoff로 미해결 항목을 확인해 줘.' if approve
+                       else '원문 의미 검토가 미완료되어 기획서 생성을 보류했어. /handoff로 미해결 항목을 확인해 줘.')
+        else:
+            message = ('필수 요구사항이 미완료되어 기획서를 승인할 수 없어. /handoff로 확인해 줘.' if approve
+                       else '필수 요구사항 또는 필수 제안 승인이 미완료되어 기획서 생성을 보류했어. /handoff로 확인해 줘.')
+        return handoff, message
+
+    def requested_proposal(data, result):
+        recommendation = (data['actions'][data['action_index']].get('recommendation_request')
+                          if data.get('semantic_request') else explicit_recommendation(data['text']))
+        kwargs = {'recommendation_request': recommendation} if recommendation else {}
+        create_proposal(processor, result, data['budget'], data.get('trace'), force=True, **kwargs)
 
     def generate_document_node(data: PlanningGraphState):
         from document.document_flow import generate_document
-        state=data['original'];managed=data.get('managed');user=data.get('user_facing')
-        if managed and not state.cells:
-            return document_reply(data,'저장된 요구사항이 없어요. 먼저 요구사항을 입력해 주세요.' if user else '저장된 요구사항이 없어. 먼저 요구사항을 입력해 줘.','blocked')
-        h=handoff_status(processor.template,state);status=h['status']
-        if status!='ready' or state.source_review_status=='failed' or state.source_review_issues:
-            if user:message=blocked_document_message(processor.template,state)
-            elif status in ('verification_failed','semantic_review_required') or state.source_review_issues:
-                message='원문 의미 검토가 미완료되어 기획서 생성을 보류했어. /handoff로 미해결 항목을 확인해 줘.'
-            else:message='필수 요구사항 또는 필수 제안 승인이 미완료되어 기획서 생성을 보류했어. /handoff로 확인해 줘.'
-            if managed:return document_reply(data,message,'blocked')
-            raise ValueError(message)
+        managed, user = data.get('managed'), data.get('user_facing')
+        h, blocked = document_gate(data)
+        if blocked:
+            if managed:
+                return document_reply(data, blocked, 'blocked')
+            raise ValueError(blocked)
         try:
             
             if managed and data.get('generated_digest')==h['requirements_sha256'] and data.get('document_result'):
@@ -200,19 +218,14 @@ def build_planning_graph(processor):
 
     def document_review_node(data: PlanningGraphState):
         from document.document_flow import approve_document
-        state=data['original'];managed=data.get('managed');user=data.get('user_facing')
-        if managed and len(data.get('actions',[]))>1:
-            return document_reply(data,'복합 요청에서는 기획서를 자동 승인하지 않아. 새 기획서를 검토한 뒤 별도 메시지로 승인해 줘.','blocked')
-        if managed and not state.cells:
-            return document_reply(data,'저장된 요구사항이 없어요. 먼저 요구사항을 입력해 주세요.' if user else '저장된 요구사항이 없어. 먼저 요구사항을 입력해 줘.','blocked')
-        status=handoff_status(processor.template,state)['status']
-        if status!='ready' or state.source_review_status=='failed' or state.source_review_issues:
-            if user:message=blocked_document_message(processor.template,state,approve=True)
-            elif status in ('verification_failed','semantic_review_required') or state.source_review_issues:
-                message='원문 의미 검토가 미완료되어 기획서를 승인할 수 없어. /handoff로 미해결 항목을 확인해 줘.'
-            else:message='필수 요구사항이 미완료되어 기획서를 승인할 수 없어. /handoff로 확인해 줘.'
-            if managed:return document_reply(data,message,'blocked')
-            raise ValueError(message)
+        managed, user = data.get('managed'), data.get('user_facing')
+        if managed and len(data.get('actions', [])) > 1:
+            return document_reply(data, '복합 요청에서는 기획서를 자동 승인하지 않아. 새 기획서를 검토한 뒤 별도 메시지로 승인해 줘.', 'blocked')
+        _, blocked = document_gate(data, approve=True)
+        if blocked:
+            if managed:
+                return document_reply(data, blocked, 'blocked')
+            raise ValueError(blocked)
         try:r=approve_document(Path(data['requirements_path']))
         except (ValueError,OSError) as exc:
             if not managed or not user:raise
@@ -225,17 +238,17 @@ def build_planning_graph(processor):
     # CLI/자연어를 공통 작업으로 계획하고 다음 작업을 선택한다.
     def route_node(data: PlanningGraphState):
         if data.get('managed'):
+            budget = data.get('budget') or RecoveryBudget()
             actions = data.get('actions')
             if actions is None:
                 semantic=(not data.get('before_registration') and data.get('source_name') is None and not data['text'].strip().startswith('/')
                           and callable(getattr(processor,'plan_request',None)))
-                planning_budget=data.get('budget') or RecoveryBudget()
                 if semantic:
                     from core.request_planning import plan_request_actions
                     try:
                         if not callable(getattr(processor,'review_request',None)):
                             raise ValueError('request_review_model_missing')
-                        planned=plan_request_actions(processor,data['original'],data['text'],trace=data.get('trace'),budget=planning_budget)
+                        planned=plan_request_actions(processor,data['original'],data['text'],trace=data.get('trace'),budget=budget)
                     except Exception as exc:
                         kind = getattr(exc, 'kind', None)
                         issues = getattr(exc, 'issues', ())
@@ -265,13 +278,11 @@ def build_planning_graph(processor):
                     data['trace']('action_plan',{'actions':actions})
                 index = 0
                 results = []
-                request_text = data['text']
                 initial_proposals = proposal_snapshot(data['original'])
                 failed_actions = []
             else:
                 index = data.get('action_index', 0) + (1 if data.get('advance_pending') else 0)
                 results = data.get('action_results', [])
-                request_text = data.get('request_text', data['text'])
                 initial_proposals = data.get('initial_proposals')
                 failed_actions = list(data.get('failed_actions',[]))
             
@@ -319,22 +330,21 @@ def build_planning_graph(processor):
                 return {'actions':actions,'action_index':index,'advance_pending':True,
                         'action_results':[*results,error],'initial_proposals':initial_proposals,
                         'failed_actions':list(dict.fromkeys(failed_actions)),
-                        'current_command':'@continue'}
+                        'current_command':'@continue', 'budget':budget}
             
             if data.get('source_name') is None and not action.get('semantic') and not command and query_spec(text):
                 command='@read'
             if data.get('action_started'):
                 data['action_started'](text)
             return {'actions':actions,'action_index':index,'text':text,'current_request':action['text'],
-                    'current_command':command,'request_text':request_text,'initial_proposals':initial_proposals,
+                    'current_command':command,'initial_proposals':initial_proposals,
                     'semantic_request':bool(action.get('semantic')),
                     'advance_pending':False,'action_results':results,'failed_actions':failed_actions,
-                    'budget':data.get('budget') or (planning_budget if 'planning_budget' in locals() else RecoveryBudget()), 'explicit_edit':data.get('source_name') is None and (is_explicit_edit(text) or
+                    'budget':budget, 'explicit_edit':data.get('source_name') is None and (is_explicit_edit(text) or
                         (bool(data['original'].cells) and bool(re.search(r'(?:수정|변경|삭제)(?:해\s*줘|해줘|할게)?[.!?\s]*$',text)))),
                     'repair_attempts':0,'recovery_status':'','answer_handled':False,
                     'source_cache':{},'source_passes':0,'source_error':None,
-                    'command':'','skip_persist':False,'requirements_changed':False,
-                    'saved_ok':False,'command_response':None}
+                    'command':'','requirements_changed':False}
         explicit_edit = data.get('source_name') is None and is_explicit_edit(data['text'])
         return {'budget':RecoveryBudget(), 'explicit_edit':explicit_edit, 'repair_attempts':0, 'recovery_status':'', 'answer_handled':False,
                 'source_cache':{},'source_passes':0,'source_error':None}
@@ -381,12 +391,10 @@ def build_planning_graph(processor):
         result.request_plan_verified=bool(data.get('semantic_request'))
         if result.conversation_only and data.get('managed'):
             output='\n'.join(result.updates)
-            report(data,'blocked',output)
-            if data.get('trace'):data['trace']('information_only',{'persisted':False})
-            return {'command':'external','result':result,'original':data['original'],
-                    'action_results':[*data.get('action_results',[]),output], 'advance_pending':True,
-                    'failed_actions':list(dict.fromkeys([*data.get('failed_actions',[]),data['actions'][data['action_index']]['id']])),
-                    'skip_persist':True,'answer_handled':True}
+            reply = external_reply(data, result, output, 'blocked')
+            if data.get('trace'):
+                data['trace']('information_only', {'persisted': False})
+            return {**reply, 'original': data['original'], 'answer_handled': True}
         return {'result':result, 'answer_handled':True}
 
     # 신규 요구사항 또는 일반 자연어 입력을 처리한다.
@@ -491,12 +499,7 @@ def build_planning_graph(processor):
             action=data.get('actions',[{}])[data.get('action_index',0)]
             output,status=read_message(processor.template,before,data.get('text',''),spec=action.get('query'))
             if data.get('trace'):data['trace']('readonly_query',{'request':data.get('current_request'),'status':status})
-            report(data,status,output)
-            failed=list(data.get('failed_actions',[]))
-            if status!='success':failed.append(data['actions'][data['action_index']]['id'])
-            return {'command':'external','result':TurnResult(state=before), 'original':before,
-                    'action_results':[*data.get('action_results',[]),output], 'advance_pending':True,
-                    'failed_actions':list(dict.fromkeys(failed)),'skip_persist':True}
+            return external_reply(data, TurnResult(state=before), output, status)
         if data.get('managed') and text.lower().split(' ', 1)[0] not in ('/propose','/approve','/reject','/defer'):
             handler = data.get('execute_command')
             if handler is None:
@@ -506,21 +509,13 @@ def build_planning_graph(processor):
             except (ValueError,OSError):
                 if not data.get('user_facing'):raise
                 output='요청한 대상 또는 원문을 확인할 수 없어요. 대상 목록을 다시 확인해 주세요.'
-                report(data,'failed',output)
-                return {'command':'external','result':TurnResult(state=before),'original':before,
-                        'action_results':[*data.get('action_results',[]),output], 'advance_pending':True,
-                        'failed_actions':list(dict.fromkeys([*data.get('failed_actions',[]),data['actions'][data['action_index']]['id']])),
-                        'skip_persist':True}
+                return external_reply(data, TurnResult(state=before), output, 'failed')
             if read_only_command(text):
                 if data.get('trace'):data['trace']('readonly_command',{'command':text})
             if data.get('user_facing'):
                 output=external_message(text,output,processor.template,before,updated_state,Path(data['requirements_path']))
             failed=text.startswith('/withdraw-input ') and before.input_requests==updated_state.input_requests
-            report(data,'failed' if failed else 'success',output)
-            return {'command':'external','result':TurnResult(state=updated_state),
-                    'original':updated_state,'action_results':[*data.get('action_results',[]),output],
-                    'advance_pending':True,'failed_actions':list(dict.fromkeys([*data.get('failed_actions',[]),
-                        *([data['actions'][data['action_index']]['id']] if failed else [])])),'skip_persist':True}
+            return external_reply(data, TurnResult(state=updated_state), output, 'failed' if failed else 'success')
         if re.match(r'^/(?:approve|reject)\b',text,re.I):
             return {'result':apply_decision(processor,before,text, trace=data.get('trace'), budget=data['budget']), 'command':'decision'}
         result=TurnResult(state=before.model_copy(deep=True))
@@ -532,10 +527,7 @@ def build_planning_graph(processor):
                 return {'result':result,'command':'reassess_proposal'}
             document = processor.template.export(result.state)
             reconcile_questions(result.state, missing_candidates(document,result.state), document)
-            recommendation=(data.get('actions',[{}])[data.get('action_index',0)].get('recommendation_request')
-                            if data.get('semantic_request') else explicit_recommendation(data['text']))
-            kwargs={'recommendation_request':recommendation} if recommendation else {}
-            create_proposal(processor,result,data['budget'],data.get('trace'),force=True,**kwargs)
+            requested_proposal(data, result)
             return {'result':result,'command':'proposal'}
         if text.lower()=='/defer':
             q=current_question(result.state)
@@ -641,170 +633,15 @@ def build_planning_graph(processor):
 
     # 필요한 필수 질문을 생성하고 등록한다.
     def question_node(data: PlanningGraphState):
-        if data.get('trace'):
-            data['trace']('graph_node', {'node':'question','status':'start'})
-        state = data['result'].state
-        if not data.get('answer_handled'):
-            prune_advisory_questions(state, data['original'])
-        active_ids = {q.id for q in state.questions}
-        deferred_ids = {q.id for q in state.deferred_questions}
-        latest_by_id = {event.question.id: event for event in state.required_answer_history}
-        answered = {qid: event for qid, event in latest_by_id.items()
-                    if event.status == 'answered' and qid not in active_ids and qid not in deferred_ids}
-        assessment = None
-        added = []
-        payload = {
-            'requirements':data['document'],
-            'candidates':data['candidates'],
-            'existing_questions':[{'id':q.id,'text':q.text,'kind':q.kind,'target':(q.target or q.answer_hint).model_dump() if q.target or q.answer_hint else None, 'reason':state.dynamic_question_reasons.get(q.id), 'priority':state.question_priorities.get(q.id)} for q in state.questions],
-            'dynamic_targets':[dict(t.model_dump(), label=state.rows[t.item].label if t.item else None,
-                                    public_id=state.public_ids.get(t.item))
-                               for t in sorted(dynamic_targets(processor.template,state),key=lambda t:t.key())],
-            'source_basis':list(dict.fromkeys(
-                ref.quote for item in [*state.questions, *state.deferred_questions, *state.cells.values()] for ref in item.evidence
-            )),
-            'answered_questions':[{'id':e.question.id,'text':e.question.text,'answer':e.raw_answer,
-                                   'target':(e.question.target or e.question.answer_hint).model_dump()
-                                           if e.question.target or e.question.answer_hint else None}
-                                  for e in state.required_answer_history if answered.get(e.question.id) is e],
-            'deferred_questions':[q.model_dump(mode='json') for q in state.deferred_questions],
-            'deferred':list(state.deferred_required),
-            'user_message':data['text'],
-        }
-
-        # 허용된 필수 질문 대상과 질문 형식을 검사한다.
-        def check_questions(candidate):
-            allowed = {(c['key'], c.get('row_id')) for c in data['candidates']}
-            issues = []
-            seen = set()
-            for i, q in enumerate(candidate.questions):
-                if (('decision_topics' in q.model_fields_set and len(q.decision_topics) != 1)
-                        or any(not t.strip() for t in q.decision_topics)):
-                    issues.append(f'questions[{i}]:single_decision_required')
-                key = (q.key, q.row_id)
-                token = f'{q.key}:{q.row_id}' if q.row_id else q.key
-                if q.key in ('done','technology') or requirement_sufficient(data['document'], token):
-                    continue
-                if key not in allowed:
-                    issues.append(f'questions[{i}]:invalid_target')
-                if not 5 <= len(q.question.strip()) <= 350:
-                    issues.append(f'questions[{i}]:invalid_length')
-                if key in seen:
-                    issues.append(f'questions[{i}]:duplicate_target')
-                seen.add(key)
-            targets = dynamic_targets(processor.template,state)
-            for i, q in enumerate(candidate.dynamic_questions):
-                if issue := assessment_issue(processor.template,state,q,targets):
-                    issues.append(f'dynamic_question[{i}]:{issue}')
-            decision_seen = set()
-            for d in candidate.existing_decisions:
-                confirms_answer = not d.needed and d.question_id in answered
-                if d.question_id in decision_seen or (d.question_id not in active_ids and not confirms_answer):
-                    issues.append('invalid_existing_question')
-                decision_seen.add(d.question_id)
-            issues.extend(question_decision_issues(state,candidate,data['original']))
-            return issues
-
-        try:
-            if (getattr(processor,'use_simple_questions',False)
-                    and processor.assess == processor.model.assess
-                    and processor.review_questions == processor.model.review_questions):
-                from questions.simple_questions import assess_simple
-                assessment=assess_simple(processor.model,payload,processor.template,state,data['original'],data['budget'],data.get('trace'),check_questions,
-                    incremental=bool(data.get('answer_handled') and not data.get('command') and not data.get('source_name')
-                        and not data.get('explicit_edit') and data['result'].source_review_verified and not data['result'].reviews))
-            else:
-                assessment = run_model_stage(processor.assess, payload, RequiredAssessment, 'required_questions',
-                                             trace=data.get('trace'), budget=data['budget'], check=check_questions, preserve_rejected=True)
-                if processor.require_quality_audits or (assessment_questions(assessment) and (processor.require_semantic_audits or processor.review_questions is not None)):
-                    if processor.review_questions is None:
-                        from core.model_runtime import ModelError
-                        raise ModelError('질문 의미 검토 모델이 없어.',kind='candidate_validation')
-                    original_assessment=assessment
-                    if data.get('trace'):
-                        data['trace']('question_generation',{'response':assessment.model_dump(mode='json')})
-                    review_payload={
-                        'requirements':data['document'],'source_basis':payload['source_basis'],
-                        'user_message':payload['user_message'],
-                        'known_facts':{key:cell.value for key,cell in state.cells.items() if cell.value is not None},
-                        'existing_questions':payload['existing_questions'],'answered_questions':payload['answered_questions'],
-                        'deferred_questions':payload['deferred_questions'],'dynamic_targets':payload['dynamic_targets'],
-                        'fixed_candidates':data['candidates'],
-                        'questions':[{'input_key':key,'candidate':q.model_dump(mode='json',exclude={'decision_topics'})}
-                                     for key,q in assessment_questions(assessment).items()],
-                        'existing_decisions':[d.model_dump(mode='json') for d in assessment.existing_decisions],
-                    }
-                    # 질문 검토 결과의 대상·근거·기존 질문과의 중복을 확인한다.
-                    def check_question_review(verdict):
-                        issues=question_review_issues(original_assessment,verdict,review_payload['known_facts'],
-                            required=processor.require_quality_audits,
-                            require_all_areas=processor.require_detailed_receipts)+check_questions(verdict.assessment)
-                        prior_texts={q['text'].strip() for group in ('existing_questions','answered_questions','deferred_questions')
-                                     for q in review_payload[group]}
-                        outputs=assessment_questions(verdict.assessment)
-                        if any(m.output_key in outputs and outputs[m.output_key].question.strip() in prior_texts
-                               for m in verdict.missing_questions):
-                            issues.append('question_review_restored_existing_question')
-                        return issues
-                    verdict=run_model_stage(processor.review_questions,review_payload,QuestionSemanticReview,'review_questions',
-                        trace=data.get('trace'),budget=data['budget'],check=check_question_review)
-                    assessment=verdict.assessment
-                    if data.get('trace'):
-                        data['trace']('question_semantic_review',{'response':verdict.model_dump(mode='json')})
-            trial = state.model_copy(deep=True)
-            issues = check_questions(assessment)
-            critical = any(issue.startswith(('dynamic_question[','existing_question_requires_new_evidence:')) or issue == 'invalid_existing_question'
-                           for issue in issues)
-            trial.assessment_pending = critical
-            if not issues:
-                apply_question_decisions(trial,data['document'],assessment,data['original'])
-                from questions.simple_questions import apply_question_revisions
-                apply_question_revisions(trial,assessment)
-            dynamic_added=register_dynamic_questions(processor.template,trial,assessment,data['original'])
-            if critical:
-                data['result'].reviews.append('중요 결정의 대상이나 근거를 검증하지 못했어. /propose로 다시 검토할 수 있어.')
-            allowed_dynamic = dynamic_targets(processor.template, trial)
-            if data.get('trace'):
-                for item in assessment.dynamic_questions:
-                    issue = assessment_issue(processor.template, trial, item, allowed_dynamic)
-                    if issue:
-                        data['trace']('dynamic_question_filtered', {'path':item.path,'row_id':item.row_id,'reason':issue})
-            added = dynamic_added + register_questions(trial, data['document'], data['candidates'], assessment)
-            from questions.question_policy import apply_question_tiers
-            apply_question_tiers(trial,assessment,data.get('trace'))
-            from questions.question_policy import termination_readiness
-            readiness=termination_readiness(trial,data['document'])
-            if data.get('trace'):
-                data['trace']('question_termination_audit',readiness)
-            validate_state(processor.template, trial)
-            data['result'].state = state = trial
-        except Exception as exc:
-            assessment = None
-            state.assessment_pending = True
-            data['result'].reviews.append('필수 요구사항 추가 질문 검토를 완료하지 못했어.')
-            if data.get('trace'):
-                data['trace']('required_question_error', {'type':type(exc).__name__, 'kind':model_error_kind(exc),
-                    'failed_stage':getattr(exc,'failed_stage',None),'issues':list(getattr(exc,'issues',())),'source_review_verified':data['result'].source_review_verified})
-        finally:
-            fallback_added = []
-            try:
-                trial = state.model_copy(deep=True)
-                fallback = essential_fallback_questions(data['document'], data['candidates'], trial)
-                fallback_added = register_questions(trial, data['document'], data['candidates'], fallback)
-                validate_state(processor.template, trial)
-                data['result'].state = trial
-            except Exception as exc:
-                data['result'].reviews.append('필수 요구사항 최소 질문 생성에 실패했어.')
-                if data.get('trace'):
-                    data['trace']('required_fallback_error', {'type':type(exc).__name__})
-            if data.get('trace'):
-                data['trace']('required_fallback', {'added':fallback_added, 'reason':'explicit_missing_essential_only'})
-                data['trace']('required_questions', {
-                    'generated':added, 'fallback_generated':fallback_added,
-                    'status':'completed' if assessment is not None else 'assessment_failed',
-                    'response':assessment.model_dump(mode='json') if isinstance(assessment, RequiredAssessment) else None,
-                })
-        return {'assessment':assessment} if assessment is not None else {}
+        result = data['result']
+        answer_handled = data.get('answer_handled', False)
+        process_questions(
+            processor, result, data['original'], data['document'], data['candidates'],
+            data['text'], data['budget'], trace=data.get('trace'), answer_handled=answer_handled,
+            incremental=bool(answer_handled and not data.get('command') and not data.get('source_name')
+                             and not data.get('explicit_edit') and result.source_review_verified and not result.reviews),
+        )
+        return {}
 
     # 최종 ID와 상태의 무결성을 검증한다.
     def finish_node(data: PlanningGraphState):
@@ -823,18 +660,14 @@ def build_planning_graph(processor):
             rank_questions(result.state)
         invalidate_stale(processor.template,result.state)
         if data.get('command') == 'reassess_proposal':
-            recommendation=(data.get('actions',[{}])[data.get('action_index',0)].get('recommendation_request')
-                            if data.get('semantic_request') else explicit_recommendation(data['text']))
-            kwargs={'recommendation_request':recommendation} if recommendation else {}
-            create_proposal(processor,result,data['budget'],data.get('trace'),force=True,**kwargs)
+            requested_proposal(data, result)
         elif (result.saved and not result.reviews and not result.replay
               and not result.input_rejected and not result.review_blocked
               and data.get('command') in (None, '', 'decision')
-              and not re.match(r'^\s*/reject\b', data['text'], re.I)
-              and proposal_ready(processor.template.export(result.state), result.state)
-              and missing_required_proposals(processor.template.export(result.state),result.state)):
-            # 기존 제안 흐름을 호출하며 승인 전 본문에는 아무 값도 기록하지 않는다.
-            create_proposal(processor, result, data['budget'], data.get('trace'), force=False)
+              and not re.match(r'^\s*/reject\b', data['text'], re.I)):
+            document = processor.template.export(result.state)
+            if proposal_ready(document, result.state) and missing_required_proposals(document, result.state):
+                create_proposal(processor, result, data['budget'], data.get('trace'), force=False)
         validate_transition(processor.template, data['original'], result.state, data['text'])
         if data.get('trace'):
             data['trace']('recovery_budget', {'used':MAX_EXTRA_ATTEMPTS-data['budget'].remaining,
@@ -874,7 +707,6 @@ def build_planning_graph(processor):
             results.append('입력한 원문을 보존했어요.' if data.get('user_facing') else 'TXT 원문 ID · ' + outcome['document_id'])
         return {'result': finalized, 'original': finalized.state,
                 'requirements_changed': bool(outcome.get('requirements_changed')),
-                'saved_ok': True, 'modified_in_request': bool(data.get('modified_in_request') or outcome.get('requirements_changed')),
                 'failed_actions':list(dict.fromkeys([*data.get('failed_actions',[]),
                     *([data['actions'][data['action_index']]['id']] if action_status in ('failed','blocked') else [])])),
                 'action_results': results,

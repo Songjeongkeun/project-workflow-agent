@@ -116,31 +116,3 @@ def assessment_issue(template, state, item, allowed):
     if not item.basis or not question_basis(state, item.basis, target):
         return 'unverified_source_basis'
     return None
-
-
-# 저장된 질문의 대상만 반환한다.
-def legacy_feature_target(state, question):
-    return question.target or question.answer_hint
-
-
-# 이전 답변 콜백의 구조와 원문 인용을 검사한다.
-def decision_issues(answer, question, target, raw, kind):
-    if answer.question_id != question.id or answer.target != target:
-        return ['answer_target_mismatch']
-    if answer.decision != 'answered':
-        return ['unconfirmed_answer_contains_value'] if answer.spans or answer.boolean is not None else []
-    if not answer.spans or len(answer.spans) != len(set(answer.spans)):
-        return ['answer_missing_or_duplicate_quotes']
-    if kind == 'bool' and type(answer.boolean) is not bool or kind != 'bool' and answer.boolean is not None:
-        return ['answer_value_type_mismatch']
-    rest = raw.strip()
-    for span in answer.spans:
-        if not span or not rest.startswith(span):
-            return ['answer_ungrounded_or_out_of_order']
-        rest = rest[len(span):].lstrip(' \t\r\n.;。')
-    return ['answer_omits_user_text'] if rest.strip(' .。!') else []
-
-
-# 이전 호출 형식을 유지하며 의미 기반 수정은 공통 모델 계획에 맡긴다.
-def update_dependent_behavior(state, before, targets=None):
-    return None

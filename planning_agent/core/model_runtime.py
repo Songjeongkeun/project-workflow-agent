@@ -207,7 +207,9 @@ def run_model_stage(model, payload, schema, stage, *, trace=None, budget=None, c
             finally:
                 _active_transport.reset(transport_token)
                 _active_budget.reset(token)
-            candidate = validated_model_response(normalize_model_response(response), schema)
+            normalized = normalize_model_response(response)
+            # Pass-through responses already satisfied the strict schema above.
+            candidate = response if normalized is response else validated_model_response(normalized, schema)
             if trace:
                 trace('graph_node', {'node': 'validate_' + stage, 'status': 'start'})
             issues = check(candidate) if check else []

@@ -782,11 +782,6 @@ class Project:
             raise ValueError('진단 로그를 저장하지 못했어. diagnostics 폴더 권한을 확인해 줘.') from exc
         self.last_diagnostic = path
 
-    # 원문 조회 명령을 공통 CLI 처리기로 전달한다.
-    def _source_command(self, message):
-        from core.command_handlers import source_command
-        return source_command(self, message)
-
     # 명확한 CLI 명령을 기존 명령 처리기로 실행한다.
     def command(self, message: str) -> str:
         from core.command_handlers import execute_command

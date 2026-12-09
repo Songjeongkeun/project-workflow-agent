@@ -137,10 +137,18 @@ def review_and_repair(processor, base, draft, trial, source, start, end, payload
             return result.errors
 
 
+        def recheck_candidate(candidate, candidate_draft, changes):
+            return reviewer.recheck(candidate, candidate_draft, changes, verdict.issues,
+                                    previous_draft=draft, previous_state=trial.state)
+
+        def change_errors(checked, candidate_draft, changes):
+            return new_change_errors(verdict, checked, changes, processor.template, draft,
+                                     candidate_draft, segments=segments, strict=scoped)
+
         try:
-            patch = run_model_stage(processor.model.structured_correct, request, StructuredPatch,
-                                    'structured_correct', trace=trace, budget=budget, check=check_patch,
-                                    correction_response_recovery=independent)
+            run_model_stage(processor.model.structured_correct, request, StructuredPatch,
+                            'structured_correct', trace=trace, budget=budget, check=check_patch,
+                            correction_response_recovery=independent)
             if next_candidate is None or next_draft is None or accepted_patch is None:
                 return trial, [*notes(verdict), '검증된 의미 교정 후보가 없어.']
             patch = accepted_patch
@@ -157,8 +165,7 @@ def review_and_repair(processor, base, draft, trial, source, start, end, payload
                     trace('structured_semantic_patch_rejected', {'reason': 'repeated_rejected_candidate',
                           'window_start': start, 'revision': revision})
                 return trial, [*notes(verdict), '동일한 교정 후보가 반복되어 의미 복구를 중단했어.']
-            checked = reviewer.recheck(next_candidate, next_draft, changes, verdict.issues,
-                                       previous_draft=draft, previous_state=trial.state)
+            checked = recheck_candidate(next_candidate, next_draft, changes)
         except (ModelError, ConnectionError, TimeoutError) as exc:
             # 동일 후보를 유지하고, 공유 예산이 남은 복구 가능한 교정 실패만 새 시도로 보낸다.
             if (scoped and isinstance(exc, ModelError) and exc.kind in RETRYABLE_KINDS
@@ -176,7 +183,7 @@ def review_and_repair(processor, base, draft, trial, source, start, end, payload
             return trial, [*notes(verdict), f'의미 복구 또는 재검토 실패: {exc}', *getattr(exc, 'issues', ())]
         if not checked.valid and not checked.issues:
             return trial, [*notes(verdict), '교정 후 의미 검토를 완료하지 못했어.']
-        bad = new_change_errors(verdict, checked, changes, processor.template, draft, next_draft, segments=segments, strict=scoped)
+        bad = change_errors(checked, next_draft, changes)
         # A second independent check may resolve a disputed append without
         # interpreting free-form review prose as a machine-verifiable verdict.
         # The same candidate (or a strictly smaller, exact-item candidate) is
@@ -203,10 +210,8 @@ def review_and_repair(processor, base, draft, trial, source, start, end, payload
                             'trimmed': retry_patch is not patch,
                             'review_retry_remaining': budget.review_remaining})
                     try:
-                        retry_checked = reviewer.recheck(retry_candidate, retry_draft, retry_changes,
-                            verdict.issues, previous_draft=draft, previous_state=trial.state)
-                        retry_bad = new_change_errors(verdict, retry_checked, retry_changes,
-                            processor.template, draft, retry_draft, segments=segments, strict=scoped)
+                        retry_checked = recheck_candidate(retry_candidate, retry_draft, retry_changes)
+                        retry_bad = change_errors(retry_checked, retry_draft, retry_changes)
                         if (retry_checked.valid or retry_checked.issues) and not retry_bad:
                             patch, next_candidate, next_draft, changes, checked = (
                                 retry_patch, retry_candidate, retry_draft, retry_changes, retry_checked)
@@ -256,12 +261,12 @@ def review_and_repair(processor, base, draft, trial, source, start, end, payload
                     if partial_changes:
                         budget.remaining -= 1
                         try:
-                            partial_checked = reviewer.recheck(partial_candidate, partial_report.normalized,
-                                                       partial_changes, verdict.issues, previous_draft=draft, previous_state=trial.state)
+                            partial_checked = recheck_candidate(partial_candidate, partial_report.normalized,
+                                                                partial_changes)
                         except (ModelError, ConnectionError, TimeoutError) as exc:
                             return trial, [*notes(verdict), f'부분 의미 교정 재검토 실패: {exc}', *getattr(exc,'issues',())]
-                        if (partial_checked.valid or partial_checked.issues) and not new_change_errors(
-                                verdict, partial_checked, partial_changes, processor.template, draft, partial_report.normalized, segments=segments, strict=scoped):
+                        if (partial_checked.valid or partial_checked.issues) and not change_errors(
+                                partial_checked, partial_report.normalized, partial_changes):
                             if trace:
                                 trace('structured_semantic_regression_partial', {'window_start': start,
                                       'revision': revision, 'deferred_targets': [{'path':p,'local_key':k} for p,k in sorted(deferred,key=repr)],
