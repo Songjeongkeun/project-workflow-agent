@@ -73,19 +73,30 @@ def plan(inp: dict) -> dict:
 
     # (메시지 id, 글, 답한 질문, 종류) 순서. 변경 요청은 id와 질문이 없다
     items = [(m["id"], m["body"], m.get("answers_question"), m.get("kind")) for m in new]
+    # 실패한 명세서를 다시 올리면 앞 명세서도 함께 넘어온다. 마지막 명세서만 넘긴다
+    # (앞 것까지 넘기면 뒤 명세서 전체가 변경 요청 글로 들어간다)
+    docs = [i for i, it in enumerate(items) if it[3] == "description"]
+    items = [it for i, it in enumerate(items) if it[3] != "description" or i == docs[-1]]
     if inp.get("change_request"):
         items.append((None, inp["change_request"], None, "change_request"))
     reply = ""
     for mid, body, question, kind in items:
-        first = kind == "description" and project.read().initial_input_status == "not_received"
+        st = project.read()
+        # 명세서를 아직 등록하지 않았거나, 등록은 했지만 첫 분석이 끝나지 않은 상태에서 명세서를 다시 올렸다
+        first = kind == "description" and (st.initial_input_status == "not_received" or (
+            st.initial_input_status == "accepted" and st.initial_analysis_status != "completed"))
         # 에이전트는 첫 요구사항을 TXT 파일(DocumentInput)로만 받는다. 글로 넘기면 등록하지 않고 안내만 돌려준다
+        # (이미 등록한 것과 같은 파일이면 에이전트가 첫 분석만 다시 한다)
         text = _document(body) if first else _answer_text(project, body, question)
         before = _pending(project)
         # user_facing=True: 개발자용 반말·명령어 안내 대신 사용자용 문장으로 답한다. 모델 오류는 예외 → Orbit이 실패로 기록
         reply = project.turn(text, user_facing=True)
-        if first and project.read().initial_input_status == "not_received":
-            # 양식이 맞지 않아 등록되지 않았다. 빈 기획서를 만들지 않고 실패로 알려, 화면에서 명세서를 다시 올리게 한다
-            raise Exception(reply.strip() or "요구사항 명세서를 등록하지 못했습니다.")
+        st = project.read()
+        if st.initial_input_status == "not_received" or (
+                st.initial_input_status == "accepted" and st.initial_analysis_status != "completed"):
+            # 양식이 맞지 않아 등록되지 않았거나, 첫 분석이 끝나지 않았다 (모델 오류 등).
+            # 빈 기획서를 만들지 않고 실패로 알려, 화면에서 명세서를 다시 올리게 한다
+            raise Exception(reply.strip() or "요구사항 명세서를 분석하지 못했습니다.")
         # 에이전트가 예외 없이 '처리 못 한 입력'으로만 남긴 경우도 실패로 본다 (같은 글이 이미 보류 중이면 새로 쌓이지 않는다)
         digest = sha256((text if isinstance(text, str) else text.text).strip().encode("utf-8")).hexdigest()
         failed = [r for r in _pending(project) if r.id not in {b.id for b in before} or r.digest == digest]

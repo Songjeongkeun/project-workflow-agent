@@ -37,7 +37,56 @@ def test_first_spec_that_passes_the_form_goes_through(tmp_path, monkeypatch):
         self.register_initial_document(text)
         return "등록했어요"
 
+    real_read = a01_planner.agent.Project.read
+
+    def read(self):
+        # 분석(모델 호출)은 건너뛰었으니, 등록된 뒤에는 분석까지 끝난 것으로 본다
+        state = real_read(self)
+        if state.initial_input_status == "accepted":
+            state.initial_analysis_status = "completed"
+        return state
+
     monkeypatch.setattr(a01_planner.agent.Project, "turn", turn)
+    monkeypatch.setattr(a01_planner.agent.Project, "read", read)
     spec = (Path(a01_planner.AGENT_DIR) / "templates" / "planning_initial_input.txt").read_text(encoding="utf-8-sig")
     out = a01_planner.plan({"project_id": 2, "messages": [{"id": 1, "sender": "user", "kind": "description", "body": spec}]})
     assert out["reply"] == "등록했어요"
+
+
+def test_spec_registered_but_not_analyzed_fails_without_draft(tmp_path, monkeypatch):
+    """등록은 됐지만 첫 분석이 끝나지 않으면(모델 오류 등) 빈 기획서 대신 실패로 알리고, 다시 올리면 파일로 넘긴다."""
+    from pathlib import Path
+
+    monkeypatch.setattr(a01_planner, "STATE_ROOT", tmp_path)
+    seen = []
+
+    def turn(self, text, *args, **kwargs):
+        seen.append(type(text).__name__)
+        if self.read().initial_input_status == "not_received":
+            self.register_initial_document(text)
+        return "분석이 완료되지 않았어요"
+
+    monkeypatch.setattr(a01_planner.agent.Project, "turn", turn)
+    spec = (Path(a01_planner.AGENT_DIR) / "templates" / "planning_initial_input.txt").read_text(encoding="utf-8-sig")
+    for mid in (1, 2):  # 처음 올림, 다시 올림
+        with pytest.raises(Exception) as e:
+            a01_planner.plan({"project_id": 3, "messages": [{"id": mid, "sender": "user", "kind": "description", "body": spec}]})
+        assert "분석이 완료되지 않았어요" in str(e.value)
+    assert seen == ["DocumentInput", "DocumentInput"]
+
+
+def test_only_latest_spec_is_sent_when_reuploaded(tmp_path, monkeypatch):
+    """실패한 명세서 뒤에 다시 올린 명세서가 있으면 마지막 것만 넘긴다."""
+    monkeypatch.setattr(a01_planner, "STATE_ROOT", tmp_path)
+    seen = []
+
+    def turn(self, text, *args, **kwargs):
+        seen.append(text.text)
+        raise Exception("멈춤")
+
+    monkeypatch.setattr(a01_planner.agent.Project, "turn", turn)
+    msgs = [{"id": 1, "sender": "user", "kind": "description", "body": "첫 명세서"},
+            {"id": 2, "sender": "user", "kind": "description", "body": "고친 명세서"}]
+    with pytest.raises(Exception):
+        a01_planner.plan({"project_id": 4, "messages": msgs})
+    assert seen == ["고친 명세서"]
