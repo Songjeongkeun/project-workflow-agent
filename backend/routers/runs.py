@@ -114,7 +114,7 @@ class OverrideRequest(BaseModel):
 
 @router.post("/projects/{pid}/agents/A04/override")
 def override_test(pid: int, body: OverrideRequest, request: Request):
-    """실패한 완료 조건을 개발 담당이 직접 확인하고 통과로 본다. 필수 조건이 모두 통과가 되면 실행을 이어 간다."""
+    """실패한 완료 조건을 개발 담당이 직접 확인하고 통과로 본다. 실행은 멈춘 그대로이고, ready면 확정할 수 있다."""
     reason = body.reason.strip()[:500]
     if not reason:
         raise HTTPException(status_code=400, detail="확인한 내용을 적어 주세요.")
@@ -122,12 +122,23 @@ def override_test(pid: int, body: OverrideRequest, request: Request):
         user = sessions.get_login_user(conn, request)
         members.project_access(conn, pid, user)
         run = _latest_run(conn, pid)
-        resumed = controller.override_test(conn, run, user["id"], body.ac_id, reason)
+        ready = controller.override_test(conn, run, user["id"], body.ac_id, reason)
         agent_screen.say(conn, pid, run["id"], "A04", user["id"], f"{body.ac_id}을 직접 확인하고 통과로 바꿨습니다. {reason}")
-    if resumed:
-        publish.publish(pid, "A04", run["id"])  # 검사한 커밋을 A04 브랜치에 올린다
-        jobs.submit_run(run["id"])
-    return {"resumed": resumed}
+    return {"ready": ready}
+
+
+@router.post("/projects/{pid}/agents/A04/confirm")
+def confirm_tests(pid: int, request: Request):
+    """사람이 직접 확인한 것까지 쳐서 필수 완료 조건이 모두 통과면 검사 결과를 확정하고 실행을 이어 간다."""
+    with get_connection() as conn:
+        user = sessions.get_login_user(conn, request)
+        members.project_access(conn, pid, user)
+        run = _latest_run(conn, pid)
+        controller.confirm_tests(conn, run, user["id"])
+        agent_screen.say(conn, pid, run["id"], "A04", user["id"], "검사 결과를 확정했습니다.")
+    publish.publish(pid, "A04", run["id"])  # 검사한 커밋을 A04 브랜치에 올린다
+    jobs.submit_run(run["id"])
+    return {"resumed": True}
 
 
 @router.post("/projects/{pid}/remind", status_code=202)

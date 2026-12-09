@@ -99,6 +99,17 @@ export default function TestPage() {
                 ))}
               </span>
             </div>
+            {canOverride && data.ready && (
+              <section className={styles.confirm}>
+                <p>
+                  <b>필수 완료 조건이 모두 통과입니다</b>
+                  <small>직접 확인한 {byHand}개를 포함합니다. 확정하면 검사를 마치고 다음 단계로 넘어갑니다.</small>
+                </p>
+                <Button disabled={busy} onClick={() => act(() => postJson(`${path}/confirm`))}>
+                  검사 결과 확정
+                </Button>
+              </section>
+            )}
             {failing.map((c) => (
               <section key={c.id} className={styles.failure}>
                 <h3>
@@ -122,7 +133,7 @@ export default function TestPage() {
             <form className={styles.override} onSubmit={handleOverride}>
               <label htmlFor="override-reason">
                 <b>{picked.condition}</b>
-                직접 확인한 내용을 적으면 이 조건을 통과로 봅니다. 검사 결과는 실패로 남고, 누가 왜 바꿨는지 기록됩니다.
+                직접 확인한 내용을 적으면 이 조건을 통과로 봅니다. 검사 결과는 실패로 남고, 누가 왜 바꿨는지 기록됩니다. 필수 조건이 모두 통과가 되면 검사 결과를 확정해 다음 단계로 넘깁니다.
               </label>
               <input id="override-reason" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} placeholder="예: 화면에서 직접 대여해 보고 이름과 반납 예정일이 나오는 것을 확인" autoFocus />
               <div>

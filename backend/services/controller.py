@@ -188,14 +188,13 @@ def _feedback(conn, run: dict) -> list[str]:
             (run["id"], since),
         )
         out += [f"개발 담당 요청: {m['body']}" for m in asked]
-        last = fetch_one(conn, "select sha from test_results where run_id = ? and phase = 'pre' order by id desc limit 1", (run["id"],))
-        if last:
-            fails = fetch_all(
-                conn,
-                "select ac_id from test_results where run_id = ? and sha = ? and result = 'fail'",
-                (run["id"], last["sha"]),
-            )
-            out += [f"{row['ac_id']} 실패" for row in fails]
+        sha, results = _last_pre_results(conn, run)
+        # 사람이 직접 확인해 통과로 바꾼 조건은 고칠 것이 아니다. 필수가 아닌 조건은 표시해 필수부터 고치게 한다
+        confirmed = confirmed_ids(conn, run["id"], sha)
+        required = _required_ids(conn, run) if results else set()
+        for r in results:
+            if r["result"] == "fail" and r["ac_id"] not in confirmed:
+                out.append(f"{r['ac_id']} 실패" + ("" if r["ac_id"] in required else " (선택 조건)"))
     return out
 
 
@@ -277,13 +276,17 @@ def confirmed_ids(conn, run_id: int, sha: str) -> set[str]:
     return {r["ac_id"] for r in rows}
 
 
-def _all_required_pass(conn, run: dict, out: dict) -> bool:
-    """필수 완료 조건(미정이 아닌 것)이 모두 통과했는지."""
+def _required_ids(conn, run: dict) -> set[str]:
+    """필수 완료 조건(미정이 아닌 것)의 ID"""
     plan = get_plan(conn, run["plan_id"])
     criteria = artifacts.planning_bundle(artifacts.get_version(conn, plan["input_versions"]["planning"]["id"]))["criteria"]
-    required = {c["id"] for c in criteria if c.get("required") and c.get("origin") != "미정"}
+    return {c["id"] for c in criteria if c.get("required") and c.get("origin") != "미정"}
+
+
+def _all_required_pass(conn, run: dict, out: dict) -> bool:
+    """필수 완료 조건(미정이 아닌 것)이 모두 통과했는지."""
     passed = {r["ac_id"] for r in out["results"] if r["result"] == "pass"}
-    return required <= passed
+    return _required_ids(conn, run) <= passed
 
 
 def _deploy_problem(conn, run: dict, out: dict) -> str | None:
@@ -714,37 +717,62 @@ def retry(conn, run: dict, user_id: int) -> None:
         raise HTTPException(status_code=409, detail="이미 다시 시도했거나 무효가 된 실행입니다.")
 
 
+def _stopped_by_tests(run: dict) -> bool:
+    """검사 실패로 멈춘 실행인지 (A04가 오류로 멈춘 실행은 검사 결과가 없어 사람이 바꿀 수 없다)."""
+    return run["status"] == "failed" and run["current_step"] == "A04" and (run["failure"] or {}).get("kind") in TEST_FAILED
+
+
+def _last_pre_results(conn, run: dict) -> tuple[str, list[dict]]:
+    """마지막 배포 전 검사의 커밋과 결과"""
+    last = fetch_one(conn, "select sha from test_results where run_id = ? and phase = 'pre' order by id desc limit 1", (run["id"],))
+    sha = last["sha"] if last else ""
+    return sha, fetch_all(conn, "select ac_id, result from test_results where run_id = ? and phase = 'pre' and sha = ?", (run["id"], sha))
+
+
+def ready_to_confirm(conn, run: dict | None) -> bool:
+    """검사 실패로 멈췄지만, 사람이 직접 확인한 것까지 치면 필수 완료 조건이 모두 통과인지 (검사 결과 확정 버튼)."""
+    if run is None or not _stopped_by_tests(run):
+        return False
+    sha, results = _last_pre_results(conn, run)
+    confirmed = confirmed_ids(conn, run["id"], sha)
+    seen = [{**r, "result": "pass"} if r["ac_id"] in confirmed else r for r in results]
+    return bool(results) and _all_required_pass(conn, run, {"results": seen})
+
+
 def override_test(conn, run: dict, user_id: int, ac_id: str, reason: str) -> bool:
     """마지막 검사에서 실패한 완료 조건을 사람이 직접 확인하고 통과로 본다.
 
-    검사 실패로 멈춘 실행에서만 할 수 있다 (A04가 오류로 멈춘 실행은 검사 결과가 없다).
-    필수 완료 조건이 모두 통과가 되면 실행을 다음 단계(G4)로 이어 가고 True를 돌려준다.
+    검사 실패로 멈춘 실행에서만 할 수 있다. 실행은 멈춘 그대로이고, 필수 완료 조건이 모두 통과가 되면
+    True를 돌려준다. 다음 단계로는 개발 담당이 검사 결과를 확정해야(confirm_tests) 넘어간다.
     """
     members.require_role(conn, run["project_id"], user_id, "developer")
     write_lock(conn)
     run = get_run(conn, run["id"])
-    if run["status"] != "failed" or run["current_step"] != "A04" or (run["failure"] or {}).get("kind") not in TEST_FAILED:
+    if not _stopped_by_tests(run):
         raise HTTPException(status_code=409, detail="검사 실패로 멈춘 실행에서만 바꿀 수 있습니다.")
-    last = fetch_one(conn, "select sha from test_results where run_id = ? and phase = 'pre' order by id desc limit 1", (run["id"],))
-    results = fetch_all(
-        conn, "select ac_id, result from test_results where run_id = ? and phase = 'pre' and sha = ?",
-        (run["id"], last["sha"] if last else ""),
-    )
+    sha, results = _last_pre_results(conn, run)
     if not any(r["ac_id"] == ac_id and r["result"] == "fail" for r in results):
         raise HTTPException(status_code=409, detail="마지막 검사에서 실패한 완료 조건이 아닙니다.")
-    sha = last["sha"]
     if ac_id in confirmed_ids(conn, run["id"], sha):
         raise HTTPException(status_code=409, detail="이미 통과로 바꾼 완료 조건입니다.")
     insert(conn, "test_overrides", run_id=run["id"], ac_id=ac_id, sha=sha, user_id=user_id, reason=reason)
+    return ready_to_confirm(conn, run)
 
+
+def confirm_tests(conn, run: dict, user_id: int) -> None:
+    """사람이 직접 확인한 것까지 쳐서 필수 완료 조건이 모두 통과면, 검사 결과를 확정하고 다음 단계로 이어 간다."""
+    members.require_role(conn, run["project_id"], user_id, "developer")
+    write_lock(conn)
+    run = get_run(conn, run["id"])
+    if not _stopped_by_tests(run):
+        raise HTTPException(status_code=409, detail="검사 실패로 멈춘 실행에서만 확정할 수 있습니다.")
+    if not ready_to_confirm(conn, run):
+        raise HTTPException(status_code=409, detail="아직 통과하지 않은 필수 완료 조건이 있습니다.")
+    sha, _ = _last_pre_results(conn, run)
     confirmed = confirmed_ids(conn, run["id"], sha)
-    seen = [{**r, "result": "pass"} if r["ac_id"] in confirmed else r for r in results]
-    if not _all_required_pass(conn, run, {"results": seen}):
-        return False  # 아직 실패한 필수 조건이 남았다
     step = next_step(get_plan(conn, run["plan_id"]), "A04")
     update(conn, "runs", run["id"], status="running", failure=None, tested_sha=sha, current_step=step)
     _add_step(conn, run, "A04", "completed", f"사람이 직접 확인한 {len(confirmed)}개를 포함해 필수 완료 조건이 모두 통과했습니다.")
-    return True
 
 
 def redeploy(conn, source: dict, user_id: int) -> tuple[int, int]:

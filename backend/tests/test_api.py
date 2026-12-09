@@ -228,12 +228,22 @@ def test_override_failed_criteria_resumes_run(client, monkeypatch):
     assert ok(client.get(f"/api/projects/{pid}/run", headers=park))["status"] == "failed"
 
     path = f"/api/projects/{pid}/agents/A04/override"
+    confirm = f"/api/projects/{pid}/agents/A04/confirm"
     failed = _override_checks(client, pid, rid, kim, park)
-    # 하나씩 바꾼다. 마지막 것을 바꾸면 실행이 G4로 넘어간다
+    # 하나씩 바꾼다. 다 바꿔도 실행은 멈춘 그대로이고, 확정해야 G4로 넘어간다
     for ac in failed[:-1]:
-        assert ok(client.post(path, json={"ac_id": ac, "reason": "화면에서 확인"}, headers=park)) == {"resumed": False}
+        assert ok(client.post(path, json={"ac_id": ac, "reason": "화면에서 확인"}, headers=park)) == {"ready": False}
         err(client.post(path, json={"ac_id": ac, "reason": "또"}, headers=park), 409, "이미 통과로")
-    assert ok(client.post(path, json={"ac_id": failed[-1], "reason": "화면에서 확인"}, headers=park)) == {"resumed": True}
+        assert ok(client.get(f"/api/projects/{pid}/agents/A04", headers=park))["ready"] is False
+        err(client.post(confirm, headers=park), 409, "아직 통과하지 않은")
+    assert ok(client.post(path, json={"ac_id": failed[-1], "reason": "화면에서 확인"}, headers=park)) == {"ready": True}
+    assert ok(client.get(f"/api/projects/{pid}/run", headers=park))["status"] == "failed"
+    assert ok(client.get(f"/api/projects/{pid}/agents/A04", headers=park))["ready"] is True
+
+    err(client.post(confirm, headers=kim), 403)  # 개발 담당만 확정한다
+    ok(client.post(confirm, headers=park))
+    err(client.post(confirm, headers=park), 409, "멈춘 실행에서만")
+    assert ok(client.get(f"/api/projects/{pid}/agents/A04", headers=park))["ready"] is False
 
     st = ok(client.get(f"/api/projects/{pid}/run", headers=park))
     assert st["status"] == "waiting_approval" and st["ask"]["kind"] == "G4" and st["failure"] is None
@@ -244,6 +254,42 @@ def test_override_failed_criteria_resumes_run(client, monkeypatch):
         detail = fetch_one(conn, "select detail from approval_requests where run_id = ? and gate = 'G4'", (rid,))["detail"]
     assert sorted(r["ac_id"] for r in detail["results"] if r.get("confirmed")) == sorted(failed)
     err(client.post(path, json={"ac_id": failed[0], "reason": "또"}, headers=park), 409, "멈춘 실행에서만")
+
+
+def test_redevelop_skips_criteria_confirmed_by_hand(client, monkeypatch):
+    """일부를 직접 확인해 통과로 바꾸고 다시 개발하면, A03에는 남은 실패만 고칠 것으로 넘긴다."""
+
+    def all_fail(ctx, phase, sha, url=None):
+        return {"sha": sha, "results": [{"ac_id": c["id"], "result": "fail"} for c in ctx["criteria"]], "summary": "실패"}
+
+    monkeypatch.setitem(AGENTS, "test", all_fail)
+    seen = []
+
+    def develop(ctx):
+        seen.append(ctx.get("feedback") or [])
+        return stubs.develop(ctx)
+
+    monkeypatch.setitem(AGENTS, "develop", develop)
+    kim, park = login(client, "kim"), login(client, "park")
+    pid = ok(client.post("/api/projects", json={"name": "p"}, headers=kim), 201)["id"]
+    ok(client.post(f"/api/projects/{pid}/members", json={"login_id": "park", "roles": ["developer"]}, headers=kim), 201)
+    ok(client.post(f"/api/projects/{pid}/messages", json={"kind": "description", "body": "메모장"}, headers=kim), 202)
+    q = next(q for q in ok(client.get(f"/api/projects/{pid}/messages", headers=kim))["questions"] if q["status"] == "open")
+    ok(client.post(f"/api/projects/{pid}/messages", json={"kind": "answer", "body": "나", "answers": [{"question_id": q["id"]}]}, headers=kim), 202)
+    plan = ok(client.get(f"/api/projects/{pid}/planning", headers=kim))
+    with get_connection() as conn:
+        update(conn, "projects", pid, has_ui=0)
+    rid = ok(client.post(f"/api/projects/{pid}/planning/confirm", json={"version": plan["version"], "hash": plan["hash"]}, headers=kim))["run_id"]
+
+    last = ok(client.get(f"/api/projects/{pid}/agents/A04", headers=park))["rounds"][-1]
+    failed = sorted(ac for ac, r in last["results"].items() if r == "fail")
+    assert len(failed) >= 2
+    ok(client.post(f"/api/projects/{pid}/agents/A04/override", json={"ac_id": failed[0], "reason": "화면에서 확인"}, headers=park))
+    ok(client.post(f"/api/runs/{rid}/retry", headers=park))
+
+    feedback = seen[-1]
+    assert not any(f.startswith(f"{failed[0]} ") for f in feedback)  # 사람이 통과로 본 조건은 넘기지 않는다
+    assert all(any(f.startswith(f"{ac} 실패") for f in feedback) for ac in failed[1:])
 
 
 def test_fix_loop_limit_and_retry(client, monkeypatch):

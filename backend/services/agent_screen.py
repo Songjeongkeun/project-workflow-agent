@@ -305,6 +305,7 @@ def agent_view(conn, project: dict, run: dict | None, agent: str) -> dict:
         out["repository_url"] = publish.branch_url(project, "A03") if run and run["candidate_sha"] else None
     elif agent == "A04":
         out["rounds"] = _rounds(conn, run)
+        out["ready"] = controller.ready_to_confirm(conn, run)  # 검사 결과 확정 버튼을 켤지
     elif agent == "A06":
         out["qa"] = _qa(run)
     else:
