@@ -87,7 +87,7 @@ def plan(inp: dict) -> dict:
             # 양식이 맞지 않아 등록되지 않았다. 빈 기획서를 만들지 않고 실패로 알려, 화면에서 명세서를 다시 올리게 한다
             raise Exception(reply.strip() or "요구사항 명세서를 등록하지 못했습니다.")
         # 에이전트가 예외 없이 '처리 못 한 입력'으로만 남긴 경우도 실패로 본다 (같은 글이 이미 보류 중이면 새로 쌓이지 않는다)
-        digest = sha256(text.strip().encode("utf-8")).hexdigest()
+        digest = sha256((text if isinstance(text, str) else text.text).strip().encode("utf-8")).hexdigest()
         failed = [r for r in _pending(project) if r.id not in {b.id for b in before} or r.digest == digest]
         if failed:
             raise Exception("기획서에 반영하지 못한 메시지가 있습니다: " + (failed[0].reason or "원인 미상"))
