@@ -36,9 +36,9 @@ def main() -> None:
         if not members.my_projects(conn, owner["id"]):
             project_id = members.create_project(conn, "회의실 예약", owner)
             project = members.get_project(conn, project_id)
-            members.update_member(conn, project, owner, owner["id"], members.ROLES, None)
+            members.update_member(conn, project, owner, owner["id"], members.ROLES)
             for login_id, _ in DEMO_USERS[1:]:
-                members.invite(conn, project, owner, login_id, members.ROLES, None)
+                members.invite(conn, project, owner, login_id, members.ROLES)
 
     print(f"팀원 계정: {', '.join(login_id for login_id, _ in DEMO_USERS)}")
     print(f"DB: {config.DB_PATH}")

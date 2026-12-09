@@ -13,7 +13,8 @@ import TableCard from "../../components/tablecard/TableCard";
 import { ROLE_LABEL, rolesText } from "../../utils/labels";
 import styles from "./MembersPage.module.css";
 
-const EMPTY = { login_id: "", slack_user_id: "", github_login: "", roles: [] };
+// Slack·GitHub 아이디는 계정을 만들 때 넣은 값을 쓴다. 여기서는 보여 주기만 한다
+const EMPTY = { login_id: "", roles: [] };
 
 // 멤버와 역할 (SCR-010)
 // data = { members: [{ user_id, login_id, name, roles, slack_user_id, github_login, invited_by, is_owner }],
@@ -69,25 +70,15 @@ export default function MembersPage() {
     setDialog({ mode: "invite" });
   };
   const openEdit = (member) => {
-    setInputs({
-      login_id: member.login_id,
-      slack_user_id: member.slack_user_id ?? "",
-      github_login: member.github_login ?? "",
-      roles: member.roles,
-    });
+    setInputs({ login_id: member.login_id, roles: member.roles });
     setActionError("");
     setDialog({ mode: "edit", member });
   };
   const close = () => setDialog(null);
 
-  // 찾은 사람을 고르면 아이디, Slack 사용자 ID, GitHub 아이디를 채운다
+  // 찾은 사람을 고르면 아이디를 채운다
   const pick = (u) => {
-    setInputs((p) => ({
-      ...p,
-      login_id: u.login_id,
-      slack_user_id: u.slack_user_id ?? "",
-      github_login: u.github_login ?? "",
-    }));
+    setInputs((p) => ({ ...p, login_id: u.login_id }));
     setPicked(u.login_id);
     setCandidates([]);
   };
@@ -116,18 +107,9 @@ export default function MembersPage() {
     try {
       let result;
       if (dialog.mode === "invite") {
-        result = await postJson(`/projects/${project.id}/members`, {
-          login_id: inputs.login_id.trim(),
-          roles: inputs.roles,
-          slack_user_id: inputs.slack_user_id.trim() || null,
-          github_login: inputs.github_login.trim() || null,
-        });
+        result = await postJson(`/projects/${project.id}/members`, { login_id: inputs.login_id.trim(), roles: inputs.roles });
       } else {
-        result = await patchJson(`/projects/${project.id}/members/${dialog.member.user_id}`, {
-          roles: inputs.roles,
-          slack_user_id: inputs.slack_user_id.trim(),
-          github_login: inputs.github_login.trim(),
-        });
+        result = await patchJson(`/projects/${project.id}/members/${dialog.member.user_id}`, { roles: inputs.roles });
       }
       setGithubFailures(result?.github_failures ?? []);
       close();
@@ -205,7 +187,7 @@ export default function MembersPage() {
           {githubFailures.map((f) => (
             <p key={f} className={styles.warnText}>{f}</p>
           ))}
-          <p className={styles.warnText}>GitHub 아이디를 확인해 [역할 수정]에서 고치면 다시 초대합니다.</p>
+          <p className={styles.warnText}>계정의 GitHub 아이디가 맞는지 운영 담당자에게 확인을 요청하세요.</p>
         </section>
       )}
 
@@ -250,7 +232,7 @@ export default function MembersPage() {
           <p className={styles.dialogSub}>
             {inviting
               ? "프로젝트에 참여할 팀원과 역할을 지정합니다."
-              : `${dialog.member.name}의 역할, Slack 사용자 ID, GitHub 아이디를 바꿉니다.`}
+              : `${dialog.member.name}의 역할을 바꿉니다.`}
           </p>
           <form className={styles.form} onSubmit={handleSubmit}>
             <div className={styles.field}>
@@ -294,39 +276,16 @@ export default function MembersPage() {
                   </ul>
                 )}
               </div>
-              {inviting && picked && picked === query && (
-                <span className={styles.hint}>
-                  등록된 Slack 사용자 ID와 GitHub 아이디를 채웠습니다. 고치면 이 팀원의 다른 프로젝트에도 같이 바뀝니다.
-                </span>
-              )}
             </div>
             <div className={styles.field}>
               역할 · 여러 개 선택 가능
               <RolePicker value={inputs.roles} onChange={(roles) => setInputs((p) => ({ ...p, roles }))} />
             </div>
-            <label className={styles.field}>
-              Slack 사용자 ID
-              <input
-                value={inputs.slack_user_id}
-                onChange={(e) => setInputs((p) => ({ ...p, slack_user_id: e.target.value }))}
-                placeholder="U로 시작하는 사용자 ID"
-              />
-              <span className={styles.hint}>승인 요청 알림을 받을 계정입니다.</span>
-            </label>
-            <label className={styles.field}>
-              GitHub 아이디
-              <input
-                value={inputs.github_login}
-                onChange={(e) => setInputs((p) => ({ ...p, github_login: e.target.value }))}
-                placeholder="예: octocat"
-              />
-              <span className={styles.hint}>
-                {data.repository
-                  ? `${data.repository} 저장소에 협력자로 초대합니다. GitHub 메일과 Slack으로 초대 안내가 갑니다.`
-                  : "프로젝트 저장소가 생기면 협력자 초대에 씁니다."}
-              </span>
-            </label>
-            {inviting && <p className={styles.hint}>이미 있는 계정만 초대할 수 있습니다. 계정은 운영 담당자가 서버에서 만듭니다.</p>}
+            {inviting && (
+              <p className={styles.hint}>
+                이미 있는 계정만 초대할 수 있습니다. 계정과 Slack·GitHub 아이디는 운영 담당자가 서버에서 등록합니다.
+              </p>
+            )}
             <ErrorBox error={actionError} />
             <div className={styles.buttons}>
               <Button type="button" variant="secondary" onClick={close}>
