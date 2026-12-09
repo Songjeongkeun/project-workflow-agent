@@ -40,6 +40,12 @@ def _answer_text(project, body: str, question: str | None) -> str:
             return f"{q.id}: {body}"  # 에이전트가 정한 답변 형식
     return f"질문: {question}\n답변: {body}"
 
+def _document(body: str):
+    """화면에서 올린 명세서 글을 에이전트가 받는 TXT 파일 모양으로 바꾼다 (원문 그대로, UTF-8)"""
+    raw = body.encode("utf-8")
+    return agent.DocumentInput(text=body.strip(), name="요구사항_명세서.txt", raw=raw,
+                               evidence_offset=len(body) - len(body.lstrip()))
+
 # 화면이 있는 서비스로 보는 말 (제공 환경·프로젝트 유형·기술 스택에서 찾는다)
 UI_WORDS = ("웹", "앱", "모바일", "브라우저", "화면", "프론트", "web", "app", "mobile", "browser",
             "frontend", "react", "vue", "angular", "svelte", "next", "flutter", "android", "ios")
@@ -65,16 +71,21 @@ def plan(inp: dict) -> dict:
     if not new and not inp.get("change_request"):
         raise Exception("새로 반영할 메시지가 없습니다.")
 
-    # (메시지 id, 글, 답한 질문) 순서. 변경 요청은 id와 질문이 없다
-    items = [(m["id"], m["body"], m.get("answers_question")) for m in new]
+    # (메시지 id, 글, 답한 질문, 종류) 순서. 변경 요청은 id와 질문이 없다
+    items = [(m["id"], m["body"], m.get("answers_question"), m.get("kind")) for m in new]
     if inp.get("change_request"):
-        items.append((None, inp["change_request"], None))
+        items.append((None, inp["change_request"], None, "change_request"))
     reply = ""
-    for mid, body, question in items:
-        text = _answer_text(project, body, question)
+    for mid, body, question, kind in items:
+        first = kind == "description" and project.read().initial_input_status == "not_received"
+        # 에이전트는 첫 요구사항을 TXT 파일(DocumentInput)로만 받는다. 글로 넘기면 등록하지 않고 안내만 돌려준다
+        text = _document(body) if first else _answer_text(project, body, question)
         before = _pending(project)
         # user_facing=True: 개발자용 반말·명령어 안내 대신 사용자용 문장으로 답한다. 모델 오류는 예외 → Orbit이 실패로 기록
         reply = project.turn(text, user_facing=True)
+        if first and project.read().initial_input_status == "not_received":
+            # 양식이 맞지 않아 등록되지 않았다. 빈 기획서를 만들지 않고 실패로 알려, 화면에서 명세서를 다시 올리게 한다
+            raise Exception(reply.strip() or "요구사항 명세서를 등록하지 못했습니다.")
         # 에이전트가 예외 없이 '처리 못 한 입력'으로만 남긴 경우도 실패로 본다 (같은 글이 이미 보류 중이면 새로 쌓이지 않는다)
         digest = sha256(text.strip().encode("utf-8")).hexdigest()
         failed = [r for r in _pending(project) if r.id not in {b.id for b in before} or r.digest == digest]
