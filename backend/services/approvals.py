@@ -85,10 +85,10 @@ def decide(conn, req: dict, user_id: int, decision: str, target_hash: str, comme
 def deploy_target_problem(conn, req: dict) -> str | None:
     """G4 승인 전에, 승인 뒤 A05의 push가 거부될 게시 대상인지 미리 본다. 문제 없으면 None.
 
-    workspace를 쓰지 않으면(개발용 임시 에이전트) push를 하지 않으므로 검사하지 않는다.
+    임시 A05(stub)는 push를 하지 않으므로 검사하지 않는다.
     재배포도 push하지 않으므로 저장소가 필요 없다.
     """
-    if req["gate"] != "G4" or not config.USE_WORKSPACE:
+    if req["gate"] != "G4" or config.A05_AGENT != "deployer":
         return None
     run = fetch_one(conn, "select redeploy_of_run_id from runs where id = ?", (req["run_id"],))
     if run and run["redeploy_of_run_id"]:

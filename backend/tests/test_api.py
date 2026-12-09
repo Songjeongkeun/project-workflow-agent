@@ -437,17 +437,25 @@ def test_g4_shows_real_target_and_a05_is_checked(client, monkeypatch):
     assert st["status"] == "failed" and "배포 주소" in st["failure"]["reason"]
 
 
-def test_a05_needs_push_record_when_workspace_is_used(client, monkeypatch):
+def test_a05_needs_push_record_when_real_deployer_is_used(client, monkeypatch):
     pid, rid, kim, choi = _to_g4(client, monkeypatch)
-    monkeypatch.setattr(config, "USE_WORKSPACE", True)  # 실제 에이전트 모드: git_push 기록을 확인한다
-    _approve_g4(client, rid, choi)                       # 임시 A05는 push하지 않는다
+    monkeypatch.setattr(config, "A05_AGENT", "deployer")  # 실제 배포 모드: git_push 기록을 확인한다
+    _approve_g4(client, rid, choi)                         # 테스트의 A05는 임시라 push하지 않는다
     st = ok(client.get(f"/api/projects/{pid}/run", headers=kim))
     assert st["status"] == "failed" and "git_push" in st["failure"]["reason"]
 
 
+def test_stub_a05_skips_push_record_check(client, monkeypatch):
+    pid, rid, kim, choi = _to_g4(client, monkeypatch)
+    monkeypatch.setattr(config, "A05_AGENT", "stub")
+    monkeypatch.setattr(config, "USE_WORKSPACE", True)  # workspace 설정과 상관없이 임시 A05는 검사하지 않는다
+    _approve_g4(client, rid, choi)
+    assert ok(client.get(f"/api/projects/{pid}/run", headers=kim))["status"] == "done"
+
+
 def test_g4_cannot_be_approved_without_valid_repository(client, monkeypatch):
     pid, rid, kim, choi = _to_g4(client, monkeypatch)
-    monkeypatch.setattr(config, "USE_WORKSPACE", True)  # 실제 에이전트 모드에서만 push를 하므로 검사한다
+    monkeypatch.setattr(config, "A05_AGENT", "deployer")  # 실제 배포 모드에서만 push를 하므로 검사한다
     # 저장소 설정이 빈 서버에서 만든 G4 요청
     with get_connection() as conn:
         conn.execute(
@@ -480,7 +488,7 @@ def test_redeploy_tells_a05_to_skip_push(client, monkeypatch):
         return stubs.deploy(ctx, sha)
 
     monkeypatch.setitem(AGENTS, "deploy", deploy)
-    monkeypatch.setattr(config, "USE_WORKSPACE", True)  # 재배포는 push 기록이 없어도 된다 (deploy_local 기록은 필요)
+    monkeypatch.setattr(config, "A05_AGENT", "deployer")  # 재배포는 push 기록이 없어도 된다 (deploy_local 기록은 필요)
     new_rid = ok(client.post(f"/api/runs/{rid}/redeploy", headers=choi), 201)["run_id"]
     _approve_g4(client, new_rid, choi)
     assert seen["redeploy"] is True

@@ -306,12 +306,12 @@ def _deploy_problem(conn, run: dict, out: dict) -> str | None:
     if target.get("url") and (out.get("deployment_url") or "").rstrip("/") != target["url"].rstrip("/"):
         return f"배포 주소가 승인한 테스트 환경({target['url']})과 다릅니다."
 
-    # 4. 실제로 workspace 서버로 올리고(git_push) 띄웠는가(deploy_local). 재배포는 올리지 않는다
-    if config.USE_WORKSPACE:
+    # 4. 실제로 올리고(git_push) 띄웠는가(deploy_local). 재배포는 올리지 않는다. 임시 A05는 둘 다 하지 않는다
+    if config.A05_AGENT == "deployer":
         if not run["redeploy_of_run_id"] and not _tool_succeeded(conn, run, "git_push"):
-            return "workspace 서버로 게시(git_push)한 기록이 없습니다."
+            return "게시(git_push)한 기록이 없습니다."
         if not _tool_succeeded(conn, run, "deploy_local"):
-            return "workspace 서버로 배포(deploy_local)한 기록이 없습니다."
+            return "배포(deploy_local)한 기록이 없습니다."
     return None
 
 
