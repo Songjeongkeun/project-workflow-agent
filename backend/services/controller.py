@@ -191,6 +191,12 @@ def _feedback(conn, run: dict) -> list[str]:
         )
         out += [f"개발 담당 요청: {m['body']}" for m in asked]
         sha, results = _last_pre_results(conn, run)
+        # 마지막 검사가 A03이 마지막으로 끝나기 전이면, 그 실패는 이미 고친 것이다
+        # (예: 검사 실패 → A03 수정 → 계획 밖 변경으로 G3 반려 → 다시 A03)
+        tested = fetch_one(conn, "select max(created_at) as t from test_results where run_id = ? and phase = 'pre' and sha = ?",
+                           (run["id"], sha))
+        if not tested or not tested["t"] or tested["t"] <= since:
+            results = []
         # 사람이 직접 확인해 통과로 바꾼 조건은 고칠 것이 아니다. 필수가 아닌 조건은 표시해 필수부터 고치게 한다
         confirmed = confirmed_ids(conn, run["id"], sha)
         required = _required_ids(conn, run) if results else set()

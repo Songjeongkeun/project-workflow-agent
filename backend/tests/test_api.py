@@ -968,3 +968,15 @@ def test_voided_run_commit_is_reset(client, monkeypatch):
         update(conn, "runs", rid, status="running", current_step="A03")
     controller.advance(rid)
     assert gitops.git(root, "rev-parse", "HEAD") == base and not (root / "old.txt").exists()
+
+
+def test_feedback_skips_test_failures_already_fixed(client, monkeypatch):
+    """A03이 검사 실패를 고친 뒤 G3 반려로 다시 개발하면, 그 전 검사의 실패는 다시 넘기지 않는다."""
+    pid, rid, kim, park = _failed_run(client, monkeypatch)
+    with get_connection() as conn:
+        run = {**controller.get_run(conn, rid), "current_step": "A03"}
+        assert any("실패" in f for f in controller._feedback(conn, run))  # 검사 뒤 처음 다시 개발: 실패를 넘긴다
+
+        # A03이 고쳐 새 후보를 만들었다 (그 뒤 G3 반려로 다시 A03)
+        controller._add_step(conn, run, "A03", "completed", "수정")
+        assert not any("실패" in f for f in controller._feedback(conn, run))
