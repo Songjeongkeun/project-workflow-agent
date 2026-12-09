@@ -305,7 +305,14 @@ function G4({ data }) {
             {g4.results.map((r) => (
               <tr key={r.ac_id}>
                 <td className={styles.strong}>{r.ac_id}</td>
-                <td className={r.result === "fail" ? styles.failText : ""}>{RESULT_LABEL[r.result]}</td>
+                {r.confirmed ? (
+                  // 검사는 실패했지만 개발 담당이 직접 확인해 통과로 본 조건 (누가 왜 했는지는 테스트 화면에 있다)
+                  <td className={styles.byHandText}>
+                    직접 확인함 <small>검사 결과는 실패</small>
+                  </td>
+                ) : (
+                  <td className={r.result === "fail" ? styles.failText : ""}>{RESULT_LABEL[r.result]}</td>
+                )}
               </tr>
             ))}
           </tbody>
