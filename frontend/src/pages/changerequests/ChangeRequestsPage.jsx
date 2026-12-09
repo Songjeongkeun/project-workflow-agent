@@ -4,6 +4,7 @@ import { postJson } from "../../api/client";
 import useApi, { POLL_MS } from "../../hooks/useApi";
 import Button from "../../components/button/Button";
 import Empty from "../../components/empty/Empty";
+import Scene from "../../components/scene/Scene";
 import ErrorBox from "../../components/errorbox/ErrorBox";
 import Loading from "../../components/loading/Loading";
 import Modal from "../../components/modal/Modal";
@@ -84,7 +85,7 @@ export default function ChangeRequestsPage() {
       />
       {!list && (listError ? <ErrorBox error={listError} /> : <Loading />)}
       {list && list.change_requests.length === 0 && (
-        <Empty title="변경 요청이 없습니다" description="확정한 기획을 바꾸려면 [변경 요청 등록]을 누르세요." />
+        <Empty picture={<Scene thing="changes" />} title="변경 요청이 없습니다" description="확정한 기획을 바꾸려면 [변경 요청 등록]을 누르세요." />
       )}
       {list && list.change_requests.length > 0 && (
         <>
@@ -109,7 +110,7 @@ export default function ChangeRequestsPage() {
           </div>
           {detail?.to_version && (
             <div className={styles.after}>
-              <Button variant="secondary" to={`/projects/${project.id}/planning`}>
+              <Button variant="secondary" to={`/projects/${project.id}/agents/A01`}>
                 기획서 v{detail.to_version} 검토
               </Button>
             </div>

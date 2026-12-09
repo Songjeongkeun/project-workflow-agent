@@ -1,13 +1,13 @@
-.page { padding: 32px 40px; display: flex; flex-direction: column; gap: 24px; }
+.page { width: 100%; max-width: 1256px; margin: 0 auto; padding: clamp(32px, 4.5vw, 70px) clamp(18px, 4.2vw, 64px) 48px; display: flex; flex-direction: column; gap: 22px; }
 
 /* 대기 중: 열 폭은 피그마 비율 (300 / 350 / 120 / 200 / 나머지) */
 .table th:nth-child(1) { width: 27%; }
 .table th:nth-child(2) { width: 31%; }
 .table th:nth-child(3) { width: 11%; }
 .table th:nth-child(4) { width: 18%; }
-.table td { height: 98px; }
+.table td { height: 64px; }
 .strong { color: var(--text) !important; font-weight: 700; }
-.go { color: var(--muted); white-space: nowrap; }
+.go { color: var(--primary); font-weight: 600; white-space: nowrap; }
 .go:hover { color: var(--primary); }
 .note { margin: -8px 0 0; color: var(--muted); font-size: 13px; line-height: 21px; }
 
@@ -24,6 +24,6 @@
 
 /* 휴대폰 폭 */
 @media (max-width: 768px) {
-  .page { padding: 16px; }
+  .page { padding: 20px 16px 32px; }
   .table td { height: auto; }
 }

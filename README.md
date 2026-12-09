@@ -1,10 +1,13 @@
 # Orbit: 프로젝트 진행 지원 AI 에이전트
 
-기획(A01) → 화면 설계(A02) → 개발(A03) → 테스트(A04) → 배포(A05)를 에이전트가 맡고,
-사람은 승인 지점(G1~G4)에서 확인하는 서비스입니다. 기준 문서는 이 폴더의 docx 6개입니다.
+기획(A01) → 화면 설계(A02) → 개발(A03) → 테스트(A04) → QA(A06) → 배포(A05)를 에이전트가 맡고,
+사람은 승인 지점(G1~G4)에서 확인하는 서비스입니다. QA는 번호만 A06이고 테스트와 배포 승인 사이에 들어갑니다 (아래 "QA 에이전트").
 
-지금은 **서버와 화면의 뼈대**만 있습니다. 에이전트 자리에는 정해진 결과를 바로 돌려주는 임시 구현이 들어 있어,
-에이전트 없이도 G1~G4 전체 흐름을 화면에서 끝까지 돌려볼 수 있습니다.
+에이전트 여섯 개가 모두 연결되어 있고, `.env`에서 에이전트마다 임시 구현(stub)과 실제 구현 중 하나를 고릅니다.
+아무것도 설정하지 않으면 모두 임시 구현이라, 키 없이도 G1~G4 전체 흐름을 화면에서 끝까지 돌려볼 수 있습니다.
+
+기준 문서는 이 폴더의 docx 6개입니다. v2.0은 처음 계획을 적은 것이고, v2.1은 지금 코드에 맞게 고친 것입니다.
+v2.1에서 `(계획)`이 붙은 내용은 아직 만들지 않은 계획입니다. v2.0과 달라진 큰 줄기는 맨 아래 "문서와 다르게 정한 것"에 적었습니다.
 
 코드는 수업에서 배운 방식에 맞췄습니다.
 - 서버: FastAPI + `sqlite3`(직접 SQL), 오류는 `HTTPException`, 실행 제어는 LangGraph `StateGraph`
@@ -14,37 +17,61 @@
 
 ```
 backend/                  FastAPI 서버
-  main.py                 app = FastAPI(...), 라우터 연결, 시작할 때 init_db()
-  config.py               설정 (.env에서 읽는다)
+  main.py                 app = FastAPI(...), 라우터 연결, 시작할 때 init_db(), 백그라운드 작업자 2개
+  config.py               설정 (저장소 맨 위의 .env에서 읽는다)
   db.py                   get_connection(), 테이블 만들기(create table ...), 조회·저장 도우미
-  routers/                API 28개 (auth, projects, planning, runs, approvals, changes)
+  security.py             비밀번호 해시와 로그인 토큰
+  routers/                API 40개 (auth, projects, planning, runs, approvals, changes)
   services/               DB 작업과 흐름
-    planning.py           대화 접수, A01 실행, G1 확정, 변경 요청 분석
-    controller.py         ★ LangGraph 실행 제어기: A02 → G2 → A03 → (G3) → A04 → G4 → A05 → 배포 후 검사
+    planning.py           명세서·대화 접수, A01 실행, G1 확정, 변경 요청 분석
+    controller.py         ★ LangGraph 실행 제어기: A02 → G2 → A03 → (G3) → A04 → A06 → G4 → A05(배포·응답 확인)
     approvals.py          승인 요청과 결정
+    jobs.py               에이전트를 백그라운드 스레드에서 돌린다
+    agent_screen.py       에이전트 화면 여섯 개에 줄 데이터
+    views.py              실행 상태 조회 모양
+    notify.py             Slack 알림과 Notion 게시를 쌓고 보낸다
+    notion_docs.py        Notion 페이지 내용
+    publish.py            에이전트별 결과를 GitHub 브랜치로 올린다 (선택)
+    members.py, artifacts.py, sessions.py
   agents/
     schemas.py            ★ 에이전트 입출력 모양 (TypedDict)
     stubs.py              임시 에이전트
     __init__.py           ★ 어떤 에이전트를 쓸지 고르는 곳 (AGENTS)
+    a01_planner.py ~ a06_qa.py   실제 에이전트를 서버에 맞춰 부르는 연결 코드
+    planning_agent/       A01 실제 에이전트 (팀원 코드, 폴더 구조 그대로)
+    design_agent/         A02 실제 에이전트 (화면 계획은 Claude, Figma 작업은 Codex)
+    code_agent/           A03 실제 에이전트
+    A04/                  A04 실제 에이전트 (배포 전 검사)
+    qa_agent/             A06 실제 에이전트 (feature/QA-agent 브랜치에서 가져옴: 탐색 QA, 보안 검사)
+  integrations/           GitHub, Slack, Notion, Figma, workspace 서버 호출
+  workspace_server/       ★ 파일 작업·명령·커밋·게시·배포를 검사한 뒤 대신 하는 MCP 서버
+  scripts/                Slack·Notion 연결 확인
   seed_demo.py            팀원 계정과 예시 프로젝트 만들기
   create_user.py          계정 만들기
-  tests/test_api.py       API 전체 흐름 테스트
+  tests/                  API 전체 흐름, 알림, workspace 서버, 브랜치 게시, 에이전트 화면, A02 CSS
 frontend/                 React + Vite (JavaScript)
   src/
     main.jsx, App.jsx     시작점, createBrowserRouter로 화면 연결
     api/client.js         서버 요청 함수 (API_URL = "/api")
     context/AuthContext.jsx  로그인 상태 (AuthProvider)
     hooks/useApi.js       조회 + 3초마다 다시 조회하는 커스텀 Hook
+    utils/agents.js       단계 이름, 지금 일이 있는 단계 고르기
     components/           공통 컴포넌트 (폴더마다 X.jsx + X.module.css)
-    layouts/              왼쪽 메뉴, 프로젝트 메뉴와 위쪽 표시줄 (Outlet)
-    pages/                화면 10개 + NotFound
-    index.css             :root 색 변수 (Figma에 맞출 때 여기부터 바꾼다)
-data/                     DB와 산출물 파일 (git에 넣지 않는다)
+      topbar/             위쪽 줄 (프로젝트 메뉴, 결재 대기, 사용자)
+      orbit/              그 아래 다섯 단계 줄
+      agent/              에이전트 화면이 같이 쓰는 부품 (대화, 입력창, 결정 상자, 완료 조건 목록)
+    layouts/              위쪽 줄과 단계 줄을 두르는 틀 (Outlet)
+    pages/                화면 12개 + NotFound
+      agent/              기획·화면 설계·개발·테스트·배포 화면
+    index.css             :root 색 변수 (색을 바꿀 때 여기부터 바꾼다)
+docs/                     코드 안내서, 설계 문서 그림 원본(figures/)
+data/                     DB, 산출물, 작업 공간, 배포 폴더, 에이전트 상태 (git에 넣지 않는다)
+.env.example              설정 예시. 복사해서 .env를 만든다
 ```
 
 ## 처음 실행
 
-필요한 것: Python 3.12, Node.js 20 이상.
+필요한 것: Python 3.12, Node.js 20 이상. 임시 에이전트만 쓸 때는 이것으로 충분합니다.
 
 1. 서버 준비 (backend 폴더에서)
 
@@ -97,7 +124,7 @@ npm run dev
 
 브라우저에서 http://localhost:5173 을 엽니다. `/api` 요청은 Vite가 8000번 서버로 넘깁니다 (vite.config.js).
 
-새 계정은 운영 담당자가 서버에서 만듭니다 (회원가입 화면과 API는 없다):
+새 계정은 운영 담당자가 서버에서 만듭니다 (회원가입 화면과 API는 없다). `--slack`과 `--github`로 Slack 사용자 ID와 GitHub 아이디를 같이 넣을 수 있습니다.
 
 ```bash
 python create_user.py kim --name 김기획
@@ -105,13 +132,59 @@ python create_user.py kim --name 김기획
 
 ## 흐름 한 번 돌려보기
 
-아무 팀원 계정으로 로그인해도 됩니다 (모두 네 역할을 가지고 있다).
+아무 팀원 계정으로 로그인해도 됩니다 (모두 네 역할을 가지고 있다). 임시 에이전트 기준입니다.
 
-1. 회의실 예약 프로젝트 → **대화**에서 만들 서비스를 설명합니다.
-2. 임시 A01이 "주로 쓰는 사람"을 묻습니다. 답하면 기획서 v2가 나오고 **기획서**에서 [승인](G1)할 수 있습니다.
-3. 실행 상태에서 [범위 확인] → 결재 대기에서 G2 승인(또는 의견을 적고 반려).
-4. 결재 대기에서 G4 승인 → 배포와 배포 후 검사까지 끝나고 **완료**가 됩니다.
-5. **실행 기록**에서 추적 경로·검사 결과·승인 이력을, **변경 요청**에서 확정 뒤 변경과 영향 범위를 볼 수 있습니다.
+1. 프로젝트 목록에서 회의실 예약 프로젝트를 열거나 [새 프로젝트]로 만들면 **기획** 화면이 열립니다. 요구사항 명세서(txt)를 올립니다. 양식은 같은 화면의 [빈 양식 받기]로 받습니다.
+2. 임시 A01이 "주로 쓰는 사람"을 묻습니다. 오른쪽 대화에 답하면 기획서 v2가 나오고 [기획서 확정](G1)을 누를 수 있습니다. 확정 전에는 대화로 고칠 내용을 말해 초안을 다듬습니다.
+3. **화면 설계**에서 그릴 화면을 보고 [이대로 그리기] → 화면이 나오면 [화면 승인](G2). 고칠 곳이 있으면 화면을 고르고 수정 요청을 보냅니다.
+4. **개발**과 **테스트**가 이어서 돌고, 검사를 통과하면 **배포**에서 [배포 승인](G4) → 배포하고 서비스가 응답하는지 확인하면 완료입니다.
+5. 위쪽 줄의 **실행 기록**에서 추적 경로·검사 결과·승인 이력을, **변경 요청**에서 확정 뒤 변경과 영향 범위를 봅니다.
+
+위쪽 줄 아래의 다섯 단계 줄에서 어느 단계가 일하는 중이고 누구의 승인을 기다리는지 볼 수 있습니다.
+
+## 실제 에이전트 켜기
+
+저장소 맨 위에 `.env`를 만들고(`.env.example` 참고) 켜려는 에이전트의 값을 넣습니다. 비워 두면 임시 구현입니다.
+
+| 설정 | 값 | 더 필요한 것 |
+|---|---|---|
+| `ORBIT_A01_AGENT` | `planning_agent` | `OPENAI_API_KEY`와 `openai` 패키지. 기획서 PDF를 만들려면 LibreOffice |
+| `ORBIT_A02_AGENT` | `design_agent` | `ANTHROPIC_API_KEY`, Codex CLI 로그인과 Figma MCP 연결 (`backend/agents/design_agent/README.md`) |
+| `ORBIT_A03_AGENT` | `code_agent` | `ANTHROPIC_API_KEY` |
+| `ORBIT_A04_AGENT` | `test_agent` | `ANTHROPIC_API_KEY`. 배포 전 검사. 배포 뒤에는 A05가 첫 화면과 `/version` 커밋을 확인 |
+| `ORBIT_A05_AGENT` | `deployer` | Docker, `GITHUB_TOKEN`(또는 `GITHUB_PUSH_TOKEN`), 배포 저장소 설정 |
+| `ORBIT_A06_AGENT` | `qa_agent` | Docker, Codex CLI 로그인, Node.js의 `npx`와 Playwright 브라우저, `reportlab`, Issues 쓰기 권한이 있는 GitHub 토큰. 보안 검사는 `osv-scanner`가 있을 때만 |
+
+- A01은 OpenAI `gpt-6-luna`로 고정입니다 (planning_agent가 모델을 비교해 고른 운영 모델).
+- A02·A03·A04는 Claude입니다. 기본은 `claude-sonnet-5-5`이고 A04만 `claude-opus-5-5`입니다 (`ANTHROPIC_MODEL`, A04는 `ORBIT_A04_MODEL`로 바꾼다). A05는 모델을 쓰지 않습니다.
+- 실제 에이전트는 오래 걸리므로 백그라운드에서 돌고, 화면은 3초마다 다시 조회합니다. 동시에 도는 수는 `ORBIT_AGENT_WORKERS`(기본 2)입니다.
+- 그 밖의 선택 기능 (기본은 모두 꺼짐)
+
+| 설정 | 켜면 |
+|---|---|
+| `ORBIT_NOTIFY_ENABLED` | Slack 알림과 Notion 게시를 실제로 보낸다. Slack·Notion 토큰과 Node.js(npx)가 필요 |
+| `ORBIT_CREATE_REPOSITORY` | 프로젝트를 만들 때 GitHub 저장소를 만들고 멤버를 협력자로 초대한다 |
+| `ORBIT_PUBLISH_BRANCHES` | 단계가 끝날 때마다 결과를 에이전트별 브랜치(`A01/planning_agent` ~ `A05/deployer`)에 올린다. G4 승인과 상관없이 올라간다 |
+| `ORBIT_USE_WORKSPACE` | A04·A05가 workspace 서버를 HTTP로 거친다. 끄면 같은 검사 함수를 서버 안에서 바로 부른다 |
+| `ORBIT_USE_CONTAINER`, `ORBIT_A04_USE_CONTAINER` | 생성한 코드의 명령과 테스트를 `orbit-runner` 컨테이너에서 실행한다. 끄면 서버에서 바로 실행한다 |
+
+설정 이름과 기본값 전체는 `backend/config.py`에 있고, `.env.example`에 모두 설명과 함께 적어 두었습니다.
+
+### workspace 서버
+
+`ORBIT_USE_WORKSPACE=true`일 때는 workspace 서버를 따로 켜야 합니다 (backend 폴더, 가상환경을 켠 상태). 주소는 `127.0.0.1:8100/mcp`입니다.
+
+```bash
+python -m workspace_server
+```
+
+도구는 `list_files`, `read_file`, `write_file`, `run_command`, `git_diff`, `git_commit`, `git_push`, `deploy_local` 여덟 개이고, 에이전트마다 쓸 수 있는 도구가 정해져 있습니다 (`workspace_server/guards.py`).
+`git_push`와 `deploy_local`은 G4 승인이 난 실행의 A05만 쓸 수 있습니다. A03은 지금 이 서버를 거치지 않고 작업 공간(`data/projects/`)에 직접 쓰고 커밋합니다.
+
+### 운영 서버
+
+내부 서버에서는 `npm run build`로 만든 `frontend/dist`를 nginx가 80번 포트로 내주고 `/api`를 8000번 서버로 넘깁니다.
+API 서버와 workspace 서버는 systemd 서비스(`orbit-api`, `orbit-workspace`)로 켭니다. 서버에는 Vite가 없으므로 `dist`는 PC에서 빌드해 올립니다.
 
 ## 에이전트 붙이기 (팀원용)
 
@@ -122,10 +195,11 @@ python create_user.py kim --name 김기획
 | A01 기획 | `plan(inp)` | PlanningInput → PlanningOutput |
 | A02 화면 설계 | `propose_scope(ctx)`, `design(ctx)` | RunContext → FigmaScope, DesignOutput |
 | A03 개발 | `develop(ctx)` | RunContext → DevelopOutput (`out_of_plan`이 있으면 G3를 거친다) |
-| A04 테스트 | `test(ctx, phase, sha, url)` | RunContext → TestOutput |
+| A04 테스트 | `test(ctx, phase, sha, url)`, `answer(question, report)` | RunContext → TestOutput, 검사 결과에 대한 질문 → 답 |
 | A05 배포 | `deploy(ctx, sha)` | RunContext → DeployOutput |
+| A06 QA | `qa(ctx, sha)` | RunContext → QAOutput (결함이 있어도 실패로 보지 않는다) |
 
-2. 같은 모양으로 함수를 만들고 `agents/__init__.py`의 `AGENTS`에서 해당 줄만 바꿉니다.
+2. 같은 모양으로 함수를 만들고 `agents/__init__.py`에서 설정 값에 따라 `AGENTS`의 해당 자리에 넣습니다 (`a01_planner.py` ~ `a06_qa.py`가 예시).
    LangGraph로 만들었다면 `graph.invoke(...)` 결과에서 필요한 키를 꺼내 dict로 돌려주면 됩니다.
 3. 에이전트는 DB를 건드리지 않습니다. 결과만 돌려주면 버전·해시·승인 요청·기록은 서버가 만듭니다.
    실패하면 `raise Exception("이유")`. 실행이 실패로 기록되고 담당 역할에게 [다시 시도]가 보입니다.
@@ -135,12 +209,35 @@ python create_user.py kim --name 김기획
 
 `services/controller.py`의 `build_run_graph()`가 그래프를 만듭니다.
 
-- 노드: `A02_scope`, `A02`, `G2`, `A03`, `G3`, `A04`, `G4`, `A05`, `A04_post` (단계 하나 = 노드 하나)
+- 노드: `A02_scope`, `A02`, `G2`, `A03`, `G3`, `A04`, `A06`, `G4`, `A05` (단계 하나 = 노드 하나)
 - 상태: `RunState(TypedDict)` = `run_id`, `step`(다음 단계), `stop`(멈춘 이유)
 - `START`에서 DB의 `runs.current_step`을 보고 시작 노드를 고르고(`add_conditional_edges`),
   각 노드 뒤에서는 `stop`이 있으면 `END`, 없으면 `step`의 노드로 갑니다.
-- 승인 지점(G2·G4)에서는 승인 요청을 만들고 멈춥니다. 사람이 승인하면 그 단계부터 그래프를 다시 실행합니다.
-- 테스트가 실패하면 A03으로 돌아가고, `ORBIT_FIX_RETRY_LIMIT`(기본 5)회에 닿으면 멈춥니다.
+- 승인 지점에서는 승인 요청을 만들고 그래프를 끝냅니다. 사람이 승인하면 그 단계부터 그래프를 다시 실행합니다.
+  반려하면 G2는 A02로, G3·G4는 A03으로 돌아갑니다.
+- A03으로 돌아올 때 고칠 것(반려 의견, 실패한 완료 조건, 개발 담당 요청)이 있으면 코드를 처음부터 다시 쓰지 않고
+  code_agent의 `revise_code`로 있는 파일에서 고칠 곳만 고칩니다. 새 파일이 필요해 아무것도 못 고치면 이유와 함께 실패합니다.
+- 화면이 없는 프로젝트는 A02와 G2를 건너뜁니다. G3는 A03이 계획에 없던 파일을 바꿨을 때만 엽니다.
+- 테스트가 실패하면 실행이 멈춥니다. 개발 담당이 [다시 개발]을 누르면 A03부터 다시 하고, 직접 확인한 조건은 이유를 적고 통과로 바꿀 수 있습니다.
+  실패 횟수가 `ORBIT_FIX_RETRY_LIMIT`(기본 5)에 닿으면 한도에 닿았다고 알리고, 다시 개발을 누르면 횟수를 0부터 다시 셉니다.
+- 변경 요청을 등록하면 진행 중인 실행은 무효가 되고, 기획서를 다시 확정한 뒤 새 실행이 시작됩니다.
+
+## QA 에이전트 (A06)
+
+실행 흐름에 연결했습니다. 연결 코드는 `backend/agents/a06_qa.py`이고, 검사 도구는 `backend/agents/qa_agent/`(`feature/QA-agent` 브랜치)를 고치지 않고 부릅니다.
+v2.1 문서에는 아직 `(계획)`으로 적혀 있습니다(02 1.6, 05 SCR-015).
+
+- **위치**: A04 테스트를 통과한 다음, G4 배포 승인 앞입니다. 순서는 `A04 → A06 → G4 → A05`이고, A01~A05 번호는 그대로 둡니다.
+- **하는 일**: A04가 검사한 커밋을 QA 전용 Docker Compose 프로젝트(`orbit-qa-p{번호}`, 포트 `ORBIT_QA_PORT_BASE`+번호)로 띄웁니다.
+  `backend/agents/qa_agent/exploratory_test/main.py`가 Codex와 Playwright MCP로 화면을 눌러 보며 1차 탐색과 2차 요구사항 확인을 하고, 끝나면 QA 환경을 내립니다.
+  `osv-scanner`가 있으면 잠금 파일의 의존성도 검사합니다. QA 도구에는 Orbit의 토큰·키 환경 변수를 넘기지 않습니다.
+- **결함이 나오면**: 실행을 멈추지 않습니다. 결함(FAIL)마다 Orbit의 GitHub 연결(REST API)로 프로젝트 저장소에 이슈를 남기고 G4로 넘어갑니다.
+  같은 커밋·같은 결함은 이슈 본문의 표시로 찾아 다시 만들지 않습니다. 배포 담당이 G4에서 결함 수, 이슈 링크, 보안 검사 상태를 보고 승인이나 반려를 정합니다.
+  반려하면 A03으로 돌아가고, 고친 커밋은 A04와 A06을 다시 거칩니다.
+- **실패하면**: QA 환경이 뜨지 않거나 도구가 멈추면 실행이 실패로 멈추고, 개발 담당이 [다시 시도]를 누르면 A06부터 다시 합니다.
+- **화면**: 단계 줄의 테스트와 배포 사이에 QA 화면이 있습니다. 결함 목록, 이슈 링크, 단계별 통과·실패 수, QA 보고서(PDF)를 봅니다. 배포 화면과 G4 승인 상세에도 결과가 나옵니다.
+- **QA 브랜치와 다르게 정한 것**: 이슈는 `gh` 대신 Orbit의 GitHub 토큰으로 올립니다. `can_open_g4()`(결함 0건이어야 G4)는 쓰지 않습니다.
+- **시간과 비용**: 1차·2차 각각 최대 `ORBIT_QA_TIMEOUT`초(기본 30분)이고, Codex(OpenAI 계정)를 씁니다.
 
 ## 테스트
 
@@ -150,6 +247,20 @@ cd backend
 
 ```bash
 pytest -q
+```
+
+테스트는 `.env`와 상관없이 임시 에이전트로 돕니다 (`backend/tests/conftest.py`).
+
+에이전트 폴더 자체 테스트는 그 폴더 안에서 `--confcutdir .`를 붙여 돌립니다.
+붙이지 않으면 pytest가 상위의 `backend/agents/__init__.py`를 먼저 불러와 `backend`가 import 경로 맨 앞에 오고,
+에이전트의 `main.py` 대신 Orbit의 `main.py`가 잡힙니다.
+
+```bash
+cd backend/agents/code_agent
+```
+
+```bash
+python -m pytest -q tests --confcutdir .
 ```
 
 ```bash
@@ -162,22 +273,34 @@ npm run build
 
 ## 문서와 다르게 정한 것 (팀 확인 필요)
 
+아래는 지금 코드가 처음 문서(v2.0)와 다른 큰 줄기입니다. v2.1 문서에는 이 내용을 반영했습니다.
+
+- **화면 구조 (05)**: 왼쪽 메뉴와 대화·기획서 검토·실행 상태 화면 대신, 위쪽 줄과 다섯 단계 줄, 에이전트 화면 다섯 개를 씁니다. 승인도 승인 상세가 아니라 각 에이전트 화면에서 합니다.
+- **기획 입력 (01, 02)**: 대화로 설명하는 대신 요구사항 명세서 txt를 올려 시작하고, 초안이 나온 뒤 대화로 다듬습니다.
+- **테스트 실패 (01, 02)**: 개발과 테스트를 자동으로 반복하지 않고, 실패할 때마다 멈춰 사람이 고릅니다.
+- **화면 설계 도구 (02, 04)**: Figma 작업은 Claude Code가 아니라 Codex가 합니다. 디자인 기준 CSS 올리기와 화면 수정 요청이 생겼습니다.
+- **배포 (02, 04)**: A05가 같은 서버에서 Docker Compose로 띄웁니다 (`deploy_local`).
+- **아직 없는 것**: Notion 일정 표, 생성 프로젝트의 `docs` 폴더 커밋, 뼈대 생성 단계, 배포된 주소에서 완료 조건을 다시 검사하는 E2E 검사.
+
 06 데이터 모델에 아래 필드를 더했습니다 (06 4장: 필드가 더 필요하면 문서를 함께 고친다).
 
 | 테이블 | 더한 것 | 이유 |
 |---|---|---|
 | auth_sessions (새 테이블) | 토큰 해시, 만료, 로그아웃 시각 | 07 7장의 토큰 로그인과 로그아웃 |
+| agent_messages (새 테이블) | 프로젝트, 실행, 에이전트, 보낸 사람, 내용 | 에이전트 화면의 대화 |
+| test_overrides (새 테이블) | 실행, 완료 조건, 커밋, 바꾼 사람, 이유 | 실패한 조건을 사람이 직접 확인해 통과로 바꾼 기록 |
+| notion_pages (새 테이블) | 프로젝트, 문서 종류, Notion 페이지 ID와 주소 | 문서마다 페이지 하나를 만들고 그 뒤로는 내용을 바꾼다 (02 4.6) |
+| users | `github_login` | 프로젝트 저장소의 협력자로 초대한다 |
+| projects | `repository` | 프로젝트마다 만든 GitHub 저장소 |
 | questions | `required`, 상태 `dropped` | 필수 질문만 G1을 막는다. 다시 정리했더니 더 묻지 않게 된 질문을 닫는다 |
 | approval_requests | `detail` | 승인 상세 화면의 G2·G3·G4 내용 |
 | change_requests | `source_message_id` | 추적 경로 5 (변경 요청 → 원문 메시지) |
 | runs | `candidate_sha`, `failure`, `waiting_input` | 후보 커밋(G3·A04 대상), 실패 이유, 범위 확인 대기 내용 |
-| run_steps | `links` | 실행 상태의 단계별 산출물 링크 |
+| run_steps | `links` | 단계별 산출물 링크 |
 | notifications | 상태 `pending`, `payload`, `attempts`, `next_try_at`, `last_error`, `sent_at` | 알림을 먼저 쌓아 두고 따로 보내며, 실패하면 간격을 두고 다시 보낸다 (04 7.5) |
-| notion_pages (새 테이블) | 프로젝트, 문서 종류, Notion 페이지 ID와 주소 | 문서마다 페이지 하나를 만들고 그 뒤로는 내용을 바꾼다 (02 4.6) |
 
 - 오류 응답은 FastAPI 기본 모양 `{"detail": "메시지"}`입니다 (07 명세의 `{error: {code, message}}` 대신).
-- 에이전트는 요청 안에서 바로 실행합니다 (예: 메시지를 보내면 A01이 끝난 뒤 응답). 실제 에이전트가 오래 걸리면
-  FastAPI `BackgroundTasks`나 작업 큐로 옮길 자리입니다. 화면은 이미 3초마다 다시 조회합니다.
+- API는 문서의 28개에서 40개로 늘었습니다. 늘어난 것은 에이전트 화면 조회, 명세서 파일 올리기, 기획서 PDF, A03 수정 요청, A04 질문·다시 검사·통과 처리, Slack 다시 알리기, CSS 올리기, 화면 그림과 코드 보기입니다.
 - Slack 알림과 Notion 게시는 `services/notify.py`가 `notifications`에 쌓고, 서버의 백그라운드 작업자가 MCP로 보냅니다.
   `.env`의 `ORBIT_NOTIFY_ENABLED=true`일 때만 실제로 보냅니다. 연결 확인: `python scripts/slack_check.py`, `python scripts/notion_check.py`
 - Notion은 프로젝트 페이지 아래에 기획서와 완료 조건, 기술 명세, 검사 결과, 배포 기록 페이지를 하나씩 두고 내용을 바꿔 갑니다.

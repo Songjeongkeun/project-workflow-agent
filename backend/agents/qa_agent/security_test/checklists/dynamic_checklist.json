@@ -1,0 +1,134 @@
+{
+    "items": [
+        {
+            "id": "DAST-01-01",
+            "test_name": "비로그인 접근 제한",
+            "description": "비로그인 상태에서 보호된 기능 접근 제한 여부"
+        },
+        {
+            "id": "DAST-01-02",
+            "test_name": "잘못된 인증 정보",
+            "description": "잘못된 계정 정보 입력 시 인증 거부 여부"
+        },
+        {
+            "id": "DAST-01-03",
+            "test_name": "계정 정보 노출",
+            "description": "인증 실패 메시지의 불필요한 계정 정보 노출 여부"
+        },
+        {
+            "id": "DAST-01-04",
+            "test_name": "반복 로그인 제한",
+            "description": "허가된 범위 내 반복 로그인 실패에 대한 제한 여부"
+        },
+        {
+            "id": "DAST-01-05",
+            "test_name": "비밀번호 정책 적용",
+            "description": "정책에 맞지 않는 비밀번호 등록 제한 여부"
+        },
+        {
+            "id": "DAST-01-06",
+            "test_name": "로그아웃 처리",
+            "description": "로그아웃 이후 보호된 기능 접근 제한 여부"
+        },
+        {
+            "id": "DAST-02-01",
+            "test_name": "관리자 기능 접근",
+            "description": "일반 사용자의 관리자 기능 접근 제한 여부"
+        },
+        {
+            "id": "DAST-02-02",
+            "test_name": "사용자별 데이터 분리",
+            "description": "다른 테스트 계정 데이터의 접근 제한 여부"
+        },
+        {
+            "id": "DAST-02-03",
+            "test_name": "수정 권한 검증",
+            "description": "권한이 없는 테스트 데이터 수정 요청의 차단 여부"
+        },
+        {
+            "id": "DAST-02-04",
+            "test_name": "삭제 권한 검증",
+            "description": "권한이 없는 테스트 데이터 삭제 요청의 차단 여부"
+        },
+        {
+            "id": "DAST-02-05",
+            "test_name": "직접 URL 접근",
+            "description": "보호된 페이지에 직접 접근할 경우의 권한 검증"
+        },
+        {
+            "id": "DAST-02-06",
+            "test_name": "API 접근 권한",
+            "description": "인증 및 권한이 없는 API 요청의 제한 여부"
+        },
+        {
+            "id": "DAST-03-01",
+            "test_name": "필수 입력값 검증",
+            "description": "필수 입력값 누락 시 서버 측 요청 거부 여부"
+        },
+        {
+            "id": "DAST-03-02",
+            "test_name": "비정상 입력값 검증",
+            "description": "허용되지 않은 형식 및 범위의 입력 제한 여부"
+        },
+        {
+            "id": "DAST-03-03",
+            "test_name": "SQL Injection 방어",
+            "description": "승인된 비파괴 검사에서 입력값의 안전한 처리 여부"
+        },
+        {
+            "id": "DAST-03-04",
+            "test_name": "XSS 방어",
+            "description": "사용자 입력이 실행 가능한 스크립트로 처리되지 않는지 확인"
+        },
+        {
+            "id": "DAST-03-05",
+            "test_name": "파일 업로드 제한",
+            "description": "허용되지 않은 파일 업로드 제한 여부"
+        },
+        {
+            "id": "DAST-03-06",
+            "test_name": "요청 데이터 검증",
+            "description": "허용되지 않은 요청 필드 및 값에 대한 검증 여부"
+        },
+        {
+            "id": "DAST-04-01",
+            "test_name": "세션 만료 동작",
+            "description": "만료된 세션의 접근 제한 여부"
+        },
+        {
+            "id": "DAST-04-02",
+            "test_name": "로그아웃 후 세션",
+            "description": "로그아웃한 세션의 재사용 제한 여부"
+        },
+        {
+            "id": "DAST-04-03",
+            "test_name": "인증 쿠키 보안",
+            "description": "실제 응답의 인증 쿠키 보안 속성 확인"
+        },
+        {
+            "id": "DAST-04-04",
+            "test_name": "CSRF 보호 동작",
+            "description": "승인된 테스트 요청에서 CSRF 보호 동작 확인"
+        },
+        {
+            "id": "DAST-05-01",
+            "test_name": "응답 민감정보 노출",
+            "description": "화면 및 API 응답의 불필요한 민감정보 노출 여부"
+        },
+        {
+            "id": "DAST-05-02",
+            "test_name": "오류 메시지 노출",
+            "description": "오류 응답에 내부 경로 및 시스템 정보 노출 여부"
+        },
+        {
+            "id": "DAST-05-03",
+            "test_name": "보안 응답 헤더",
+            "description": "실제 HTTP 응답의 보안 헤더 확인"
+        },
+        {
+            "id": "DAST-05-04",
+            "test_name": "전송 구간 보호",
+            "description": "배포 또는 운영과 동일한 환경에서 HTTPS 사용 여부"
+        }
+    ]
+}

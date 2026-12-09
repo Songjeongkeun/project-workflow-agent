@@ -1,10 +1,11 @@
 """화면에 돌려줄 모양을 만든다. 여러 API가 같이 쓰는 것만 둔다 (실행 상태, 프로젝트 상태)."""
 
 from db import fetch_all, fetch_one
-from services import artifacts, controller, members, planning
+from services import agent_screen, artifacts, controller, members, planning
 
-AGENTS = ["A01", "A02", "A03", "A04", "A05"]
-AGENT_LABEL = {"A01": "기획", "A02": "화면 설계", "A03": "개발", "A04": "테스트", "A05": "배포"}
+# 화면의 단계 줄 순서. A06(QA)은 테스트와 배포 사이에 온다
+AGENTS = ["A01", "A02", "A03", "A04", "A06", "A05"]
+AGENT_LABEL = {"A01": "기획", "A02": "화면 설계", "A03": "개발", "A04": "테스트", "A06": "QA", "A05": "배포"}
 
 
 def latest_run(conn, project_id: int) -> dict | None:
@@ -56,7 +57,7 @@ def run_view(conn, project: dict, user_id: int) -> dict:
             "steps": [{"agent": a, "label": AGENT_LABEL[a], "status": "running" if a == "A01" else "pending"} for a in AGENTS],
             "waiting": None, "input": None, "retry": None, "failure": None, "deployment_url": None,
             "post_results": None, "pre_results": None, "deployment": None, "plan_version": None,
-            "change_request_id": None, "replaced_by": None,
+            "change_request_id": None, "replaced_by": None, "ask": agent_screen.waiting_on(conn, project, None, roles),
         }
 
     plan = controller.get_plan(conn, run["plan_id"])
@@ -69,12 +70,12 @@ def run_view(conn, project: dict, user_id: int) -> dict:
     steps = [{
         "agent": "A01", "label": AGENT_LABEL["A01"], "status": "completed",
         "summary": f"기획 묶음 v{plan['input_versions']['planning']['version']} 확정",
-        "links": [{"label": "기획서", "url": f"/projects/{project['id']}/planning"}],
+        "links": [{"label": "기획서", "url": f"/projects/{project['id']}/agents/A01"}],
     }]
     for a in AGENTS[1:]:
         st = last_by_agent.get(a)
-        if a == "A02" and "A02" not in plan["steps"]:
-            status = "skipped"
+        if a in ("A02", "A06") and a not in plan["steps"]:
+            status = "skipped"  # 화면이 없는 서비스, QA를 넣기 전에 만든 실행
         elif run["status"] == "done":
             status = "completed"
         elif a == current:
@@ -135,4 +136,5 @@ def run_view(conn, project: dict, user_id: int) -> dict:
         "plan_version": plan["input_versions"]["planning"]["version"],
         "change_request_id": run["change_request_id"],
         "replaced_by": replaced_by,
+        "ask": agent_screen.waiting_on(conn, project, run, roles),
     }

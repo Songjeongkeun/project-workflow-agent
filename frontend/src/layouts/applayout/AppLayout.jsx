@@ -1,31 +1,29 @@
-import { useContext } from "react";
+import { useContext, useEffect } from "react";
 import { Navigate, Outlet, useMatch, useNavigate } from "react-router-dom";
 import { AuthContext } from "../../context/AuthContext";
 import useApi, { POLL_MS } from "../../hooks/useApi";
-import Sidebar from "../../components/sidebar/Sidebar";
-import Header from "../../components/header/Header";
+import TopBar from "../../components/topbar/TopBar";
 import Loading from "../../components/loading/Loading";
 import styles from "./AppLayout.module.css";
 
-// 로그인한 화면의 공통 구성: 왼쪽 메뉴 + (위쪽 줄 + 본문)
-// 프로젝트 안(/projects/:pid/...)이면 프로젝트를 여기서 한 번 불러와
-// 왼쪽 메뉴(프로젝트 메뉴), 위쪽 줄(경로), 프로젝트 화면(ProjectLayout)이 같이 쓴다.
+const LAST_PROJECT = "orbit.project";
+
+// 로그인한 화면의 공통 구성: 위쪽 줄 + 본문
+// 프로젝트 안(/projects/:pid/...)이면 프로젝트를 여기서 한 번 불러와 위쪽 줄과 프로젝트 화면(ProjectLayout)이 같이 쓴다.
 export default function AppLayout() {
   const { me, loading, logout } = useContext(AuthContext);
   const navigate = useNavigate();
   // 결재 대기 건수를 3초마다 갱신
   const [, , liveMe] = useApi(me ? "/me" : null, POLL_MS);
-  // 왼쪽 메뉴의 진행 중 / 완료 프로젝트 개수
-  const [, , projectList] = useApi(me ? "/projects" : null, POLL_MS);
-  const allProjects = projectList?.projects ?? [];
-  const counts = {
-    active: allProjects.filter((p) => p.status !== "done").length,
-    done: allProjects.filter((p) => p.status === "done").length,
-  };
 
   const match = useMatch("/projects/:pid/*");
-  const pid = match?.params.pid;
+  // 결재 대기로 가도 위쪽 메뉴가 바뀌지 않게, 방금 보던 프로젝트를 그대로 둔다
+  const onApprovals = useMatch("/approvals/*");
+  const pid = match?.params.pid ?? (onApprovals ? sessionStorage.getItem(LAST_PROJECT) : null);
   const [, projectError, project, reloadProject] = useApi(me && pid ? `/projects/${pid}` : null, POLL_MS);
+  useEffect(() => {
+    if (project) sessionStorage.setItem(LAST_PROJECT, project.id);
+  }, [project]);
 
   if (loading) {
     return (
@@ -36,22 +34,23 @@ export default function AppLayout() {
   }
   if (!me) return <Navigate to="/login" replace />;
 
-  const pending = liveMe?.pending_approvals ?? me.pending_approvals;
-
   const handleLogout = async () => {
     await logout();
+    sessionStorage.removeItem(LAST_PROJECT);
     navigate("/login");
   };
 
   return (
     <div className={styles.shell}>
-      <Sidebar me={me} pending={pending} counts={counts}project={pid ? project : null} onLogout={handleLogout} />
-      <div className={styles.body}>
-        <Header me={me} project={pid ? project : null} />
-        <main className={styles.main}>
-          <Outlet context={{ project, projectError, reloadProject }} />
-        </main>
-      </div>
+      <TopBar
+        me={me}
+        pending={liveMe?.pending_approvals ?? me.pending_approvals}
+        project={pid ? project : null}
+        onLogout={handleLogout}
+      />
+      <main className={styles.main}>
+        <Outlet context={{ project, projectError, reloadProject }} />
+      </main>
     </div>
   );
 }

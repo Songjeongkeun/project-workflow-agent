@@ -3,9 +3,13 @@ import AppLayout from "./layouts/applayout/AppLayout";
 import ProjectLayout from "./layouts/projectlayout/ProjectLayout";
 import LoginPage from "./pages/login/LoginPage";
 import ProjectsPage from "./pages/projects/ProjectsPage";
-import ChatPage from "./pages/chat/ChatPage";
-import PlanningPage from "./pages/planning/PlanningPage";
-import RunStatusPage from "./pages/runstatus/RunStatusPage";
+import PlanPage from "./pages/agent/PlanPage";
+import DesignPage from "./pages/agent/DesignPage";
+import CodePage from "./pages/agent/CodePage";
+import TestPage from "./pages/agent/TestPage";
+import QaPage from "./pages/agent/QaPage";
+import DeployPage from "./pages/agent/DeployPage";
+import CurrentAgent from "./pages/agent/CurrentAgent";
 import RunsPage from "./pages/runs/RunsPage";
 import ChangeRequestsPage from "./pages/changerequests/ChangeRequestsPage";
 import MembersPage from "./pages/members/MembersPage";
@@ -13,7 +17,7 @@ import ApprovalsPage from "./pages/approvals/ApprovalsPage";
 import ApprovalDetailPage from "./pages/approvaldetail/ApprovalDetailPage";
 import NotFound from "./pages/notfound/NotFound";
 
-// 화면 10개. 프로젝트를 고르면 실행 상태가 먼저 열린다.
+// 프로젝트를 고르면 지금 일이 있는 에이전트 화면이 열린다.
 const router = createBrowserRouter([
   {
     path: "/",
@@ -22,7 +26,7 @@ const router = createBrowserRouter([
       { index: true, element: <Navigate to="/projects" replace /> },
       { path: "login", element: <LoginPage /> },
       {
-        // 로그인한 사용자만 보는 화면 (왼쪽 메뉴 포함)
+        // 로그인한 사용자만 보는 화면 (위쪽 줄 포함)
         element: <AppLayout />,
         children: [
           { path: "projects", element: <ProjectsPage /> },
@@ -30,9 +34,16 @@ const router = createBrowserRouter([
             path: "projects/:pid",
             element: <ProjectLayout />,
             children: [
-              { index: true, element: <RunStatusPage /> },
-              { path: "chat", element: <ChatPage /> },
-              { path: "planning", element: <PlanningPage /> },
+              { index: true, element: <CurrentAgent /> },
+              { path: "agents/A01", element: <PlanPage /> },
+              { path: "agents/A02", element: <DesignPage /> },
+              { path: "agents/A03", element: <CodePage /> },
+              { path: "agents/A04", element: <TestPage /> },
+              { path: "agents/A06", element: <QaPage /> },
+              { path: "agents/A05", element: <DeployPage /> },
+              // 예전 주소 (이미 보낸 Slack·Notion 링크)
+              { path: "chat", element: <Navigate to="../agents/A01" replace /> },
+              { path: "planning", element: <Navigate to="../agents/A01" replace /> },
               { path: "runs", element: <RunsPage /> },
               { path: "runs/:rid", element: <RunsPage /> },
               { path: "changes", element: <ChangeRequestsPage /> },

@@ -20,7 +20,22 @@ frontend/.vite/
 *.log
 
 # code_agent (A03) 입력, 결과, 백업
-code_agent/input/
-code_agent/output/
-code_agent/examples/
-code_agent/_old/
+backend/agents/code_agent/input/
+backend/agents/code_agent/output/
+backend/agents/code_agent/examples/
+backend/agents/code_agent/_old/
+
+# A04 (test-agent 브랜치에서 온 것)
+/examples
+backend/agents/A04/llm_usage.jsonl
+
+# QA 에이전트 (feature/QA-agent 브랜치에서 온 것)
+backend/agents/qa_agent/.playwright-mcp/
+backend/agents/qa_agent/exploratory_test/outputs/
+backend/agents/qa_agent/exploratory_test/data/
+backend/agents/qa_agent/exploratory_test/workspace/
+backend/agents/qa_agent/exploratory_test/tool_logs/
+backend/agents/qa_agent/security_test/outputs/
+backend/agents/qa_agent/security_test/data/
+backend/agents/qa_agent/security_test/workspace/
+backend/agents/qa_agent/security_test/tool_logs/

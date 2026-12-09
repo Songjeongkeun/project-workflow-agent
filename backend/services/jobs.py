@@ -86,3 +86,4 @@ def wait_idle(timeout: float = 10) -> bool:
 
 def shutdown() -> None:
     _pool.shutdown(wait=False, cancel_futures=True)
+

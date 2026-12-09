@@ -1,0 +1,102 @@
+<!doctype html>
+<meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="common.css" rel="stylesheet">
+<style>
+  .l { font-size: 16px; }
+  .tool { font-size: 15px; fill: #3d3b48; }
+</style>
+<svg width="1460" height="462" viewBox="0 0 1460 462" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="ar" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M1 1L11 6L1 11Z" fill="#5f5d6b"/></marker>
+    <marker id="arr" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M1 1L11 6L1 11Z" fill="#b3261e"/></marker>
+  </defs>
+  <text class="h" x="20" y="32" style="fill:#5f5d6b;font-size:20px">사용자 요청 → 배포 결과</text>
+
+  <!-- 다시 개발 -->
+  <path class="red" d="M854 60V40H606V56" marker-end="url(#arr)"/>
+  <text class="red-l mid" x="730" y="30">실패하면 멈춤 · 개발 담당이 [다시 개발]을 누르면 A03부터 (한도 5회)</text>
+
+  <!-- 에이전트: x = 20 + 248i, 너비 180 -->
+  <rect class="llm" x="20" y="60" width="180" height="116" rx="12"/>
+  <text class="t mid llm-t" x="110" y="100" style="font-size:23px">A01 기획</text>
+  <text class="s mid llm-s" x="110" y="130">요구사항 추출</text>
+  <text class="s mid llm-s" x="110" y="154">기획서 작성</text>
+
+  <rect class="llm" x="268" y="60" width="180" height="116" rx="12"/>
+  <text class="t mid llm-t" x="358" y="100" style="font-size:23px">A02 화면 설계</text>
+  <text class="s mid llm-s" x="358" y="130">화면 계획</text>
+  <text class="s mid llm-s" x="358" y="154">Figma 화면</text>
+
+  <rect class="llm" x="516" y="60" width="180" height="116" rx="12"/>
+  <text class="t mid llm-t" x="606" y="100" style="font-size:23px">A03 개발</text>
+  <text class="s mid llm-s" x="606" y="130">기술 명세</text>
+  <text class="s mid llm-s" x="606" y="154">코드 작성 · 커밋</text>
+
+  <rect class="llm" x="764" y="60" width="180" height="116" rx="12"/>
+  <text class="t mid llm-t" x="854" y="100" style="font-size:23px">A04 테스트</text>
+  <text class="s mid llm-s" x="854" y="130">완료 조건별</text>
+  <text class="s mid llm-s" x="854" y="154">테스트 작성 · 검사</text>
+
+  <rect class="llm" x="1012" y="60" width="180" height="116" rx="12" style="stroke-dasharray:8 6"/>
+  <text class="t mid llm-t" x="1102" y="100" style="font-size:23px">A06 QA</text>
+  <text class="s mid llm-s" x="1102" y="130">기능 · 보안 검사</text>
+  <text class="s mid llm-s" x="1102" y="154">(계획)</text>
+
+  <rect class="gray" x="1260" y="60" width="180" height="116" rx="12"/>
+  <text class="t mid" x="1350" y="100" style="font-size:23px">A05 배포</text>
+  <text class="s mid" x="1350" y="130">저장소에 올림</text>
+  <text class="s mid" x="1350" y="154">테스트 환경 배포</text>
+
+  <!-- 연결: 간격 중심 234, 482, 730, 978, 1226 -->
+  <path class="a" d="M200 118H206"/><rect class="gate" x="206" y="100" width="56" height="36" rx="18"/>
+  <text class="gate-t mid" x="234" y="125">G1</text><path class="a" d="M262 118H264" marker-end="url(#ar)"/>
+  <path class="a" d="M448 118H454"/><rect class="gate" x="454" y="100" width="56" height="36" rx="18"/>
+  <text class="gate-t mid" x="482" y="125">G2</text><path class="a" d="M510 118H512" marker-end="url(#ar)"/>
+  <path class="a" d="M696 118H702"/><rect class="gate" x="702" y="100" width="56" height="36" rx="18" style="stroke-dasharray:6 5"/>
+  <text class="gate-t mid" x="730" y="125">G3</text><path class="a" d="M758 118H760" marker-end="url(#ar)"/>
+  <path class="a" d="M944 118H1008" marker-end="url(#ar)"/>
+  <path class="a" d="M1192 118H1198"/><rect class="gate" x="1198" y="100" width="56" height="36" rx="18"/>
+  <text class="gate-t mid" x="1226" y="125">G4</text><path class="a" d="M1254 118H1256" marker-end="url(#ar)"/>
+
+  <!-- 사람이 하는 일 -->
+  <text class="l mid" x="110" y="210"><tspan style="fill:#9a6a0c">승인</tspan> 기획 담당</text>
+  <text class="l mid" x="110" y="234">기획서 · 완료 조건</text>
+  <text class="l mid" x="358" y="210"><tspan style="fill:#9a6a0c">범위 확인 · 승인</tspan> 디자인</text>
+  <text class="l mid" x="358" y="234">화면이 없으면 건너뜀</text>
+  <text class="l mid" x="606" y="210"><tspan style="fill:#9a6a0c">승인</tspan> 개발 담당</text>
+  <text class="l mid" x="606" y="234">계획 밖 코드 변경만</text>
+  <text class="l mid" x="854" y="210">통과한 커밋을</text>
+  <text class="l mid" x="854" y="234">QA로 넘김</text>
+  <text class="l mid" x="1102" y="210">결함은 GitHub 이슈로</text>
+  <text class="l mid" x="1102" y="234">결과를 배포 승인에 제시</text>
+  <text class="l mid" x="1350" y="210"><tspan style="fill:#9a6a0c">승인</tspan> 배포 담당</text>
+  <text class="l mid" x="1350" y="234">배포 대상 · 버전</text>
+
+  <!-- 도구 -->
+  <rect class="ext" x="20" y="262" width="180" height="50" rx="10"/>
+  <text class="tool mid" x="110" y="292">Claude</text>
+  <rect class="ext" x="268" y="262" width="180" height="50" rx="10"/>
+  <text class="tool mid" x="358" y="292">Claude · Codex(Figma)</text>
+  <rect class="ext" x="516" y="262" width="180" height="50" rx="10"/>
+  <text class="tool mid" x="606" y="292">Claude · 작업 공간 git</text>
+  <rect class="ext" x="764" y="262" width="180" height="50" rx="10"/>
+  <text class="tool mid" x="854" y="292">Claude · 테스트 컨테이너</text>
+  <rect class="ext" x="1012" y="262" width="180" height="50" rx="10"/>
+  <text class="tool mid" x="1102" y="292">Claude · Playwright · OSV</text>
+  <rect class="ext" x="1260" y="262" width="180" height="50" rx="10"/>
+  <text class="tool mid" x="1350" y="292" style="font-size:14px">GitHub · Docker Compose</text>
+
+  <!-- 제어기 -->
+  <rect x="20" y="336" width="1420" height="78" rx="12" fill="#f1f0f5" stroke="#b9b6c6" stroke-width="2"/>
+  <text x="44" y="368"><tspan class="t">워크플로 제어기</tspan><tspan class="l" dx="16" style="font-size:17px">단계 전환 · 승인 확인 · 변경 영향 계산 · 이력 기록</tspan></text>
+  <text class="l" x="44" y="398" style="font-size:17px">Notion 문서 게시 · Slack 단계 알림 · GitHub 에이전트별 브랜치 게시</text>
+
+  <!-- 범례 -->
+  <rect class="llm" x="20" y="436" width="24" height="18" rx="4"/><text class="s" x="52" y="451">LLM 에이전트</text>
+  <rect class="llm" x="172" y="436" width="24" height="18" rx="4" style="stroke-dasharray:5 4"/><text class="s" x="204" y="451">계획 단계</text>
+  <rect class="gate" x="304" y="436" width="30" height="18" rx="9"/><text class="s" x="342" y="451">사람의 승인 지점</text>
+  <rect class="gate" x="490" y="436" width="30" height="18" rx="9" style="stroke-dasharray:5 4"/><text class="s" x="528" y="451">필요할 때만 묻는 승인</text>
+  <rect class="ext" x="710" y="436" width="24" height="18" rx="4"/><text class="s" x="742" y="451">에이전트가 쓰는 도구</text>
+  <rect class="gray" x="908" y="436" width="24" height="18" rx="4"/><text class="s" x="940" y="451">코드로 동작 (LLM 없음)</text>
+</svg>

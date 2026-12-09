@@ -25,7 +25,7 @@ FIX_RETRY_LIMIT = int(os.getenv("ORBIT_FIX_RETRY_LIMIT", "5"))
 
 # -- workspace 서버 --
 # 생성 프로젝트의 작업 공간 폴더 (프로젝트마다 p{id} 폴더)
-WORKSPACE_ROOT = Path(os.getenv("ORBIT_WORKSPACE_ROOT", DATA_DIR / "workspaces"))
+WORKSPACE_ROOT = Path(os.getenv("ORBIT_WORKSPACE_ROOT", DATA_DIR / "projects"))
 
 # workspace 서버 주소 (에이전트가 여기로 접속)
 WORKSPACE_HOST = os.getenv("ORBIT_WORKSPACE_HOST", "127.0.0.1")
@@ -50,13 +50,12 @@ ALLOWED_COMMANDS = [
 # 배포 전에 docker-compose.yml을 검사한다. 서버에서는 꼭 true. False면 폴더에서 바로 실행(개발용)
 USE_CONTAINER = os.getenv("ORBIT_USE_CONTAINER", "false") == "true"
 
-# A01 기획 에이전트: "stub"(임시, 기본) 또는 "planning_agent"(저장소의 planning_agent, ANTHROPIC_API_KEY 사용)
+# A01 기획 에이전트: "stub"(임시, 기본) 또는 "planning_agent"(저장소의 planning_agent, OPENAI_API_KEY 사용. 모델은 gpt-6-luna)
 A01_AGENT = os.getenv("ORBIT_A01_AGENT", "stub")
 SANDBOX_IMAGE = os.getenv("ORBIT_SANDBOX_IMAGE", "orbit-runner:1")
 SANDBOX_USER = os.getenv("ORBIT_SANDBOX_USER", "1000:1000")  # 서버 사용자(jeongkeun)의 uid:gid
 SANDBOX_MEMORY = os.getenv("ORBIT_SANDBOX_MEMORY", "2g")
 SANDBOX_CPUS = os.getenv("ORBIT_SANDBOX_CPUS", "2")
-
 
 # A02 디자인 에이전트:
 A02_AGENT = os.getenv("ORBIT_A02_AGENT", "stub")
@@ -72,6 +71,14 @@ A04_USE_CONTAINER = os.getenv("ORBIT_A04_USE_CONTAINER", "false") == "true"
 # A05 배포 에이전트: "stub"(임시, 기본) 또는 "deployer"(실제 GitHub 게시 + 테스트 환경 배포)
 A05_AGENT = os.getenv("ORBIT_A05_AGENT", "stub")
 
+# A06 QA 에이전트: "stub"(임시, 기본) 또는 "qa_agent"(저장소의 qa_agent. Codex CLI 로그인과 Playwright MCP 필요)
+# A04를 통과한 커밋을 QA 전용 Docker 환경에 띄워 검사하고, 결함은 프로젝트 저장소에 GitHub 이슈로 남긴 뒤 G4로 넘어간다
+A06_AGENT = os.getenv("ORBIT_A06_AGENT", "stub")
+# QA 환경 주소: http://{DEPLOY_HOST}:{QA_PORT_BASE + 프로젝트 번호}. 배포 주소(DEPLOY_PORT_BASE)와 겹치지 않게 한다
+QA_PORT_BASE = int(os.getenv("ORBIT_QA_PORT_BASE", "9500"))
+# QA 1차·2차 검사 각각의 제한 시간(초)
+QA_TIMEOUT = int(os.getenv("ORBIT_QA_TIMEOUT", "1800"))
+
 # -- 게시와 배포 대상 (04 6장, 7.3) --
 # 생성 서비스를 올릴 GitHub 테스트 저장소 "owner/name". 비어 있으면 게시(push)를 막는다
 DEPLOY_REPOSITORY = os.getenv("ORBIT_DEPLOY_REPOSITORY", "")
@@ -81,6 +88,8 @@ DEPLOY_ENVIRONMENT = os.getenv("ORBIT_DEPLOY_ENVIRONMENT", "test")
 # 테스트 환경 주소: http://{DEPLOY_HOST}:{DEPLOY_PORT_BASE + 프로젝트 번호}
 DEPLOY_HOST = os.getenv("ORBIT_DEPLOY_HOST", "localhost")
 DEPLOY_PORT_BASE = int(os.getenv("ORBIT_DEPLOY_PORT_BASE", "9000"))
+# A05가 띄운 뒤 첫 화면과 /version이 응답하기를 기다리는 최대 시간(초)
+DEPLOY_CHECK_SECONDS = int(os.getenv("ORBIT_DEPLOY_CHECK_SECONDS", "90"))
 # push를 허용할 저장소 목록 (쉼표로 구분). 비우면 DEPLOY_REPOSITORY 하나만 허용
 ALLOWED_REPOSITORIES = [r.strip() for r in os.getenv("ORBIT_ALLOWED_REPOSITORIES", DEPLOY_REPOSITORY).split(",") if r.strip()]
 # 배포할 커밋을 꺼내 둘 폴더 (프로젝트마다 p{id}). 작업 공간과 따로 둬서 개발 중인 파일과 섞이지 않게 한다
@@ -136,3 +145,13 @@ GITHUB_MCP_URL = os.getenv("GITHUB_MCP_URL", "https://api.githubcopilot.com/mcp/
 AGENT_WORKERS = int(os.getenv("ORBIT_AGENT_WORKERS", "2")) # 동시에 일하는 실행 수
 AGENT_SWEEP_SECONDS = int(os.getenv("ORBIT_AGENT_SWEEP_SECONDS", "15"))
 AGENT_INLINE = os.getenv("ORBIT_AGENT_INLINE", "false") == "true" # 테스트 용
+
+# -- Figma 화면 그림 --
+# 읽기 전용 토큰(파일 내용 읽기). 비우면 화면에서 그림 대신 Figma 미리보기를 보인다
+FIGMA_TOKEN = os.getenv("FIGMA_TOKEN", "")
+
+
+# true면 에이전트가 끝날 때마다 결과물을 GitHub 브랜치에 올린다.
+PUBLISH_BRANCHES = os.getenv("ORBIT_PUBLISH_BRANCHES", "false") == "true"
+# true면 배포까지 끝난 뒤 연 PR을 기본 브랜치(main)에 바로 병합한다 (G4 배포 승인을 병합 승인으로 본다)
+AUTO_MERGE_PRS = os.getenv("ORBIT_AUTO_MERGE_PRS", "false") == "true"

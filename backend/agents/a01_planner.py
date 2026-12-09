@@ -1,4 +1,4 @@
-"""A01 기획: 저장소 최상위의 planning_agent를 Orbit의 plan() 약속(agents/schemas.py)에 맞춰 부른다 (최소판).
+"""A01 기획: 옆 폴더 planning_agent(팀원 코드)를 Orbit의 plan() 약속(agents/schemas.py)에 맞춰 부른다 (최소판).
 
 planning_agent는 입력을 하나씩 받고 자기 상태를 파일에 저장하는 에이전트다.
 Orbit은 매번 대화 전체를 넘기므로, 지난번까지 넘긴 메시지 다음 것만 turn()으로 넘긴다.
@@ -13,7 +13,7 @@ from pathlib import Path
 
 import config
 
-AGENT_DIR = Path(__file__).resolve().parents[2] / "planning_agent"
+AGENT_DIR = Path(__file__).resolve().parent / "planning_agent"
 STATE_ROOT = config.DATA_DIR / "planning_agent"
 
 # 에이전트 코드는 planning_agent 폴더를 import 시작점으로 쓴다 (from core... import).

@@ -1,4 +1,4 @@
-"""A04 테스트: 저장소 최상위의 A04(test-agent)를 Orbit의 test(ctx, phase, sha, url) 약속(agents/schemas.py)에 맞춰 부른다.
+"""A04 테스트: 옆 폴더 A04(test-agent)를 Orbit의 test(ctx, phase, sha, url) 약속(agents/schemas.py)에 맞춰 부른다.
 
 A04 순서 (배포 전 검사만): 테스트 계획(T01) -> 테스트 코드 작성(T02) -> 테스트 파일 병합·커밋(T03) -> pytest 실행·집계(T04).
 - 완료 조건은 A04가 기획서에서 다시 만들지 않고, Orbit이 확정한 완료 조건(ctx["criteria"])을 그대로 쓴다.
@@ -6,14 +6,13 @@ A04 순서 (배포 전 검사만): 테스트 계획(T01) -> 테스트 코드 작
   USE_WORKSPACE=true면 Orbit workspace 서버로 보내고(tool_calls 기록), 아니면 작업 공간 git에 직접 쓴다 (A03 어댑터와 같은 방식).
 - pytest는 ORBIT_A04_USE_CONTAINER=true면 컨테이너(orbit-runner)에서 실행한다 (설치만 네트워크, 테스트는 네트워크 없이).
   false면 A04 코드대로 이 서버에서 직접 실행한다 (후보 커밋을 임시 폴더에 풀고 Orbit 백엔드의 Python으로 실행).
-- 배포 후 검사(post)는 완료 조건별 검사 함수가 아직 없어 임시 에이전트를 쓴다.
+- 배포 뒤에는 다시 검사하지 않는다. A05가 띄운 서비스의 응답과 커밋을 확인한다.
 - 모델은 ANTHROPIC_API_KEY로 Claude를 쓴다. 모델 이름: ORBIT_A04_MODEL > ANTHROPIC_MODEL > claude-opus-5-5
 """
 
 import asyncio
 import json
 import os
-import sys
 from pathlib import Path, PurePosixPath
 from types import SimpleNamespace
 
@@ -23,14 +22,12 @@ from agents import stubs
 from workspace_server import gitops, sandbox
 from workspace_server.guards import workspace_dir
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
 STATE_DIR = config.DATA_DIR / "test_agent"
 
-# A04 폴더는 저장소 최상위에 있다 (from A04.planning import ...). 뒤에 붙여 Orbit 모듈이 먼저 잡히게 한다
-sys.path.append(str(REPO_ROOT))
-from A04.generation import analyze_test_failures, commit_test_drafts,  generate_test_drafts, run_candidate_tests, summarize_test_results  # noqa: E402
-from A04.planning import build_test_plan, extract_tech_spec  # noqa: E402
-from A04.schemas import parse_acceptance_criteria  # noqa: E402
+# A04 폴더는 이 파일 옆(backend/agents/A04)에 있다. A04는 상대 import를 써서 agents.A04 패키지로 그대로 불러온다
+from agents.A04.generation import analyze_test_failures, commit_test_drafts,  generate_test_drafts, run_candidate_tests, summarize_test_results  # noqa: E402
+from agents.A04.planning import build_test_plan, extract_tech_spec  # noqa: E402
+from agents.A04.schemas import parse_acceptance_criteria  # noqa: E402
 
 DEFAULT_MODEL = "claude-opus-5-5"
 MAX_TOKENS = 32000           # 테스트 파일 전체를 다시 쓰는 병합 응답이 길 수 있다 (스트리밍으로 받는다)
@@ -262,6 +259,18 @@ def test(ctx: dict, phase: str, sha: str, url: str | None = None) -> dict:
         # 배포 후 검사는 완료 조건별 검사 함수가 있어야 해서 아직 임시 에이전트를 쓴다
         return stubs.test(ctx, phase, sha, url)
     return _pre(ctx, sha)
+
+
+def answer(question: str, report: dict) -> str:
+    """검사 결과에 대한 질문에 답한다. 검사 기록에 있는 사실만 쓴다."""
+    return _Model()(
+        "당신은 테스트 담당 에이전트입니다. 아래 검사 기록만 보고 팀원의 질문에 한국어로 답하세요.\n"
+        "개발을 모르는 사람도 알 수 있게 두세 문장으로 쓰고, 기록에 없는 것은 모른다고 하세요. 마크다운은 쓰지 마세요.\n\n"
+        f"완료 조건:\n{json.dumps(report['features'], ensure_ascii=False)}\n\n"
+        f"회차별 결과:\n{json.dumps(report['rounds'], ensure_ascii=False)}\n\n"
+        f"마지막 검사 기록:\n{report['evidence']}\n\n"
+        "지금까지 나눈 말:\n" + "\n".join(report["history"]) + f"\n\n질문: {question}"
+    )
 
 
 test.__test__ = False  # pytest가 테스트 함수로 보지 않게

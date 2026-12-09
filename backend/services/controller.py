@@ -1,7 +1,8 @@
 """실행 제어기 (LangGraph). G1 확정 뒤 실행 계획에 따라 에이전트를 부르고 승인 지점에서 멈춘다.
 
 단계 순서 (화면이 있는 프로젝트):
-    A02_scope(범위 확인 대기) → A02 → G2 → A03 → G3(계획 밖 변경이 있을 때만) → A04 → G4 → A05 → A04_post → 완료
+    A02_scope(범위 확인 대기) → A02 → G2 → A03 → G3(계획 밖 변경이 있을 때만) → A04 → A06(QA) → G4 → A05(배포와 배포 확인) → 완료
+    A06은 결함이 있어도 멈추지 않는다. 결함은 GitHub 이슈로 남기고 G4에서 배포 담당이 결과를 보고 정한다.
 
 - 단계 하나가 그래프의 노드 하나다. 노드는 일을 마치면 다음 단계(state["step"])를 정하고,
   승인·입력 대기, 실패, 완료면 state["stop"]에 이유를 넣어 그래프를 끝낸다.
@@ -11,6 +12,7 @@
 
 import json
 import logging
+from pathlib import Path
 from typing import TypedDict
 
 from fastapi import HTTPException
@@ -19,7 +21,7 @@ from langgraph.graph import END, START, StateGraph
 import config
 from agents import AGENTS
 from db import fetch_all, fetch_one, get_connection, insert, now, update, update_if, write_lock
-from services import approvals, artifacts, members, notify
+from services import approvals, artifacts, members, notify, publish
 from workspace_server import gitops
 from workspace_server.guards import workspace_dir
 
@@ -29,14 +31,14 @@ log = logging.getLogger(__name__)
 STEP_AGENT = {
     "A02_scope": "A02", "A02": "A02", "G2": "A02",
     "A03": "A03", "G3": "A03",
-    "A04": "A04", "G4": "A04",
-    "A05": "A05", "A04_post": "A05",
+    "A04": "A04", "A06": "A06", "G4": "A04",
+    "A05": "A05",
 }
 # 에이전트 → 실패했을 때 [다시 시도]를 누를 역할
-STEP_ROLE = {"A01": "planner", "A02": "designer", "A03": "developer", "A04": "developer", "A05": "deployer"}
+STEP_ROLE = {"A01": "planner", "A02": "designer", "A03": "developer", "A04": "developer", "A05": "deployer", "A06": "developer"}
 GATE_STEPS = ("G2", "G3", "G4")
 ACTIVE = ("running", "waiting_input", "waiting_approval", "failed")
-
+BRANCH_STEPS = ("A02", "A03", "A04", "A05")
 
 # ── 조회 ──────────────────────────────────────────────────
 
@@ -67,7 +69,9 @@ def sequence(steps: list[str]) -> list[str]:
         seq += ["A03", "G3"]
     if "A04" in steps:
         seq += ["A04"]
-    return seq + ["G4", "A05", "A04_post"]
+    if "A06" in steps:
+        seq += ["A06"]
+    return seq + ["G4", "A05"]
 
 
 def next_step(plan: dict, step: str) -> str | None:
@@ -98,7 +102,10 @@ def start_run(conn, project: dict, planning: dict, steps: list[str] | None = Non
     if active_run(conn, project["id"]) is not None:
         raise HTTPException(status_code=409, detail="이 프로젝트에 진행 중인 실행이 있습니다.")
     if steps is None:
-        steps = (["A02"] if project["has_ui"] else []) + ["A03", "A04", "A05"]
+        steps = (["A02"] if project["has_ui"] else []) + ["A03", "A04", "A06", "A05"]
+    elif "A04" in steps and "A06" not in steps:
+        # A06을 넣기 전에 분석한 변경 요청은 다시 할 단계에 QA가 없다. 테스트 뒤에는 늘 QA를 거친다
+        steps = [s for x in steps for s in ([x, "A06"] if x == "A04" else [x])]
 
     prev = fetch_one(conn, "select version from run_plans where project_id = ? order by version desc limit 1", (project["id"],))
     gates = {"G3": "developer", "G4": "deployer"}
@@ -152,21 +159,35 @@ def _context(conn, run: dict) -> dict:
 
 
 def _feedback(conn, run: dict) -> list[str]:
-    """고쳐야 할 것: 이 실행의 반려 의견과 마지막 배포 전 검사에서 실패한 조건."""
+    """고쳐야 할 것: 에이전트가 마지막으로 끝난 뒤에 나온 반려 의견·개발 담당 요청과, 마지막 배포 전 검사에서 실패한 조건.
+
+    마지막 완료 전에 나온 의견은 이미 반영했으므로 다시 넘기지 않는다 (같은 의견을 또 고치거나 옛 의견과 충돌하지 않게).
+    """
     out = []
-    gates = ("G2",) if (run["current_step"] or "").startswith("A02") else ("G3", "G4")
+    agent = "A02" if (run["current_step"] or "").startswith("A02") else "A03"
+    gates = ("G2",) if agent == "A02" else ("G3", "G4")
+    done = fetch_one(
+        conn, "select created_at from run_steps where run_id = ? and agent = ? and status = 'completed' order by id desc limit 1",
+        (run["id"], agent),
+    )
+    since = done["created_at"] if done else ""
     marks = ", ".join("?" for _ in gates)
     rejected = fetch_all(
         conn,
-        f"select * from approval_requests where run_id = ? and status = 'rejected' and gate in ({marks})",
+        f"select * from approval_requests where run_id = ? and status = 'rejected' and gate in ({marks}) order by id",
         (run["id"], *gates),
     )
     for req in rejected:
         decision = approvals.decision_of(conn, req["id"])
-        if decision and decision["comment"]:
+        if decision and decision["comment"] and decision["created_at"] > since:
             out.append(f"{req['gate']} 반려: {decision['comment']}")
 
     if run["current_step"] == "A03":
+        asked = fetch_all(
+            conn, "select body from agent_messages where run_id = ? and agent = 'A03' and user_id is not null and created_at > ? order by id",
+            (run["id"], since),
+        )
+        out += [f"개발 담당 요청: {m['body']}" for m in asked]
         last = fetch_one(conn, "select sha from test_results where run_id = ? and phase = 'pre' order by id desc limit 1", (run["id"],))
         if last:
             fails = fetch_all(
@@ -187,11 +208,30 @@ def _call_agent(step: str, ctx: dict, run: dict) -> dict:
         return AGENTS["develop"](ctx)
     if step == "A04":
         return AGENTS["test"](ctx, "pre", run["candidate_sha"] or "")
+    if step == "A06":
+        return AGENTS["qa"](ctx, run["tested_sha"] or "")
     if step == "A05":
         return AGENTS["deploy"](ctx, run["tested_sha"] or "")
-    if step == "A04_post":
-        return AGENTS["test"](ctx, "post", run["pushed_sha"] or "", run["deployment_url"])
     raise ValueError(step)
+
+
+# ── QA 결과 (A06) ─────────────────────────────────────────
+
+
+def _qa_file(run: dict) -> Path:
+    return config.DATA_DIR / "qa" / f"p{run['project_id']}" / f"run{run['id']}" / "result.json"
+
+
+def save_qa(run: dict, out: dict) -> None:
+    """마지막 QA 결과를 파일로 남긴다. 화면(QA 단계)과 G4 승인 요청이 읽는다."""
+    path = _qa_file(run)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def load_qa(run: dict) -> dict | None:
+    path = _qa_file(run)
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
 
 
 # ── 결과 저장 ─────────────────────────────────────────────
@@ -221,12 +261,20 @@ def _move(conn, run: dict, step: str) -> None:
 
 
 def _record_tests(conn, run: dict, out: dict, phase: str) -> None:
+    # 같은 커밋을 다시 검사했으면 결과를 바꾼다
+    conn.execute("delete from test_results where run_id = ? and sha = ? and phase = ?", (run["id"], out["sha"], phase))
     for r in out["results"]:
         insert(
             conn, "test_results",
             run_id=run["id"], ac_id=r["ac_id"], result=r["result"], sha=out["sha"], phase=phase,
             evidence_path=r.get("evidence_path"),
         )
+
+
+def confirmed_ids(conn, run_id: int, sha: str) -> set[str]:
+    """그 커밋의 검사에서 사람이 직접 확인하고 통과로 본 완료 조건 ID."""
+    rows = fetch_all(conn, "select ac_id from test_overrides where run_id = ? and sha = ?", (run_id, sha))
+    return {r["ac_id"] for r in rows}
 
 
 def _all_required_pass(conn, run: dict, out: dict) -> bool:
@@ -289,7 +337,7 @@ def _apply(conn, run: dict, step: str, out: dict) -> None:
     if step == "A02_scope":
         waiting = {"type": "scope_confirm", "role": "designer", **{k: out[k] for k in ("figma_file", "page", "frames", "changes")}}
         update(conn, "runs", run["id"], status="waiting_input", waiting_input=waiting)
-        _add_step(conn, run, "A02", "needs_input", "Figma 작업 범위 확인 대기")
+        _add_step(conn, run, "A02", "needs_input", f"화면 {len(out['frames'])}개를 그리려고 합니다. 범위를 확인해 주세요.")
         notify.scope_waiting(conn, run, waiting)
 
     elif step == "A02":
@@ -318,39 +366,43 @@ def _apply(conn, run: dict, step: str, out: dict) -> None:
             _add_step(conn, run, "A04", "completed", out["summary"], out)
             _move(conn, run, step)
         else:
-            # 실패 → 다시 개발(A03). 한도에 닿으면 멈추고 사람에게 알린다
+            # 실패 → 멈추고 개발 담당이 고른다: 직접 확인해 통과로 바꾸거나(override_test), 다시 개발(retry → A03)
             count = run["retry_count"] + 1
             limit = get_plan(conn, run["plan_id"])["limits"].get("fix_retry", config.FIX_RETRY_LIMIT)
             update(conn, "runs", run["id"], retry_count=count)
             _add_step(conn, run, "A04", "failed", f"검사 실패 ({count}/{limit})", out, error=out["summary"])
+            # kind: 다시 시도할 때 A03부터 다시 개발하라는 표시 (A04가 오류로 멈춘 것과 구분)
             if count >= limit:
-                # kind: 다시 시도할 때 A03부터 다시 개발하라는 표시 (A04가 오류로 멈춘 것과 구분)
-                failure = {"step": "A04", "reason": f"수정 반복 {limit}회 한도에 닿았습니다.", "role": "developer",
-                           "can_retry": True, "kind": "fix_limit"}
-                update(conn, "runs", run["id"], status="failed", failure=failure)
-                notify.failed(conn, run, failure)
+                reason, kind = f"수정 반복 {limit}회 한도에 닿았습니다.", "fix_limit"
             else:
-                update(conn, "runs", run["id"], current_step="A03")
+                failed = sum(1 for r in out["results"] if r["result"] == "fail")
+                reason, kind = f"완료 조건 {failed}개가 실패했습니다. 직접 확인해 통과로 바꾸거나 다시 개발해 주세요.", "test_failed"
+            failure = {"step": "A04", "reason": reason, "role": "developer", "can_retry": True, "kind": kind}
+            update(conn, "runs", run["id"], status="failed", failure=failure)
+            notify.failed(conn, run, failure)
+
+    elif step == "A06":
+        if out.get("sha") != run["tested_sha"]:
+            _fail(conn, run, step, "QA가 검사한 커밋이 A04가 통과시킨 커밋과 다릅니다.")
+            return
+        save_qa(run, out)
+        links = [{"label": "QA 보고서", "url": f"/api/projects/{pid}/runs/{run['id']}/qa/report"}] if out.get("report_path") else []
+        links += [{"label": f"이슈 {i + 1}", "url": u} for i, u in enumerate(out.get("issue_urls", [])[:5])]
+        _add_step(conn, run, "A06", "completed", out["summary"], out, links)
+        _move(conn, run, step)
 
     elif step == "A05":
         problem = _deploy_problem(conn, run, out)
         if problem:
             _fail(conn, run, step, problem)
             return
-        update(conn, "runs", run["id"], pushed_sha=out["pushed_sha"], deployment_id=out["deployment_id"], deployment_url=out["deployment_url"])
+        # A05가 띄운 서비스의 응답과 커밋까지 확인했으므로(실패면 예외로 멈춤) 여기서 실행이 끝난다
         _add_step(conn, run, "A05", "completed", out["summary"], out, [{"label": "배포 주소", "url": out["deployment_url"]}])
-        _move(conn, run, step)
-
-    elif step == "A04_post":
-        _record_tests(conn, run, out, "post")
-        if _all_required_pass(conn, run, out):
-            _add_step(conn, run, "A04", "completed", out["summary"], out)
-            update(conn, "runs", run["id"], status="done", current_step=None, finished_at=now())
-            notify.deployed(conn, run, out["results"])
-            if run["change_request_id"]:
-                update(conn, "change_requests", run["change_request_id"], status="done")
-        else:
-            _fail(conn, run, step, "배포 후 검사에서 필수 완료 조건이 실패했습니다.")
+        update(conn, "runs", run["id"], pushed_sha=out["pushed_sha"], deployment_id=out["deployment_id"],
+               deployment_url=out["deployment_url"], deploy_check=out.get("check"), status="done", current_step=None, finished_at=now())
+        notify.deployed(conn, get_run(conn, run["id"]), out.get("check", ""))
+        if run["change_request_id"]:
+            update(conn, "change_requests", run["change_request_id"], status="done")
 
 
 def _open_gate(conn, run: dict, gate: str) -> None:
@@ -360,7 +412,7 @@ def _open_gate(conn, run: dict, gate: str) -> None:
         sp = artifacts.latest(conn, pid, "screen_plan")
         info = artifacts.read_json(sp, "screens.json")
         req = approvals.create_request(conn, pid, "G2", sp["content_hash"], run_id=run["id"], target_version_id=sp["id"], detail=info)
-        notify.gate_opened(conn, run, "G2", req, f"화면 {len(info.get('screens', []))}개를 만들었습니다.")
+        notify.gate_opened(conn, run, "G2", req, f"기획서에 맞춰 화면 {len(info.get('screens', []))}개를 그렸습니다.")
     elif gate == "G3":
         ts = artifacts.latest(conn, pid, "tech_spec")
         # 1. A03이 만든 기술 명세에서 "바꿀 예정인 파일 폴더 목록을 꺼낸다"
@@ -393,7 +445,7 @@ def _open_gate(conn, run: dict, gate: str) -> None:
             conn, pid, "G3", run["candidate_sha"] or "", run_id=run["id"],
             detail={"changes": out_of_plan, "candidate_sha": run["candidate_sha"]},
         )
-        notify.gate_opened(conn, run, "G3", req, f"계획 밖에서 바뀐 파일 {len(out_of_plan)}개, 후보 버전 {(run['candidate_sha'] or '')[:12]}")
+        notify.gate_opened(conn, run, "G3", req, f"계획에 없던 파일 {len(out_of_plan)}개가 바뀌었습니다.")
     elif gate == "G4":
         target = get_plan(conn, run["plan_id"])["target"]
         results = fetch_all(
@@ -401,14 +453,24 @@ def _open_gate(conn, run: dict, gate: str) -> None:
             "select ac_id, result from test_results where run_id = ? and phase = 'pre' and sha = ?",
             (run["id"], run["tested_sha"]),
         )
+        # 사람이 직접 확인한 조건: 검사 결과는 그대로 두고 표시만 붙인다
+        confirmed = confirmed_ids(conn, run["id"], run["tested_sha"] or "")
+        results = [{**r, "confirmed": True} if r["ac_id"] in confirmed and r["result"] == "fail" else r for r in results]
+        by_hand = sum(1 for r in results if r.get("confirmed"))
+        passed = sum(1 for r in results if r["result"] == "pass")
+        note = f" 실패한 {by_hand}개는 사람이 직접 확인했습니다." if by_hand else ""
+        detail = {"sha": run["tested_sha"], "target": target, "results": results}
+        qa = load_qa(run) if "A06" in get_plan(conn, run["plan_id"])["steps"] else None
+        if qa and qa.get("sha") == run["tested_sha"]:
+            detail["qa"] = {k: qa.get(k) for k in ("defect_count", "defects", "issue_urls", "security_status", "counts", "summary")}
+            note += f" QA 결함 {qa.get('defect_count', 0)}건."
         req = approvals.create_request(
             conn, pid, "G4", run["tested_sha"] or "", run_id=run["id"], deploy_target=target,
-            detail={"sha": run["tested_sha"], "target": target, "results": results},
+            detail=detail,
         )
-        passed = sum(1 for r in results if r["result"] == "pass")
         notify.gate_opened(
             conn, run, "G4", req,
-            f"검사 {passed}/{len(results)} 통과, 버전 {(run['tested_sha'] or '')[:12]}, 대상 {target.get('environment', '')}",
+            f"커밋 {(run['tested_sha'] or '')[:7]}을 배포합니다. 완료 조건 {len(results)}개 중 {passed}개를 통과했습니다.{note}",
         )
         notify.checks_ready(conn, run, run["tested_sha"] or "", results)  # Notion 검사 결과 페이지
     update(conn, "runs", run["id"], status="waiting_approval")
@@ -423,7 +485,7 @@ class RunState(TypedDict):
     stop: str  # 멈춘 이유. 비어 있으면 계속 진행한다
 
 
-NODES = ["A02_scope", "A02", "G2", "A03", "G3", "A04", "G4", "A05", "A04_post"]
+NODES = ["A02_scope", "A02", "G2", "A03", "G3", "A04", "A06", "G4", "A05"]
 
 
 def _next_state(conn, run_id: int) -> dict:
@@ -439,47 +501,101 @@ def _still_here(run: dict | None, step: str) -> bool:
     return run is not None and run["status"] == "running" and run["current_step"] == step
 
 
+def _open_pull_requests(project_id: int, run_id: int) -> None:
+    """배포까지 끝난 실행: 올린 브랜치마다 PR을 열고(설정하면 바로 병합하고) 실행 기록과 Slack에 남긴다.
+    실패해도 실행은 done 그대로다."""
+    try:
+        prs = publish.open_pull_requests(project_id, run_id)
+        if config.AUTO_MERGE_PRS and any(pr.get("number") for pr in prs):
+            prs = publish.merge_pull_requests(project_id, run_id, prs)
+    except Exception:
+        log.exception("PR을 열거나 병합하지 못했습니다: run=%s", run_id)
+        return
+    opened = [pr for pr in prs if pr.get("url")]
+    failed = [pr for pr in prs if pr["status"] == "failed"]
+    if not opened and not failed:
+        return  # 올린 브랜치가 없거나 main과 같다
+    merged = [pr for pr in opened if pr.get("merge") in ("merged", "already")]
+    merge_failed = [pr for pr in opened if pr.get("merge") == "failed"]
+    summary = f"PR {len(opened)}건 열림" + (f", {len(failed)}건 실패" if failed else "")
+    if config.AUTO_MERGE_PRS:
+        summary += f" · main에 병합 {len(merged)}건" + (f", 병합 못 함 {len(merge_failed)}건" if merge_failed else "")
+    errors = [f"{pr['branch']}: {pr.get('reason', '')}" for pr in failed]
+    errors += [f"{pr['branch']} 병합: {pr.get('merge_reason', '')}" for pr in merge_failed]
+    with get_connection() as conn:
+        write_lock(conn)
+        run = get_run(conn, run_id)
+        _add_step(conn, run, "A05", "failed" if failed and not opened else "completed", summary,
+                  None, [{"label": f"PR {pr['branch']}", "url": pr["url"]} for pr in opened],
+                  error="; ".join(errors) or None)
+        notify.pull_requests(conn, run, prs)
+
+
+def _fail_on_error(run_id: int, step: str, e: Exception, what: str) -> dict:
+    """단계 처리 중 예외가 나면 실행을 실패로 남긴다.
+
+    실패로 바꾸지 않으면 실행이 running으로 남아 sweep이 15초마다 같은 단계를(유료 에이전트 호출까지) 되풀이한다.
+    예외가 난 DB 작업은 get_connection이 되돌렸으므로 새 연결에서 기록한다.
+    """
+    log.exception("%s 실패: run=%s step=%s", what, run_id, step)
+    with get_connection() as conn:
+        write_lock(conn)  # 확인과 기록 사이에 변경 요청이 실행을 무효로 만들지 못하게
+        run = get_run(conn, run_id)
+        if _still_here(run, step):
+            _fail(conn, run, step, str(e) or type(e).__name__)
+    return {"stop": "failed"}
+
+
 def make_agent_node(step: str):
     def node(state: RunState) -> dict:
         run_id = state["run_id"]
-        with get_connection() as conn:
-            run = get_run(conn, run_id)
-            if not _still_here(run, step):
-                return {"stop": "moved"}
-            ctx = _context(conn, run)
+        try:
+            with get_connection() as conn:
+                run = get_run(conn, run_id)
+                if not _still_here(run, step):
+                    return {"stop": "moved"}
+                ctx = _context(conn, run)
+        except Exception as e:  # 앞 단계 산출물을 읽지 못함
+            return _fail_on_error(run_id, step, e, "입력 준비")
 
+        if step == "A03":
+            publish.prepare_workspace(run["project_id"])  # 기준 커밋을 정하기 전에 작업 공간을 GitHub 기본 브랜치와 잇는다
         try:
             out = _call_agent(step, ctx, run)  # 에이전트는 DB 연결 밖에서 부른다
         except Exception as e:  # 에이전트 오류는 실행 실패로 기록한다
-            log.exception("에이전트 실패: run=%s step=%s", run_id, step)
+            return _fail_on_error(run_id, step, e, "에이전트")
+
+        try:
             with get_connection() as conn:
-                write_lock(conn)  # 확인과 기록 사이에 변경 요청이 실행을 무효로 만들지 못하게
+                # 에이전트가 도는 동안 실행이 무효가 됐을 수 있다. 확인부터 반영까지 한 덩어리로 한다
+                write_lock(conn)
                 run = get_run(conn, run_id)
-                if _still_here(run, step):
-                    _fail(conn, run, step, str(e) or type(e).__name__)
-            return {"stop": "failed"}
-
-        with get_connection() as conn:
-            # 에이전트가 도는 동안 실행이 무효가 됐을 수 있다. 확인부터 반영까지 한 덩어리로 한다
-            write_lock(conn)
-            run = get_run(conn, run_id)
-            if not _still_here(run, step):
-                return {"stop": "moved"}
-            _apply(conn, run, step, out)
-            return _next_state(conn, run_id)
-
+                if not _still_here(run, step):
+                    return {"stop": "moved"}
+                _apply(conn, run, step, out)
+                state = _next_state(conn, run_id)
+        except Exception as e:  # 결과 모양이 다르거나 저장 중 오류. 반영은 모두 되돌려졌다
+            return _fail_on_error(run_id, step, e, "결과 반영")
+        if step in BRANCH_STEPS:
+            publish.publish(run["project_id"], step, run_id)
+        if step == "A05" and state["stop"] == "done":
+            _open_pull_requests(run["project_id"], run_id)
+        return state
     return node
 
 
 def make_gate_node(gate: str):
     def node(state: RunState) -> dict:
-        with get_connection() as conn:
-            write_lock(conn)
-            run = get_run(conn, state["run_id"])
-            if not _still_here(run, gate):
-                return {"stop": "moved"}
-            _open_gate(conn, run, gate)
-            return _next_state(conn, state["run_id"])
+        try:
+            with get_connection() as conn:
+                write_lock(conn)
+                run = get_run(conn, state["run_id"])
+                if not _still_here(run, gate):
+                    return {"stop": "moved"}
+                _open_gate(conn, run, gate)
+                return _next_state(conn, state["run_id"])
+        except Exception as e:  # 예: G3에서 git으로 바뀐 파일을 못 구함
+            return _fail_on_error(state["run_id"], gate, e, "승인 요청")
 
     return node
 
@@ -532,11 +648,21 @@ def on_decision(conn, req: dict, decision: str) -> int | None:
             version = artifacts.get_version(conn, req["target_version_id"])
             artifacts.confirm(conn, version, version["content_hash"])
         _move(conn, run, req["gate"])
+    elif run["redeploy_of_run_id"]:
+        # 재배포 반려: 같은 커밋을 다시 올리는 실행이라 고칠 코드가 없다. A03으로 돌리면 A05가 재배포라서
+        # GitHub에 올리지 않은 새 커밋을 배포하게 되므로, 재배포만 취소한다 (원래 실행과 실행 계획은 그대로)
+        update(conn, "runs", run["id"], status="void", current_step=None, finished_at=now())
+        # 배포 담당 본인이 반려한 것이라 Slack으로 알리지 않는다 (rejected 알림은 "코드를 다시 고친다"는 뜻)
+        decision_row = approvals.decision_of(conn, req["id"])
+        _add_step(conn, run, "A05", "failed", "재배포를 반려해 취소했습니다.",
+                  error=(decision_row["comment"] if decision_row else None) or None)
+        return None
     else:
         # 반려: 화면이면 다시 A02, 코드면 다시 A03
         update(conn, "runs", run["id"], current_step="A02" if req["gate"] == "G2" else "A03")
-        decision_row = approvals.decision_of(conn, req["id"])
-        notify.rejected(conn, run, req, decision_row["comment"] if decision_row else None)
+        if req["gate"] != "G2":  # G2 반려는 디자인 담당 본인이 A02 화면에서 보낸 수정 요청이라 알리지 않는다
+            decision_row = approvals.decision_of(conn, req["id"])
+            notify.rejected(conn, run, req, decision_row["comment"] if decision_row else None)
     update(conn, "runs", run["id"], status="running")
     return run["id"]
 
@@ -550,6 +676,25 @@ def scope_confirm(conn, run: dict, user_id: int) -> None:
         raise HTTPException(status_code=409, detail="이미 확인했거나 무효가 된 실행입니다.")
 
 
+def redo(conn, run: dict, step: str) -> None:
+    """승인을 기다리는 실행을 개발(A03)이나 검사(A04)부터 다시 한다. 기다리던 승인 요청은 무효가 된다."""
+    write_lock(conn)
+    run = get_run(conn, run["id"])
+    gates = ("G3", "G4") if step == "A03" else ("G4",)
+    if run["status"] != "waiting_approval" or run["current_step"] not in gates or run["redeploy_of_run_id"]:
+        raise HTTPException(status_code=409, detail="승인을 기다리는 동안에만 다시 할 수 있습니다.")
+    if step not in get_plan(conn, run["plan_id"])["steps"]:
+        raise HTTPException(status_code=409, detail="이번 실행에는 이 단계가 없습니다.")
+    approvals.void_run_requests(conn, run["id"])
+    update(conn, "runs", run["id"], current_step=step, status="running")
+    if step == "A04":  # 지난 검사가 테스트 코드를 커밋했으므로 그 커밋부터 검사한다
+        update(conn, "runs", run["id"], candidate_sha=run["tested_sha"])
+
+
+# 검사 결과가 실패라서 멈춘 실행의 failure.kind (test_failed: 실패할 때마다, fix_limit: 수정 반복 한도에 닿음)
+TEST_FAILED = ("test_failed", "fix_limit")
+
+
 def retry(conn, run: dict, user_id: int) -> None:
     if run["status"] != "failed" or not run["failure"]:
         raise HTTPException(status_code=409, detail="실패한 실행이 아닙니다.")
@@ -557,15 +702,49 @@ def retry(conn, run: dict, user_id: int) -> None:
     if role not in members.require_member(conn, run["project_id"], user_id):
         raise HTTPException(status_code=403, detail=f"{members.role_label(role)} 담당만 다시 시도할 수 있습니다.")
 
-    step = run["current_step"] or "A04_post"
+    step = run["current_step"] or "A05"
     retry_count = run["retry_count"]
-    if run["failure"].get("kind") == "fix_limit" and step == "A04":
-        retry_count = 0  # 한도에 닿아 멈춘 수정 반복을 처음부터 다시 센다
+    if run["failure"].get("kind") in TEST_FAILED and step == "A04":
+        if run["failure"]["kind"] == "fix_limit":
+            retry_count = 0  # 한도에 닿아 멈춘 수정 반복을 처음부터 다시 센다
         step = "A03"
     # 그 밖의 실패(에이전트 오류 등)는 실패한 단계부터 다시 한다
     if not update_if(conn, "runs", run["id"], {"status": "failed"},
                      status="running", failure=None, current_step=step, retry_count=retry_count):
         raise HTTPException(status_code=409, detail="이미 다시 시도했거나 무효가 된 실행입니다.")
+
+
+def override_test(conn, run: dict, user_id: int, ac_id: str, reason: str) -> bool:
+    """마지막 검사에서 실패한 완료 조건을 사람이 직접 확인하고 통과로 본다.
+
+    검사 실패로 멈춘 실행에서만 할 수 있다 (A04가 오류로 멈춘 실행은 검사 결과가 없다).
+    필수 완료 조건이 모두 통과가 되면 실행을 다음 단계(G4)로 이어 가고 True를 돌려준다.
+    """
+    members.require_role(conn, run["project_id"], user_id, "developer")
+    write_lock(conn)
+    run = get_run(conn, run["id"])
+    if run["status"] != "failed" or run["current_step"] != "A04" or (run["failure"] or {}).get("kind") not in TEST_FAILED:
+        raise HTTPException(status_code=409, detail="검사 실패로 멈춘 실행에서만 바꿀 수 있습니다.")
+    last = fetch_one(conn, "select sha from test_results where run_id = ? and phase = 'pre' order by id desc limit 1", (run["id"],))
+    results = fetch_all(
+        conn, "select ac_id, result from test_results where run_id = ? and phase = 'pre' and sha = ?",
+        (run["id"], last["sha"] if last else ""),
+    )
+    if not any(r["ac_id"] == ac_id and r["result"] == "fail" for r in results):
+        raise HTTPException(status_code=409, detail="마지막 검사에서 실패한 완료 조건이 아닙니다.")
+    sha = last["sha"]
+    if ac_id in confirmed_ids(conn, run["id"], sha):
+        raise HTTPException(status_code=409, detail="이미 통과로 바꾼 완료 조건입니다.")
+    insert(conn, "test_overrides", run_id=run["id"], ac_id=ac_id, sha=sha, user_id=user_id, reason=reason)
+
+    confirmed = confirmed_ids(conn, run["id"], sha)
+    seen = [{**r, "result": "pass"} if r["ac_id"] in confirmed else r for r in results]
+    if not _all_required_pass(conn, run, {"results": seen}):
+        return False  # 아직 실패한 필수 조건이 남았다
+    step = next_step(get_plan(conn, run["plan_id"]), "A04")
+    update(conn, "runs", run["id"], status="running", failure=None, tested_sha=sha, current_step=step)
+    _add_step(conn, run, "A04", "completed", f"사람이 직접 확인한 {len(confirmed)}개를 포함해 필수 완료 조건이 모두 통과했습니다.")
+    return True
 
 
 def redeploy(conn, source: dict, user_id: int) -> tuple[int, int]:

@@ -1,12 +1,21 @@
 """3.5 실행: 상태, 범위 확인, 다시 시도, 목록, 기록, 재배포."""
 
-from fastapi import APIRouter, HTTPException, Request
+from pathlib import Path
+from typing import Literal
 
-from db import fetch_all, fetch_one, get_connection
-from services import artifacts, controller, jobs, members, sessions, views
+from fastapi import APIRouter, HTTPException, Request, File, UploadFile
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
+
+import config
+from agents import AGENTS
+from db import fetch_all, fetch_one, get_connection, update
+from services import agent_screen, artifacts, controller, jobs, members, publish, sessions, views
+
 
 router = APIRouter(prefix="/api", tags=["runs"])
 
+MAX_CSS_BYTES = 100000
 
 def _run_for_member(conn, run_id: int, user: dict) -> dict:
     run = controller.get_run(conn, run_id)
@@ -22,6 +31,167 @@ def run_status(pid: int, request: Request):
         user = sessions.get_login_user(conn, request)
         project, _ = members.project_access(conn, pid, user)
         return views.run_view(conn, project, user["id"])
+
+
+# ── 에이전트 화면 ─────────────────────────────────────────
+
+
+class SayRequest(BaseModel):
+    body: str
+
+    def text(self) -> str:
+        if not self.body.strip():
+            raise HTTPException(status_code=400, detail="내용을 입력해 주세요.")
+        return self.body.strip()
+
+
+def _latest_run(conn, pid: int) -> dict:
+    run = views.latest_run(conn, pid)
+    if run is None:
+        raise HTTPException(status_code=409, detail="아직 실행을 시작하지 않았습니다.")
+    return run
+
+
+@router.get("/projects/{pid}/agents/{agent}")
+def agent_view(pid: int, agent: Literal["A02", "A03", "A04", "A06", "A05"], request: Request):
+    with get_connection() as conn:
+        user = sessions.get_login_user(conn, request)
+        project, _ = members.project_access(conn, pid, user)
+        return agent_screen.agent_view(conn, project, views.latest_run(conn, pid), agent)
+
+
+@router.post("/projects/{pid}/agents/A03/messages", status_code=202)
+def ask_developer(pid: int, body: SayRequest, request: Request):
+    """개발 담당의 수정 요청 → A03이 코드를 고치고 다시 검사한다."""
+    text = body.text()
+    with get_connection() as conn:
+        user = sessions.get_login_user(conn, request)
+        members.project_access(conn, pid, user)
+        members.require_role(conn, pid, user["id"], "developer")
+        run = _latest_run(conn, pid)
+        controller.redo(conn, run, "A03")
+        agent_screen.say(conn, pid, run["id"], "A03", user["id"], text)
+    jobs.submit_run(run["id"])
+    return {"status": "running"}
+
+
+@router.post("/projects/{pid}/agents/A04/messages")
+def ask_tester(pid: int, body: SayRequest, request: Request):
+    """검사 결과에 대한 질문. A04가 검사 기록을 보고 답한다."""
+    text = body.text()
+    with get_connection() as conn:
+        user = sessions.get_login_user(conn, request)
+        project, _ = members.project_access(conn, pid, user)
+        run = _latest_run(conn, pid)
+        report = agent_screen.test_report(conn, project, run)
+    try:
+        answer = AGENTS["answer"](text, report)  # 에이전트는 DB 연결 밖에서 부른다
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"답을 받지 못했습니다. {e}") from None
+    with get_connection() as conn:
+        agent_screen.say(conn, pid, run["id"], "A04", user["id"], text)
+        agent_screen.say(conn, pid, run["id"], "A04", None, answer)
+    return {"answer": answer}
+
+
+@router.post("/projects/{pid}/agents/A04/retest", status_code=202)
+def retest(pid: int, request: Request):
+    with get_connection() as conn:
+        user = sessions.get_login_user(conn, request)
+        _, roles = members.project_access(conn, pid, user)
+        if not {"developer", "deployer"} & set(roles):
+            raise HTTPException(status_code=403, detail="개발이나 배포 담당만 다시 검사할 수 있습니다.")
+        run = _latest_run(conn, pid)
+        controller.redo(conn, run, "A04")
+    jobs.submit_run(run["id"])
+    return {"status": "running"}
+
+
+class OverrideRequest(BaseModel):
+    ac_id: str
+    reason: str
+
+
+@router.post("/projects/{pid}/agents/A04/override")
+def override_test(pid: int, body: OverrideRequest, request: Request):
+    """실패한 완료 조건을 개발 담당이 직접 확인하고 통과로 본다. 필수 조건이 모두 통과가 되면 실행을 이어 간다."""
+    reason = body.reason.strip()[:500]
+    if not reason:
+        raise HTTPException(status_code=400, detail="확인한 내용을 적어 주세요.")
+    with get_connection() as conn:
+        user = sessions.get_login_user(conn, request)
+        members.project_access(conn, pid, user)
+        run = _latest_run(conn, pid)
+        resumed = controller.override_test(conn, run, user["id"], body.ac_id, reason)
+        agent_screen.say(conn, pid, run["id"], "A04", user["id"], f"{body.ac_id}을 직접 확인하고 통과로 바꿨습니다. {reason}")
+    if resumed:
+        publish.publish(pid, "A04", run["id"])  # 검사한 커밋을 A04 브랜치에 올린다
+        jobs.submit_run(run["id"])
+    return {"resumed": resumed}
+
+
+@router.post("/projects/{pid}/remind", status_code=202)
+def remind(pid: int, request: Request):
+    """기다리는 담당에게 Slack으로 다시 알린다."""
+    with get_connection() as conn:
+        user = sessions.get_login_user(conn, request)
+        project, _ = members.project_access(conn, pid, user)
+        agent_screen.remind(conn, project, views.latest_run(conn, pid))
+    return {"status": "pending"}
+
+def style_path(pid: int):
+    """디자인 담당이 올린 CSS를 두는 곳 (A02가 화면 계획을 두는 폴더와 같다.)"""
+    return config.DATA_DIR / "design_agent" / f"p{pid}_style.css"
+
+@router.post("/runs/{rid}/style")
+def upload_style(rid: int, request: Request, file: UploadFile = File(...)):
+    """범위 확인을 기다리는 동안 디자인 기준 CSS를 받는다. 다시 올리면 수정"""
+    with get_connection() as conn:
+        user = sessions.get_login_user(conn, request)
+        run = _run_for_member(conn, rid, user)
+        members.require_role(conn, run["project_id"], user["id"], "designer")
+        if run["status"] != "waiting_input" or run["current_step"] != "A02_scope":
+            raise HTTPException(status_code=409, detail="범위 확인을 기다리는 동안에만 올릴 수 있습니다.")
+
+        name = file.filename or ""
+        if not name.lower().endswith(".css"):
+            raise HTTPException(status_code=400, detail="css 파일만 올릴 수 있습니다.")
+        raw = file.file.read(MAX_CSS_BYTES + 1)
+        if len(raw) > MAX_CSS_BYTES:
+            raise HTTPException(status_code=413, detail="파일이 너무 큽니다.")
+        try:
+            text = raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            raise HTTPException(status_code=400, detail="파일을 읽을 수 없습니다. UTF-8로 저장해주세요.")
+        if not text.strip():
+            raise HTTPException(status_code=400, detail="빈 파일입니다.")
+
+        path = style_path(run["project_id"])
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+        style = {"name": name, "bytes": len(raw)}
+        update(conn, "runs", rid, waiting_input={**run["waiting_input"], "style": style})
+    return {"style": style}
+
+
+@router.get("/projects/{pid}/screen-images")
+def screen_images(pid: int, request: Request):
+    with get_connection() as conn:
+        user = sessions.get_login_user(conn, request)
+        members.project_access(conn, pid, user)
+        return {"images": agent_screen.figma_images(conn, pid)}
+
+
+@router.get("/projects/{pid}/code")
+def code(pid: int, path: str, request: Request):
+    with get_connection() as conn:
+        user = sessions.get_login_user(conn, request)
+        members.project_access(conn, pid, user)
+        return agent_screen.code_lines(conn, pid, path)
+
+
+# ── 실행 기록 ─────────────────────────────────────────────
 
 
 @router.get("/projects/{pid}/runs")
@@ -52,6 +222,21 @@ def list_runs(pid: int, request: Request):
             ],
             "has_active_run": controller.active_run(conn, pid) is not None,
         }
+
+
+@router.get("/projects/{pid}/runs/{rid}/qa/report")
+def qa_report(pid: int, rid: int, request: Request):
+    """A06 QA 보고서 PDF."""
+    with get_connection() as conn:
+        user = sessions.get_login_user(conn, request)
+        run = _run_for_member(conn, rid, user)
+    if run["project_id"] != pid:
+        raise HTTPException(status_code=404, detail="없는 실행입니다.")
+    qa = controller.load_qa(run)
+    path = Path(qa["report_path"]) if qa and qa.get("report_path") else None
+    if path is None or not path.is_file():
+        raise HTTPException(status_code=404, detail="QA 보고서가 없습니다.")
+    return FileResponse(path, media_type="application/pdf", filename=f"QA_p{pid}_run{rid}.pdf")
 
 
 @router.get("/runs/{rid}")

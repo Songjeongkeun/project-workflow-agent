@@ -19,7 +19,6 @@ def main() -> int:
     parser.add_argument("--name", required=True, help="화면에 보일 이름")
     parser.add_argument("--slack", default=None, help="Slack 사용자 ID")
     parser.add_argument("--github", default=None, help="GitHub 아이디 (프로젝트 저장소 협력자 초대에 쓴다)")
-    parser.add_argument("--github", default=None, help="GitHub 아이디")
     args = parser.parse_args()
 
     password = getpass.getpass("비밀번호: ")

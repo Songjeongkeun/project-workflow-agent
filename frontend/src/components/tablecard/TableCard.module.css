@@ -1,10 +1,12 @@
-.card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); overflow-x: auto; }
-.card table { min-width: 100%; }
-.card th { padding: 11px 15px 12px; font-size: 12px; line-height: 19px; }
-.card td { padding: 15px; font-size: 13px; line-height: 21px; color: var(--muted); }
+.card { background: var(--panel); border: 1px solid var(--edge); border-radius: 12px; overflow-x: auto; box-shadow: var(--lift); }
+.card table { min-width: 100%; font-size: 13px; }
+.card th { padding: 10px; background: var(--wash); border-bottom: 1px solid var(--line); color: #555f73; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.card td { padding: 14px 10px; vertical-align: middle; color: var(--muted); }
+.card tr > :first-child { padding-left: 17px; }
+.card tr > :last-child { padding-right: 17px; }
 .card tr:last-child td { border-bottom: none; }
 
 /* 휴대폰 폭: 글자를 쪼개지 않고 표만 옆으로 밀어서 본다 */
-@media (max-width: 768px) {
+@media (max-width: 640px) {
   .card th, .card td { white-space: nowrap; }
 }

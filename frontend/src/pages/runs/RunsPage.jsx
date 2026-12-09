@@ -4,6 +4,7 @@ import { postJson } from "../../api/client";
 import useApi, { POLL_MS } from "../../hooks/useApi";
 import Button from "../../components/button/Button";
 import Empty from "../../components/empty/Empty";
+import Scene from "../../components/scene/Scene";
 import ErrorBox from "../../components/errorbox/ErrorBox";
 import Loading from "../../components/loading/Loading";
 import PageTitle from "../../components/pagetitle/PageTitle";
@@ -44,9 +45,10 @@ export default function RunsPage() {
       <div className={styles.page}>
         {title}
         <Empty
+          picture={<Scene thing="runs" />}
           title="아직 실행이 없습니다"
           description="기획서를 승인하면 첫 실행이 시작됩니다."
-          action={<Button variant="secondary" to={`/projects/${project.id}/planning`}>기획서 보기</Button>}
+          action={<Button variant="secondary" to={`/projects/${project.id}/agents/A01`}>기획서 보기</Button>}
         />
       </div>
     );
@@ -59,7 +61,7 @@ export default function RunsPage() {
     setActionError("");
     try {
       const result = await postJson(`/runs/${runId}/redeploy`);
-      navigate(`/approvals/${result.approval_id}`);
+      navigate(`/projects/${project.id}/agents/A05`);
     } catch (e) {
       setActionError(e.message);
     } finally {
@@ -134,6 +136,8 @@ function Detail({ detail, project, canRedeploy, blocked, busy, onRedeploy }) {
     byAc[r.ac_id] = byAc[r.ac_id] ?? { pre: null, post: null };
     byAc[r.ac_id][r.phase] = r.result;
   }
+  // 배포 후 검사는 예전 실행에만 있다 (지금은 A05가 배포 뒤 응답과 커밋을 확인한다)
+  const hasPost = Object.values(byAc).some((r) => r.post);
 
   return (
     <>
@@ -161,10 +165,10 @@ function Detail({ detail, project, canRedeploy, blocked, busy, onRedeploy }) {
         </p>
       )}
       <div className={styles.traceButtons}>
-        <Button variant="secondary" to={`/projects/${project.id}/planning`}>
+        <Button variant="secondary" to={`/projects/${project.id}/agents/A01`}>
           기획서 v{t.planning_version}
         </Button>
-        <Button variant="secondary" to={`/projects/${project.id}/chat`}>
+        <Button variant="secondary" to={`/projects/${project.id}/agents/A01`}>
           원문 대화 보기
         </Button>
         {t.change_request_id && (
@@ -184,7 +188,7 @@ function Detail({ detail, project, canRedeploy, blocked, busy, onRedeploy }) {
               <tr>
                 <th>조건</th>
                 <th>배포 전</th>
-                <th>배포 후</th>
+                {hasPost && <th>배포 후</th>}
               </tr>
             </thead>
             <tbody>
@@ -192,7 +196,7 @@ function Detail({ detail, project, canRedeploy, blocked, busy, onRedeploy }) {
                 <tr key={ac}>
                   <td className={styles.strong}>{ac}</td>
                   <td className={r.pre === "fail" ? styles.fail : ""}>{r.pre ? RESULT_LABEL[r.pre] : "미실행"}</td>
-                  <td className={r.post === "fail" ? styles.fail : ""}>{r.post ? RESULT_LABEL[r.post] : "미실행"}</td>
+                  {hasPost && <td className={r.post === "fail" ? styles.fail : ""}>{r.post ? RESULT_LABEL[r.post] : "미실행"}</td>}
                 </tr>
               ))}
             </tbody>

@@ -93,6 +93,7 @@ def detail(aid: int, request: Request):
         else:
             out["g4"] = {
                 "sha": d.get("sha"), "target": d.get("target"), "results": d.get("results", []),
+                "qa": d.get("qa"),  # A06 QA 결과 (결함 수, 이슈 주소, 보안 검사 상태). QA를 넣기 전의 실행은 None
                 # 승인해도 push가 거부될 대상이면 그 이유 (화면에서 승인 버튼을 막는다)
                 "target_problem": approvals.deploy_target_problem(conn, req) if req["status"] == "pending" else None,
             }

@@ -123,5 +123,30 @@ class DeployOutput(TypedDict, total=False):
     pushed_sha: str         # 올린 커밋
     deployment_id: str
     deployment_url: str     # 테스트 환경 주소
+    check: str              # 배포 확인 결과 한 줄 (첫 화면 응답, 떠 있는 커밋)
+    summary: str
+    usage: Usage
+
+
+# ── A06 QA: qa(ctx, sha) -> QAOutput ───────────────────────────────
+
+
+class QADefect(TypedDict, total=False):
+    id: str            # 검사 항목 ID (EXP-01-02, REQ-03-01, OSV 등)
+    name: str          # 검사 항목 이름 또는 이슈 제목
+    phase: str         # 1차 탐색 | 2차 요구사항 | 보안
+    note: str          # 재현 정보, 오류 내용
+    issue_url: str | None  # 올린 GitHub 이슈. 올리지 못했으면 None
+
+
+class QAOutput(TypedDict, total=False):
+    sha: str                 # 검사한 커밋 (A04가 통과시킨 tested_sha)
+    url: str | None          # 검사한 QA 환경 주소
+    defect_count: int        # 찾은 결함 수. 0이 아니어도 실행은 G4로 넘어간다
+    defects: list[QADefect]
+    issue_urls: list[str]
+    security_status: Literal["pass", "fail", "not_run", "error"]
+    counts: dict             # {"1차 탐색": {"PASS": n, "FAIL": n, ...}, "2차 요구사항": {...}}
+    report_path: str | None  # QA 보고서 PDF (서버 안의 경로)
     summary: str
     usage: Usage

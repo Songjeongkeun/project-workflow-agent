@@ -99,3 +99,126 @@ def add_collaborator(repository: str, github_login: str) -> dict:
     if r.status_code == 404:
         message = "없는 GitHub 아이디이거나 저장소에 접근할 수 없습니다"
     raise McpError(f"{github_login} 초대 실패: {r.status_code} {message}")
+
+
+def _issue_headers() -> dict:
+    token = config.GITHUB_PUSH_TOKEN or config.GITHUB_TOKEN  # 이슈를 만들 권한(Issues 쓰기)이 있는 토큰
+    if not token:
+        raise McpError(".env에 GITHUB_PUSH_TOKEN 또는 GITHUB_TOKEN을 넣어주세요.")
+    return {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"}
+
+
+def find_issue(repository: str, marker: str) -> str | None:
+    """본문에 marker가 들어 있는 이슈(열림·닫힘 모두)의 주소. 없으면 None. QA 결함을 두 번 올리지 않으려고 쓴다."""
+    for page in range(1, 11):
+        r = httpx.get(
+            f"https://api.github.com/repos/{repository}/issues",
+            headers=_issue_headers(), params={"state": "all", "per_page": 100, "page": page}, timeout=20,
+        )
+        if r.status_code != 200:
+            raise McpError(f"이슈 목록을 읽지 못했습니다: {r.status_code} {r.text[:200]}")
+        items = r.json()
+        for it in items:
+            if "pull_request" not in it and marker in (it.get("body") or ""):
+                return it["html_url"]
+        if len(items) < 100:
+            return None
+    return None
+
+
+def create_issue(repository: str, title: str, body: str) -> str:
+    """repository = "owner/name"에 이슈를 만들고 주소를 돌려준다."""
+    try:
+        r = httpx.post(
+            f"https://api.github.com/repos/{repository}/issues",
+            headers=_issue_headers(), json={"title": title[:250], "body": body}, timeout=20,
+        )
+    except httpx.HTTPError as e:
+        raise McpError(f"이슈를 만들지 못했습니다: GitHub에 연결하지 못했습니다 ({type(e).__name__})") from e
+    if r.status_code != 201:
+        raise McpError(f"이슈를 만들지 못했습니다: {r.status_code} {r.text[:200]}")
+    return r.json()["html_url"]
+
+
+def default_branch(repository: str) -> str:
+    """저장소의 기본 브랜치 이름 (보통 main). PR의 받는 쪽으로 쓴다."""
+    try:
+        r = httpx.get(f"https://api.github.com/repos/{repository}", headers=_issue_headers(), timeout=20)
+    except httpx.HTTPError as e:
+        raise McpError(f"저장소 정보를 읽지 못했습니다: GitHub에 연결하지 못했습니다 ({type(e).__name__})") from e
+    if r.status_code != 200:
+        raise McpError(f"저장소 정보를 읽지 못했습니다: {r.status_code} {r.text[:200]}")
+    return r.json()["default_branch"]
+
+
+def open_pull_request(repository: str, head: str, base: str, title: str, body: str) -> dict:
+    """head 브랜치 → base 브랜치 PR을 연다. 병합은 하지 않는다 (사람이 검토하고 병합한다).
+
+    status: opened(새로 엶) / already(이미 열려 있음) / nothing(올릴 커밋이 없음) / no_branch(브랜치가 없음)
+    토큰에 Pull requests 쓰기 권한이 있어야 한다.
+    """
+    h = _issue_headers()
+    try:
+        r = httpx.post(
+            f"https://api.github.com/repos/{repository}/pulls", headers=h,
+            json={"title": title[:250], "head": head, "base": base, "body": body}, timeout=20,
+        )
+        if r.status_code == 201:
+            return {"branch": head, "status": "opened", "url": r.json()["html_url"], "number": r.json()["number"]}
+        if r.status_code == 422 and "already exists" in r.text:
+            owner = repository.split("/")[0]
+            g = httpx.get(
+                f"https://api.github.com/repos/{repository}/pulls", headers=h,
+                params={"head": f"{owner}:{head}", "base": base, "state": "open"}, timeout=20,
+            )
+            items = g.json() if g.status_code == 200 else []
+            return {"branch": head, "status": "already", "url": items[0]["html_url"] if items else None,
+                    "number": items[0]["number"] if items else None}
+    except httpx.HTTPError as e:
+        raise McpError(f"{head} PR을 만들지 못했습니다: GitHub에 연결하지 못했습니다 ({type(e).__name__})") from e
+    if r.status_code == 422 and "No commits between" in r.text:
+        return {"branch": head, "status": "nothing", "url": None}
+    if r.status_code == 422 and '"field":"head"' in r.text.replace(" ", ""):
+        return {"branch": head, "status": "no_branch", "url": None}
+    raise McpError(f"{head} PR을 만들지 못했습니다: {r.status_code} {r.text[:200]}")
+
+
+def pull_request_state(repository: str, number: int) -> str:
+    """PR 상태: merged(병합됨) / open / closed(병합하지 않고 닫힘)"""
+    try:
+        r = httpx.get(f"https://api.github.com/repos/{repository}/pulls/{number}", headers=_issue_headers(), timeout=20)
+    except httpx.HTTPError as e:
+        raise McpError(f"PR #{number}을 읽지 못했습니다: GitHub에 연결하지 못했습니다 ({type(e).__name__})") from e
+    if r.status_code != 200:
+        raise McpError(f"PR #{number}을 읽지 못했습니다: {r.status_code} {r.text[:200]}")
+    pr = r.json()
+    return "merged" if pr.get("merged") else pr["state"]
+
+
+def merge_pull_request(repository: str, number: int, title: str) -> str:
+    """PR을 병합 커밋으로 병합하고 병합 커밋 SHA를 돌려준다.
+
+    병합 커밋(merge)을 쓰는 까닭: 브랜치의 커밋이 그대로 main에 들어가서, 같은 커밋을 가진 다른 PR을
+    GitHub이 병합된 것으로 표시한다. 충돌이 있거나 저장소 규칙(리뷰 필수 등)에 막히면 McpError.
+    """
+    try:
+        r = httpx.put(
+            f"https://api.github.com/repos/{repository}/pulls/{number}/merge", headers=_issue_headers(),
+            json={"merge_method": "merge", "commit_title": title[:250]}, timeout=30,
+        )
+    except httpx.HTTPError as e:
+        raise McpError(f"PR #{number}을 병합하지 못했습니다: GitHub에 연결하지 못했습니다 ({type(e).__name__})") from e
+    if r.status_code == 200:
+        return r.json()["sha"]
+    raise McpError(f"PR #{number}을 병합하지 못했습니다: {r.status_code} {r.text[:200]}")
+
+
+def branch_contained(repository: str, base: str, head: str) -> bool:
+    """head 브랜치의 커밋이 모두 base에 들어 있으면 True (병합할 것이 없다)."""
+    try:
+        r = httpx.get(f"https://api.github.com/repos/{repository}/compare/{base}...{head}", headers=_issue_headers(), timeout=20)
+    except httpx.HTTPError as e:
+        raise McpError(f"{head}를 {base}와 비교하지 못했습니다: GitHub에 연결하지 못했습니다 ({type(e).__name__})") from e
+    if r.status_code != 200:
+        raise McpError(f"{head}를 {base}와 비교하지 못했습니다: {r.status_code} {r.text[:200]}")
+    return r.json()["ahead_by"] == 0

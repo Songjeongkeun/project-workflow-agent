@@ -2,6 +2,7 @@ import { useContext, useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { AuthContext } from "../../context/AuthContext";
 import Button from "../../components/button/Button";
+import Icon from "../../components/icon/Icon";
 import styles from "./LoginPage.module.css";
 
 // 로그인
@@ -36,10 +37,12 @@ export default function LoginPage() {
 
   return (
     <div className={styles.page}>
-      <div className={styles.brand}>Orbit</div>
+      <div className={styles.brand}>
+        <Icon name="orbit" size={27} />
+        Orbit
+      </div>
       <form className={styles.form} onSubmit={handleSubmit}>
         <h1 className={styles.title}>로그인</h1>
-        <p className={styles.sub}>팀 작업 공간에 로그인하세요.</p>
         <label className={styles.field}>
           아이디
           <input
@@ -64,8 +67,25 @@ export default function LoginPage() {
         </label>
         {/* 피그마 "로그인 오류": 입력 칸 아래 빨간 글씨 한 줄 */}
         {error && <p className={styles.error} role="alert">{error}</p>}
-        <Button block disabled={busy || !inputs.login_id || !inputs.password}>{busy ? "로그인 중…" : "로그인"}</Button>
+        <Button block disabled={busy}>{busy ? "로그인 중…" : "로그인"}</Button>
       </form>
+      {/* 기울어진 궤도 세 개와 그 위의 점 */}
+      <svg className={styles.picture} viewBox="0 0 520 400" aria-hidden="true">
+        <defs>
+          <radialGradient id="login-glow">
+            <stop offset="0" stopColor="#eef0fb" />
+            <stop offset="1" stopColor="#ffffff" stopOpacity="0" />
+          </radialGradient>
+        </defs>
+        <g transform="rotate(-27 260 200)">
+          <ellipse cx="260" cy="200" rx="262" ry="160" className={styles.ring} />
+          <ellipse cx="260" cy="200" rx="198" ry="118" className={styles.ring} />
+          <ellipse cx="260" cy="200" rx="134" ry="78" fill="url(#login-glow)" className={styles.ring} />
+          <circle cx="442" cy="85" r="7" className={styles.planet} />
+          <circle cx="368" cy="246" r="4.500" className={styles.planet} />
+          <circle cx="82" cy="250" r="8.500" className={styles.moon} />
+        </g>
+      </svg>
     </div>
   );
 }

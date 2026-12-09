@@ -1,10 +1,10 @@
 .roles { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; }
 .tile {
   flex-direction: row; align-items: center; gap: 8px; height: 44px; padding: 0 11px;
-  background: #fafafc; border: 1px solid var(--border); border-radius: 8px; cursor: pointer;
+  background: #fff; border: 1px solid var(--line); border-radius: 8px; cursor: pointer;
 }
 .tile input { width: auto; margin: 0; accent-color: var(--primary); }
-.checked { background: #f0edfc; }
+.checked { background: var(--primary-weak); }
 .name { font-size: 14px; font-weight: 700; color: var(--text); min-width: 52px; }
 .checked .name { color: var(--primary); }
 .gate { font-size: 11px; line-height: 18px; font-weight: 400; color: var(--muted); }

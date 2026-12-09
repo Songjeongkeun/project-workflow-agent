@@ -1,0 +1,64 @@
+<!doctype html>
+<meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="common.css" rel="stylesheet">
+<svg width="1410" height="560" viewBox="0 0 1410 560" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="ar" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M1 1L11 6L1 11Z" fill="#5f5d6b"/></marker>
+  </defs>
+
+  <!-- 로그인, 프로젝트 목록 -->
+  <rect class="gray" x="20" y="86" width="200" height="78" rx="10"/>
+  <text class="t mid" x="120" y="120">로그인</text><text class="s mid" x="120" y="148">SCR-001</text>
+  <path class="a" d="M220 125H256" marker-end="url(#ar)"/>
+  <rect class="gray" x="260" y="86" width="200" height="78" rx="10"/>
+  <text class="t mid" x="360" y="120">프로젝트 목록</text><text class="s mid" x="360" y="148">SCR-002</text>
+
+  <!-- 프로젝트 안 -->
+  <rect x="520" y="20" width="870" height="320" rx="14" fill="#f8f8fa" stroke="#cfcbe0" stroke-width="2"/>
+  <text class="h" x="542" y="52" style="font-size:20px">프로젝트 안</text>
+  <text class="s" x="660" y="52">위쪽 줄과 단계 줄이 모든 화면에 보인다</text>
+
+  <path class="a" d="M460 125H536" marker-end="url(#ar)"/>
+  <text class="l mid" x="490" y="112">선택</text>
+
+  <text class="s" x="542" y="80">단계 줄 · 처음에는 지금 일이 있는 단계가 열린다</text>
+  <rect class="llm" x="540" y="90" width="128" height="78" rx="10"/>
+  <text class="t mid llm-t" x="604" y="124">기획</text><text class="s mid llm-s" x="604" y="152">SCR-004</text>
+  <rect class="llm" x="682" y="90" width="128" height="78" rx="10"/>
+  <text class="t mid llm-t" x="746" y="124">화면 설계</text><text class="s mid llm-s" x="746" y="152">SCR-011</text>
+  <rect class="llm" x="824" y="90" width="128" height="78" rx="10"/>
+  <text class="t mid llm-t" x="888" y="124">개발</text><text class="s mid llm-s" x="888" y="152">SCR-012</text>
+  <rect class="llm" x="966" y="90" width="128" height="78" rx="10"/>
+  <text class="t mid llm-t" x="1030" y="124">테스트</text><text class="s mid llm-s" x="1030" y="152">SCR-013</text>
+  <rect class="llm" x="1108" y="90" width="128" height="78" rx="10" style="stroke-dasharray:8 6"/>
+  <text class="t mid llm-t" x="1172" y="124">QA</text><text class="s mid llm-s" x="1172" y="152" style="font-size:15px">SCR-015 (계획)</text>
+  <rect class="llm" x="1250" y="90" width="128" height="78" rx="10"/>
+  <text class="t mid llm-t" x="1314" y="124">배포</text><text class="s mid llm-s" x="1314" y="152">SCR-014</text>
+
+  <text class="s" x="542" y="222">위쪽 줄</text>
+  <rect class="gray" x="540" y="234" width="186" height="78" rx="10"/>
+  <text class="t mid" x="633" y="268">실행 기록</text><text class="s mid" x="633" y="296">SCR-008</text>
+  <rect class="gray" x="742" y="234" width="186" height="78" rx="10"/>
+  <text class="t mid" x="835" y="268">변경 요청</text><text class="s mid" x="835" y="296">SCR-009</text>
+  <rect class="gray" x="944" y="234" width="186" height="78" rx="10"/>
+  <text class="t mid" x="1037" y="268">멤버와 역할</text><text class="s mid" x="1037" y="296">SCR-010</text>
+
+  <!-- 결재 대기, 승인 상세 -->
+  <path class="a" d="M360 164V396" marker-end="url(#ar)"/>
+  <text class="l" x="372" y="290">위쪽 줄</text>
+  <rect class="gray" x="260" y="400" width="200" height="78" rx="10"/>
+  <text class="t mid" x="360" y="434">결재 대기</text><text class="s mid" x="360" y="462">SCR-006</text>
+  <path class="a" d="M260 439H224" marker-end="url(#ar)"/>
+  <rect class="gray" x="20" y="400" width="200" height="78" rx="10"/>
+  <text class="t mid" x="120" y="434">승인 상세</text><text class="s mid" x="120" y="462">SCR-007</text>
+  <text class="l mid" x="120" y="502">처리한 내역</text>
+
+  <path class="a" d="M460 439H1314V172" marker-end="url(#ar)"/>
+  <text class="l mid" x="880" y="426">대기 중인 요청 → 그 승인을 결정하는 단계 화면 (G1 기획, G2 화면 설계, G3 개발, G4 배포)</text>
+
+  <!-- 범례 -->
+  <rect class="llm" x="20" y="532" width="24" height="18" rx="4"/><text class="s" x="52" y="547">단계 화면 (에이전트 화면)</text>
+  <rect class="gray" x="290" y="532" width="24" height="18" rx="4"/><text class="s" x="322" y="547">화면</text>
+  <rect class="llm" x="400" y="532" width="24" height="18" rx="4" style="stroke-dasharray:5 4"/><text class="s" x="432" y="547">계획 화면</text>
+</svg>

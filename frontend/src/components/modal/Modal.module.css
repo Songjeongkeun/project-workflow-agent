@@ -1,10 +1,10 @@
 .backdrop {
-  position: fixed; inset: 0; z-index: 100; background: rgba(25, 25, 31, 0.38);
-  display: grid; place-items: center; padding: 16px;
+  position: fixed; inset: 0; z-index: 100; background: rgb(244 246 250 / 76%);
+  display: grid; place-items: center; padding: 14px;
 }
 .box {
-  width: min(560px, 100%); background: #fff; border: 1px solid var(--border); border-radius: var(--radius);
-  padding: 23px 27px 32px;
-  max-height: calc(100vh - 32px); overflow-y: auto; /* 내용이 길면 상자 안에서 스크롤 */
+  width: min(520px, 100%); background: #fff; border: 1px solid var(--edge); border-radius: 16px;
+  padding: 24px; box-shadow: 0 24px 80px rgb(29 34 48 / 14%);
+  max-height: calc(100vh - 28px); overflow-y: auto; /* 내용이 길면 상자 안에서 스크롤 */
 }
-.title { font-size: 22px; line-height: 35px; margin-bottom: 26px; }
+.title { font-size: 19px; line-height: 1.5; margin-bottom: 18px; }

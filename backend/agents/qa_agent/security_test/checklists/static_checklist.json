@@ -1,0 +1,134 @@
+{
+    "items": [
+        {
+            "id": "SAST-01-01",
+            "test_name": "인증 검증 로직",
+            "description": "서버 측 사용자 인증 검증 여부"
+        },
+        {
+            "id": "SAST-01-02",
+            "test_name": "비밀번호 저장",
+            "description": "비밀번호의 안전한 해시 처리 여부"
+        },
+        {
+            "id": "SAST-01-03",
+            "test_name": "비밀번호 정책",
+            "description": "서버 측 비밀번호 정책 검증 여부"
+        },
+        {
+            "id": "SAST-01-04",
+            "test_name": "인증 실패 처리",
+            "description": "반복 인증 실패에 대한 제한 로직"
+        },
+        {
+            "id": "SAST-02-01",
+            "test_name": "접근 권한 검증",
+            "description": "서버 측 접근 권한 검증 여부"
+        },
+        {
+            "id": "SAST-02-02",
+            "test_name": "역할 기반 권한",
+            "description": "사용자 역할별 권한 분리 여부"
+        },
+        {
+            "id": "SAST-02-03",
+            "test_name": "객체 접근 권한",
+            "description": "개별 데이터의 소유권 검증 여부"
+        },
+        {
+            "id": "SAST-02-04",
+            "test_name": "기본 접근 제어",
+            "description": "권한이 없는 요청의 기본 차단 여부"
+        },
+        {
+            "id": "SAST-03-01",
+            "test_name": "SQL Injection",
+            "description": "안전한 데이터베이스 쿼리 처리 여부"
+        },
+        {
+            "id": "SAST-03-02",
+            "test_name": "XSS",
+            "description": "사용자 입력의 안전한 출력 처리 여부"
+        },
+        {
+            "id": "SAST-03-03",
+            "test_name": "명령어 삽입",
+            "description": "외부 명령 실행 시 입력값의 안전한 처리 여부"
+        },
+        {
+            "id": "SAST-03-04",
+            "test_name": "경로 조작",
+            "description": "파일 접근 경로의 검증 여부"
+        },
+        {
+            "id": "SAST-03-05",
+            "test_name": "서버 측 입력값 검증",
+            "description": "서버에서 입력 데이터의 형식과 범위를 검증하는지 확인"
+        },
+        {
+            "id": "SAST-03-06",
+            "test_name": "파일 업로드 검증",
+            "description": "파일 형식, 크기, 저장 위치 검증 여부"
+        },
+        {
+            "id": "SAST-03-07",
+            "test_name": "SSRF 방지",
+            "description": "서버 측 외부 요청 대상 검증 여부"
+        },
+        {
+            "id": "SAST-04-01",
+            "test_name": "민감정보 하드코딩",
+            "description": "API 키, 토큰, 비밀번호의 직접 작성 여부"
+        },
+        {
+            "id": "SAST-04-02",
+            "test_name": "환경 변수 관리",
+            "description": "민감한 설정 정보의 안전한 관리 여부"
+        },
+        {
+            "id": "SAST-04-03",
+            "test_name": "민감정보 로그",
+            "description": "로그에 비밀번호와 토큰 등이 기록되는지 확인"
+        },
+        {
+            "id": "SAST-04-04",
+            "test_name": "암호화 처리",
+            "description": "민감정보 보호에 안전한 암호화 방식 사용 여부"
+        },
+        {
+            "id": "SAST-05-01",
+            "test_name": "세션 만료",
+            "description": "세션 및 인증 토큰 만료 정책 확인"
+        },
+        {
+            "id": "SAST-05-02",
+            "test_name": "토큰 검증",
+            "description": "인증 토큰의 서명 및 유효성 검증 여부"
+        },
+        {
+            "id": "SAST-05-03",
+            "test_name": "쿠키 보안 설정",
+            "description": "HttpOnly, Secure, SameSite 설정 검토"
+        },
+        {
+            "id": "SAST-05-04",
+            "test_name": "CSRF 방지",
+            "description": "상태 변경 요청에 대한 CSRF 보호 여부"
+        },
+        {
+            "id": "SAST-06-01",
+            "test_name": "CORS 설정",
+            "description": "허용 출처와 인증 정보 설정의 적절성"
+        },
+        {
+            "id": "SAST-06-02",
+            "test_name": "오류 정보 노출",
+            "description": "예외 발생 시 내부 정보 반환 여부"
+        },
+        {
+            "id": "SAST-06-03",
+            "test_name": "디버그 설정",
+            "description": "배포 환경에서 디버그 기능이 비활성화되는지 확인"
+        }
+    ]
+}

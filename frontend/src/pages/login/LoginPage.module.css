@@ -1,18 +1,23 @@
-/* 피그마 SCR-001: 왼쪽 위 "Orbit", 가운데 폭 420px 로그인 폼 (위에서 230px) */
-.page { min-height: 100vh; background: var(--bg); position: relative; padding: 0 16px; }
-.brand { position: absolute; left: 64px; top: 42px; font-size: 26px; line-height: 42px; font-weight: 700; color: var(--text); }
-.form { width: min(420px, 100%); margin: 0 auto; padding-top: 230px; display: flex; flex-direction: column; }
-.title { font-size: 30px; line-height: 48px; }
-.sub { margin: 10px 0 0; color: var(--muted); font-size: 14px; line-height: 22px; }
-.field { margin-top: 48px; gap: 9px; font-size: 13px; font-weight: 700; line-height: 21px; }
-.field + .field { margin-top: 26px; }
-.field input { height: 46px; padding: 0 13px; border-radius: 8px; font-size: 14px; font-weight: 400; }
-.field input::placeholder { color: var(--muted); }
-.error { margin: 14px 0 0; color: #af3c3c; font-size: 13px; line-height: 21px; }
-.form > button { margin-top: 48px; }
-.error + button { margin-top: 13px !important; }
+/* 왼쪽 위 Orbit, 가운데 왼쪽에 로그인 폼, 오른쪽에 궤도 그림 */
+.page { position: relative; min-height: 100vh; padding: 120px 24px 48px; display: flex; align-items: center; justify-content: center; gap: clamp(40px, 9vw, 136px); background: #fff; }
+.brand { position: absolute; left: clamp(20px, 5vw, 72px); top: 30px; display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 27px; line-height: 1.2; font-weight: 700; letter-spacing: -0.065em; }
+.brand svg { color: var(--primary); }
+.form { flex: none; width: min(376px, 100%); display: flex; flex-direction: column; }
+.title { margin-bottom: 14px; font-size: 44px; line-height: 1.3; font-weight: 800; letter-spacing: -0.06em; }
+.field { margin-top: 28px; gap: 6px; font-size: 14px; font-weight: 600; }
+.field input { height: 50px; padding: 0 15px; font-size: 14px; font-weight: 400; }
+.field input::placeholder { color: #8b93a5; }
+.error { margin: 14px 0 0; color: var(--bad); font-size: 13px; }
+.form > button { min-height: 50px; margin-top: 30px; }
+.error + button { margin-top: 14px !important; }
 
-@media (max-width: 768px) {
-  .brand { left: 16px; top: 16px; }
-  .form { padding-top: 120px; }
+.picture { flex: none; width: min(520px, 40vw); height: auto; overflow: visible; }
+.ring { stroke: #d2d6e6; stroke-width: 1; }
+.ring:not([fill]) { fill: none; }
+.planet { fill: var(--action-ink); }
+.moon { fill: #c9c2fb; }
+
+@media (max-width: 860px) {
+  .page { padding-top: 96px; }
+  .picture { display: none; }
 }

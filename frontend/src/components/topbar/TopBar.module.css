@@ -1,0 +1,33 @@
+.top { flex: none; min-height: 64px; padding: 10px clamp(18px, 3.25vw, 52px); display: flex; align-items: center; flex-wrap: wrap; gap: 16px 22px; background: var(--night); border-bottom: 1px solid var(--night-line); color: var(--night-muted); font-size: 13px; white-space: nowrap; }
+.top a { color: inherit; text-decoration: none; }
+.top a:hover, .user summary:hover { color: var(--night-text); }
+.top :focus-visible { outline: 2px solid var(--lilac); outline-offset: 4px; border-radius: 3px; }
+.top .brand { display: inline-flex; align-items: center; gap: 8px; color: var(--night-text); font-size: 24px; line-height: 1; font-weight: 700; letter-spacing: -0.065em; }
+.brand svg { color: var(--lilac); }
+
+.project { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.project .name { padding-left: 20px; border-left: 1px solid var(--night-line); overflow: hidden; text-overflow: ellipsis; color: var(--night-text); font-size: 14px; font-weight: 600; }
+.mine { margin-left: auto; display: flex; align-items: center; gap: 16px; }
+
+/* 지금 보는 화면 = 밝은 남색 굵은 글자 */
+.top a[aria-current="page"]:not(.name) { color: var(--lilac); font-weight: 700; }
+
+/* 내가 결재할 일이 있으면 노랗게 */
+.top .waiting { padding: 3px 7px; border-radius: 5px; background: #302a24; color: var(--look); }
+.top .waiting:hover, .top .waiting[aria-current="page"] { color: var(--look); }
+.waiting b { margin-left: 5px; font-weight: 700; }
+
+.user { position: relative; }
+.user summary { display: flex; align-items: center; gap: 6px; cursor: pointer; list-style: none; }
+.user summary::-webkit-details-marker { display: none; }
+.menu { position: absolute; right: 0; top: 34px; z-index: 50; min-width: 200px; padding: 16px 18px; background: #fff; color: var(--text); border: 1px solid var(--edge); border-radius: 12px; box-shadow: 0 24px 80px rgb(29 34 48 / 14%); font-size: 14px; }
+.menu p { margin: 0 0 10px; color: var(--muted); }
+.menu button { padding: 0; border: 0; background: none; color: var(--primary); font: inherit; font-weight: 600; cursor: pointer; }
+
+/* 휴대폰 폭: 프로젝트 메뉴를 둘째 줄로 */
+@media (max-width: 640px) {
+  .top { gap: 9px; }
+  .project { order: 1; flex-basis: 100%; }
+  .project .name { padding-left: 0; border-left: 0; }
+  .mine { gap: 12px; }
+}

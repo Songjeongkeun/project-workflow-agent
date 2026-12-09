@@ -1,8 +1,10 @@
 """3.4 기획서: 조회, 근거, 확정(G1)."""
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
+import config
 from db import get_connection
 from services import artifacts, controller, jobs, members, planning, sessions
 
@@ -12,6 +14,21 @@ router = APIRouter(prefix="/api/projects/{pid}/planning", tags=["planning"])
 class ConfirmRequest(BaseModel):
     version: int
     hash: str
+
+
+def _pdf(pid: int):
+    """A01이 만든 기획서 PDF"""
+    return config.DATA_DIR / "planning_agent" / "outputs" / f"p{pid}_planning.pdf"
+
+
+@router.get("/pdf")
+def get_pdf(pid: int, request: Request):
+    with get_connection() as conn:
+        user = sessions.get_login_user(conn, request)
+        members.project_access(conn, pid, user)
+    if not _pdf(pid).is_file():
+        raise HTTPException(status_code=404, detail="기획서 PDF가 없습니다.")
+    return FileResponse(_pdf(pid), media_type="application/pdf")
 
 
 @router.get("")
@@ -26,12 +43,21 @@ def get_planning(pid: int, request: Request):
         bundle = artifacts.planning_bundle(version)
         scope = bundle["planning"].get("release_scope", {})
         names = {f["id"]: f["name"] for f in scope.get("features", [])}
+        # 바로 전 버전에 없던 완료 조건 (화면에서 표시한다)
+        prev = artifacts.get_version(conn, version["prev_version_id"])
+        before = {c["condition"] for c in artifacts.planning_bundle(prev)["criteria"]} if prev else None
+        overview, problem = bundle["planning"].get("overview") or {}, bundle["planning"].get("user_problem") or {}
         blockers = planning.confirm_blockers(conn, pid)
         return {
             "version": version["version"],
             "hash": version["content_hash"],
             "status": "confirmed" if version["status"] == "confirmed" else "draft",
             "brief": bundle["brief"],
+            "summary": overview.get("summary"),
+            "target_users": problem.get("target_users"),
+            "platforms": scope.get("supported_platforms") or [],
+            "changed": [c["id"] for c in bundle["criteria"] if before is not None and c["condition"] not in before],
+            "has_pdf": _pdf(pid).is_file(),
             "project_type": scope.get("project_type"),
             "tech_stack": scope.get("tech_stack", []),
             "features": [{"id": f["id"], "name": f["name"], "included": f.get("included_in_release")} for f in scope.get("features", [])],

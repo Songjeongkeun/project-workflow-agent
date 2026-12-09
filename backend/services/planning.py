@@ -11,7 +11,7 @@ from fastapi import HTTPException
 
 from agents import AGENTS
 from db import fetch_all, fetch_one, get_connection, insert, update, update_if, write_lock
-from services import approvals, artifacts, controller, members, notify
+from services import approvals, artifacts, controller, members, notify, publish
 
 log = logging.getLogger(__name__)
 USER_KINDS = ("description", "answer", "revision")
@@ -168,6 +168,7 @@ def run_a01(project_id: int, change_request_id: int | None = None) -> None:
         )
         if change_request_id:
             _analyze_change(conn, change_request_id, version)
+    publish.publish(project_id, "A01")
 
 
 def _sync_questions(conn, project_id: int, new: list[dict]) -> None:
@@ -335,7 +336,7 @@ def _analyze_change(conn, cr_id: int, new: dict) -> None:
     tests = len([i for i in added + modified if i.startswith("AC-")])
     anything = bool(changed)
 
-    rerun = (["A02"] if needs_screens and anything else []) + (["A03", "A04", "A05"] if anything else [])
+    rerun = (["A02"] if needs_screens and anything else []) + (["A03", "A04", "A06", "A05"] if anything else [])
     gates = ["G1"] + (["G2"] if "A02" in rerun else []) + (["G4"] if rerun else [])
     carried = [] if "A02" in rerun or not project["has_ui"] else [{"gate": "G2", "reason": "화면이 바뀌지 않는다."}]
     update(

@@ -1,0 +1,369 @@
+{
+  "items": [
+    {
+      "id": "REQ-01-01",
+      "test_name": "기능 구현 여부",
+      "description": "요구사항에 정의된 기능 존재 여부"
+    },
+    {
+      "id": "REQ-01-02",
+      "test_name": "기능 누락",
+      "description": "개발되지 않은 필수 기능 확인"
+    },
+    {
+      "id": "REQ-01-03",
+      "test_name": "기능 동작",
+      "description": "정의된 기능의 정상 작동 여부"
+    },
+    {
+      "id": "REQ-01-04",
+      "test_name": "기능 조건",
+      "description": "요구사항에 정의된 실행 조건 충족"
+    },
+    {
+      "id": "REQ-01-05",
+      "test_name": "기대 결과",
+      "description": "명세서에 정의된 결과와 실제 결과 비교"
+    },
+    {
+      "id": "REQ-01-06",
+      "test_name": "구현 범위",
+      "description": "확정된 출시 범위와 실제 구현 범위 비교"
+    },
+    {
+      "id": "REQ-01-07",
+      "test_name": "미완성 기능",
+      "description": "UI만 존재하고 실제 동작하지 않는 기능"
+    },
+    {
+      "id": "REQ-02-01",
+      "test_name": "계산 로직",
+      "description": "금액, 수량, 평균 등 계산 정확성"
+    },
+    {
+      "id": "REQ-02-02",
+      "test_name": "업무 정책",
+      "description": "기획서에 정의된 정책 준수 여부"
+    },
+    {
+      "id": "REQ-02-03",
+      "test_name": "처리 조건",
+      "description": "특정 조건에서 기능 실행 여부"
+    },
+    {
+      "id": "REQ-02-04",
+      "test_name": "제한 조건",
+      "description": "수량, 기간, 횟수 등의 제한"
+    },
+    {
+      "id": "REQ-02-05",
+      "test_name": "상태 전환",
+      "description": "상태 변경 규칙 준수 여부"
+    },
+    {
+      "id": "REQ-02-06",
+      "test_name": "작업 순서",
+      "description": "정해진 업무 처리 순서 준수"
+    },
+    {
+      "id": "REQ-02-07",
+      "test_name": "예외 정책",
+      "description": "예외 상황에 대한 정의된 처리"
+    },
+    {
+      "id": "REQ-02-08",
+      "test_name": "자동 처리",
+      "description": "자동 계산, 상태 변경, 알림 등 동작"
+    },
+    {
+      "id": "REQ-03-01",
+      "test_name": "필수 입력",
+      "description": "명세서에 정의된 필수 항목"
+    },
+    {
+      "id": "REQ-03-02",
+      "test_name": "선택 입력",
+      "description": "선택 항목 미입력 시 정상 처리"
+    },
+    {
+      "id": "REQ-03-03",
+      "test_name": "데이터 형식",
+      "description": "이메일, 전화번호, 날짜 등 형식"
+    },
+    {
+      "id": "REQ-03-04",
+      "test_name": "문자열 길이",
+      "description": "정의된 최소·최대 길이"
+    },
+    {
+      "id": "REQ-03-05",
+      "test_name": "수치 범위",
+      "description": "정의된 최솟값·최댓값"
+    },
+    {
+      "id": "REQ-03-06",
+      "test_name": "중복 정책",
+      "description": "중복 허용 및 금지 조건"
+    },
+    {
+      "id": "REQ-03-07",
+      "test_name": "기본값",
+      "description": "입력하지 않은 값의 기본 설정"
+    },
+    {
+      "id": "REQ-03-08",
+      "test_name": "오류 메시지",
+      "description": "명세서에 정의된 메시지 및 처리"
+    },
+    {
+      "id": "REQ-03-09",
+      "test_name": "데이터 조합",
+      "description": "여러 입력 조건의 조합 검증"
+    },
+    {
+      "id": "REQ-04-01",
+      "test_name": "화면 존재 여부",
+      "description": "정의된 화면이 실제 구현되었는지"
+    },
+    {
+      "id": "REQ-04-02",
+      "test_name": "화면 요소",
+      "description": "버튼, 입력창, 목록 등의 구현 여부"
+    },
+    {
+      "id": "REQ-04-03",
+      "test_name": "요소 문구",
+      "description": "버튼명, 제목, 안내 문구 일치"
+    },
+    {
+      "id": "REQ-04-04",
+      "test_name": "화면 구성",
+      "description": "설계된 레이아웃과 실제 배치 비교"
+    },
+    {
+      "id": "REQ-04-05",
+      "test_name": "화면 전환",
+      "description": "next_screens에 정의된 이동 경로"
+    },
+    {
+      "id": "REQ-04-06",
+      "test_name": "화면 상태",
+      "description": "states에 정의된 상태 구현"
+    },
+    {
+      "id": "REQ-04-07",
+      "test_name": "초기 상태",
+      "description": "default 상태의 정상 표시"
+    },
+    {
+      "id": "REQ-04-08",
+      "test_name": "빈 상태",
+      "description": "데이터가 없을 때 화면 구성"
+    },
+    {
+      "id": "REQ-04-09",
+      "test_name": "오류 상태",
+      "description": "오류 발생 시 화면 및 메시지"
+    },
+    {
+      "id": "REQ-04-10",
+      "test_name": "비활성 상태",
+      "description": "조건에 따른 요소 비활성화"
+    },
+    {
+      "id": "REQ-04-11",
+      "test_name": "로딩 상태",
+      "description": "명세에 정의된 로딩 화면"
+    },
+    {
+      "id": "REQ-04-12",
+      "test_name": "플랫폼",
+      "description": "확정된 PC·모바일 등 플랫폼 지원"
+    },
+    {
+      "id": "REQ-05-01",
+      "test_name": "일반 사용자 기능",
+      "description": "일반 사용자에게 제공되는 기능"
+    },
+    {
+      "id": "REQ-05-02",
+      "test_name": "관리자 기능",
+      "description": "관리자 전용 관리 기능"
+    },
+    {
+      "id": "REQ-05-03",
+      "test_name": "사용자별 화면",
+      "description": "사용자 유형에 따른 화면 구성"
+    },
+    {
+      "id": "REQ-05-04",
+      "test_name": "사용자별 메뉴",
+      "description": "역할에 따른 메뉴 표시"
+    },
+    {
+      "id": "REQ-05-05",
+      "test_name": "사용자별 업무 흐름",
+      "description": "역할별 정의된 업무 시나리오"
+    },
+    {
+      "id": "REQ-06-01",
+      "test_name": "Frontend–Backend",
+      "description": "화면과 서버 간 정상 데이터 전달"
+    },
+    {
+      "id": "REQ-06-02",
+      "test_name": "Backend–DB",
+      "description": "데이터 저장 및 조회 연동"
+    },
+    {
+      "id": "REQ-06-03",
+      "test_name": "API 동작",
+      "description": "명세에 따른 API 요청 및 응답"
+    },
+    {
+      "id": "REQ-06-04",
+      "test_name": "기능 간 연동",
+      "description": "기능 처리 결과가 다른 기능에 반영"
+    },
+    {
+      "id": "REQ-06-05",
+      "test_name": "데이터 일관성",
+      "description": "화면·API·DB 간 데이터 일치"
+    },
+    {
+      "id": "REQ-06-06",
+      "test_name": "상태 동기화",
+      "description": "여러 화면에서 데이터 상태 일치"
+    },
+    {
+      "id": "REQ-06-07",
+      "test_name": "외부 서비스",
+      "description": "외부 API 또는 서비스 연동"
+    },
+    {
+      "id": "REQ-06-08",
+      "test_name": "실패 처리",
+      "description": "연동 실패 시 예외 처리"
+    },
+    {
+      "id": "REQ-07-01",
+      "test_name": "핵심 사용자 시나리오",
+      "description": "기획서에 정의된 주요 사용자 흐름"
+    },
+    {
+      "id": "REQ-07-02",
+      "test_name": "정상 시나리오",
+      "description": "시작부터 완료까지 정상 진행"
+    },
+    {
+      "id": "REQ-07-03",
+      "test_name": "예외 시나리오",
+      "description": "실패·취소·재시도 등의 흐름"
+    },
+    {
+      "id": "REQ-07-04",
+      "test_name": "다중 사용자 흐름",
+      "description": "여러 사용자 역할 간 업무 연계"
+    },
+    {
+      "id": "REQ-07-05",
+      "test_name": "전체 상태 변화",
+      "description": "업무 시작부터 최종 상태까지 검증"
+    },
+    {
+      "id": "REQ-07-06",
+      "test_name": "최종 결과",
+      "description": "작업 완료 후 기대 결과 충족"
+    },
+    {
+      "id": "REQ-08-01",
+      "test_name": "미탐색 기능",
+      "description": "1차에서 발견하지 못한 기능 확인"
+    },
+    {
+      "id": "REQ-08-02",
+      "test_name": "조건 분기",
+      "description": "조건에 따라 달라지는 동작 검증"
+    },
+    {
+      "id": "REQ-08-03",
+      "test_name": "예외 처리",
+      "description": "코드에 정의된 예외 상황 재현"
+    },
+    {
+      "id": "REQ-08-04",
+      "test_name": "데이터 처리",
+      "description": "데이터 변환 및 계산 오류"
+    },
+    {
+      "id": "REQ-08-05",
+      "test_name": "상태 관리",
+      "description": "상태 변경 및 초기화 오류"
+    },
+    {
+      "id": "REQ-08-06",
+      "test_name": "오류 원인 분석",
+      "description": "발견된 결함의 관련 코드 추적"
+    },
+    {
+      "id": "REQ-08-07",
+      "test_name": "경계 조건",
+      "description": "내부 로직을 참고한 추가 경계값 검사"
+    },
+    {
+      "id": "REQ-09-01",
+      "test_name": "응답 시간",
+      "description": "정의된 응답 시간 기준 충족"
+    },
+    {
+      "id": "REQ-09-02",
+      "test_name": "처리 용량",
+      "description": "정의된 데이터 처리 범위 충족"
+    },
+    {
+      "id": "REQ-09-03",
+      "test_name": "브라우저 호환성",
+      "description": "지원 대상으로 정의된 브라우저"
+    },
+    {
+      "id": "REQ-09-04",
+      "test_name": "화면 호환성",
+      "description": "지원 해상도 및 플랫폼"
+    },
+    {
+      "id": "REQ-09-05",
+      "test_name": "접근성",
+      "description": "명세에 정의된 접근성 기준"
+    },
+    {
+      "id": "REQ-09-06",
+      "test_name": "안정성",
+      "description": "정의된 정상 운영 및 복구 조건"
+    },
+    {
+      "id": "REQ-10-01",
+      "test_name": "오류 재현",
+      "description": "1차에서 발견된 오류 재현"
+    },
+    {
+      "id": "REQ-10-02",
+      "test_name": "결함 확정",
+      "description": "기획서 기준으로 실제 결함인지 확인"
+    },
+    {
+      "id": "REQ-10-03",
+      "test_name": "오류 원인",
+      "description": "소스 코드를 통한 원인 분석"
+    },
+    {
+      "id": "REQ-10-04",
+      "test_name": "관련 기능 검사",
+      "description": "동일한 오류가 다른 기능에도 존재하는지"
+    },
+    {
+      "id": "REQ-10-05",
+      "test_name": "중복 결함 정리",
+      "description": "동일한 원인으로 발생한 결함 통합"
+    }
+  ]
+}

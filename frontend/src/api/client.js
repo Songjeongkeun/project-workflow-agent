@@ -36,6 +36,7 @@ async function request(method, path, body) {
     throw new Error("서버에 연결할 수 없습니다. 서버가 켜져 있는지 확인해 주세요.");
   }
 
+  if (response.ok && response.headers.get("Content-Type") === "application/pdf") return response.blob();
   const data = response.status === 204 ? null : await response.json().catch(() => null);
   if (!response.ok) {
     if (response.status === 401 && path !== "/auth/login" && onUnauthorized) onUnauthorized();
@@ -47,6 +48,7 @@ async function request(method, path, body) {
 }
 
 export const getJson = (path) => request("GET", path);
+export const getBlob = getJson; // PDF는 파일로 돌려준다
 export const postJson = (path, body = {}) => request("POST", path, body);
 export const postForm = (path, form) => request("POST", path, form);
 export const patchJson = (path, body) => request("PATCH", path, body);
