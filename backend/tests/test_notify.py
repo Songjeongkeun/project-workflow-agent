@@ -231,3 +231,27 @@ def test_notion_pages_follow_the_run(client, monkeypatch):
     assert fake.titled("기획서와 완료 조건")["pdf"] == "기획서.pdf"
     with get_connection() as conn:
         assert url() == "https://notion.so/page2"   # 기획서 화면의 [Notion 페이지] 링크
+
+
+def test_user_text_cannot_ping_channel_or_fake_links(client):
+    """프로젝트 이름·반려 의견 같은 글은 Slack 문법(<!channel>, <주소|글자>)으로 읽히지 않게 바꾼다. Orbit 링크는 그대로."""
+    kim = login(client, "kim")
+    pid = ok(client.post("/api/projects", json={"name": "<!channel> 긴급 & 공지"}, headers=kim), 201)["id"]
+    ok(client.post(f"/api/projects/{pid}/members", json={"login_id": "park", "roles": ["developer"]}, headers=kim), 201)  # 반려 알림을 받는 사람
+    ok(client.post(f"/api/projects/{pid}/messages", json={"kind": "description", "body": "회의실 예약"}, headers=kim), 202)
+    q = [q for q in ok(client.get(f"/api/projects/{pid}/messages", headers=kim))["questions"] if q["status"] == "open"][0]
+    ok(client.post(f"/api/projects/{pid}/messages", json={"kind": "answer", "body": "우리 팀원", "answers": [{"question_id": q["id"]}]}, headers=kim), 202)
+    plan = ok(client.get(f"/api/projects/{pid}/planning", headers=kim))
+    rid = ok(client.post(f"/api/projects/{pid}/planning/confirm", json={"version": plan["version"], "hash": plan["hash"]}, headers=kim))["run_id"]
+    with get_connection() as conn:
+        notify.rejected(conn, {"id": rid, "project_id": pid}, {"gate": "G4", "id": 1}, "<http://evil.example|Orbit에서 승인하기> <@U_LEE>")
+        rows = {r["event"]: r["payload"]["text"] for r in fetch_all(conn, "select event, payload from notifications where channel = 'slack'")}
+
+    first = rows["a01_done"]
+    assert first.startswith("[&lt;!channel&gt; 긴급 &amp; 공지]") and "<!channel>" not in first
+    assert "<http://localhost:5173/projects/" in first and "|기획서 확인하기>" in first  # Orbit 링크는 링크로 남는다
+
+    rejected = rows["rejected"]
+    assert "&lt;http://evil.example|Orbit에서 승인하기&gt; &lt;@U_LEE&gt;" in rejected
+    assert "<http://evil" not in rejected and "<@U_LEE>" not in rejected
+    assert notify.slack_link("http://x", "a|b>c") == "<http://x|a¦b&gt;c>"  # 링크 글자가 링크를 깨지 못한다

@@ -136,9 +136,18 @@ def agent_page(project_id: int, agent: str) -> str:
     return link(f"/projects/{project_id}/agents/{agent}")
 
 
+def _esc(text) -> str:
+    """사용자·에이전트가 쓴 글을 Slack에 그대로 보이게 한다 (Slack 문서의 이스케이프: & < >).
+
+    바꾸지 않으면 <!channel>(채널 전체 호출), <@U…>(사람 호출), <주소|글자>(글자만 보이는 링크)로 읽힌다.
+    Orbit이 slack_link로 만든 링크에는 쓰지 않는다 (링크가 깨진다).
+    """
+    return str(text if text is not None else "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
 def slack_link(url: str, label: str) -> str:
-    """Slack에서 글자를 누르면 열리는 링크"""
-    return f"<{url}|{label}>"
+    """Slack에서 글자를 누르면 열리는 링크. 글자 쪽은 | > 로 링크를 깨지 못하게 바꾼다"""
+    return f"<{url}|{_esc(label).replace('|', '¦')}>"
 
 
 def run_page(project: dict) -> str:
@@ -161,7 +170,8 @@ def _criteria(conn, project_id: int) -> dict[str, dict]:
 def _short(text: str | None, limit: int = 200) -> str:
     """요약이나 실패 이유를 짧게. 긴 로그가 통째로 가지 않게 한다."""
     text = (text or "").strip().replace("\n", " ")
-    return text if len(text) <= limit else text[: limit - 1] + "…"
+    text = text if len(text) <= limit else text[: limit - 1] + "…"
+    return _esc(text)  # 자른 뒤에 바꾼다 (&lt; 같은 것이 중간에 잘리지 않게)
 
 
 # ── 이벤트별 메시지 (02 4.7 표) ────────────────────────────
@@ -173,7 +183,7 @@ def a01_done(conn, project_id: int, version: dict, bundle: dict, open_questions:
     features = bundle["planning"].get("release_scope", {}).get("features", [])
     page = agent_page(project_id, "A01")
     text = (
-        f"[{p['name']}] 기획서를 확인하고 확정해 주세요\n"
+        f"[{_esc(p['name'])}] 기획서를 확인하고 확정해 주세요\n"
         f"기능 {len(features)}개와 완료 조건 {len(bundle['criteria'])}개를 정리했습니다."
         + (f" 답할 질문이 {open_questions}개 있습니다." if open_questions else "") + "\n"
         + slack_link(page, "기획서 확인하기")
@@ -196,7 +206,7 @@ def scope_waiting(conn, run: dict, waiting: dict) -> None:
     """A02가 Figma 작업 범위 확인을 기다림 → 디자인 담당."""
     p = _project(conn, run["project_id"])
     text = (
-        f"[{p['name']}] Figma에 그릴 화면을 확인해 주세요\n"
+        f"[{_esc(p['name'])}] Figma에 그릴 화면을 확인해 주세요\n"
         f"화면 {len(waiting.get('frames', []))}개를 그리려고 합니다.\n"
         + slack_link(agent_page(p["id"], "A02"), "그릴 화면 확인하기")
     )
@@ -225,7 +235,7 @@ def gate_opened(conn, run: dict, gate: str, req: dict, summary: str) -> None:
     p = _project(conn, run["project_id"])
     roles = (members.GATE_ROLE[gate],)
     title, label, agent = GATE_ASK[gate]
-    text = f"[{p['name']}] {title}\n{summary}\n{slack_link(agent_page(p['id'], agent), label)}"
+    text = f"[{_esc(p['name'])}] {title}\n{_esc(summary)}\n{slack_link(agent_page(p['id'], agent), label)}"
     enqueue(conn, p["id"], f"{gate.lower()}_requested", f"run{run['id']}-{gate}-{req['id']}", text,
             run_id=run["id"], roles=roles)
 
@@ -234,7 +244,7 @@ def rejected(conn, run: dict, req: dict, comment: str | None) -> None:
     """G3·G4 반려 → 개발 담당 (A03부터 다시 한다)."""
     p = _project(conn, run["project_id"])
     text = (
-        f"[{p['name']}] {'배포가' if req['gate'] == 'G4' else '코드 변경이'} 반려되어 코드를 다시 고칩니다\n"
+        f"[{_esc(p['name'])}] {'배포가' if req['gate'] == 'G4' else '코드 변경이'} 반려되어 코드를 다시 고칩니다\n"
         f"의견: {_short(comment)}\n"
         + slack_link(agent_page(p["id"], "A03"), "개발 화면 열기")
     )
@@ -246,7 +256,7 @@ def failed(conn, run: dict, failure: dict) -> None:
     p = _project(conn, run["project_id"])
     n = fetch_one(conn, "select count(*) as n from run_steps where run_id = ?", (run["id"],))["n"]
     text = (
-        f"[{p['name']}] {AGENT_NAME.get(failure['step'], failure['step'])} 단계가 멈췄습니다\n"
+        f"[{_esc(p['name'])}] {AGENT_NAME.get(failure['step'], failure['step'])} 단계가 멈췄습니다\n"
         f"이유: {_short(failure['reason'], 100)}\n"
         + slack_link(agent_page(p["id"], failure["step"]), "확인하고 다시 시도하기")
     )
@@ -257,8 +267,8 @@ def deployed(conn, run: dict, check: str) -> None:
     """A05 배포와 배포 확인 완료 → 배포 담당, 프로젝트 채널. check: 배포 확인 결과 한 줄."""
     p = _project(conn, run["project_id"])
     text = (
-        f"[{p['name']}] 배포가 끝났습니다\n"
-        f"{run['deployment_url']}에서 쓸 수 있습니다. 배포 확인: {check}\n"
+        f"[{_esc(p['name'])}] 배포가 끝났습니다\n"
+        f"{_esc(run['deployment_url'])}에서 쓸 수 있습니다. 배포 확인: {_short(check)}\n"
         + slack_link(agent_page(p["id"], "A05"), "배포 결과 보기")
     )
     enqueue(conn, p["id"], "deployed", f"run{run['id']}-done", text, run_id=run["id"],
@@ -292,8 +302,8 @@ def pull_requests(conn, run: dict, prs: list[dict]) -> None:
     else:
         head = f"배포한 브랜치의 PR {len(opened)}건을 열었습니다. 검토한 뒤 병합해 주세요."
     text = (
-        f"[{p['name']}] {head}\n" + "\n".join(lines)
-        + (f"\nPR을 열지 못한 브랜치: {', '.join(failed)}" if failed else "")
+        f"[{_esc(p['name'])}] {head}\n" + "\n".join(lines)
+        + (f"\nPR을 열지 못한 브랜치: {_esc(', '.join(failed))}" if failed else "")
     )
     enqueue(conn, p["id"], "pull_requests", f"run{run['id']}-prs", text, run_id=run["id"],
             roles=("deployer", "developer"), to_channel=True)
@@ -308,8 +318,8 @@ def _github_line(project: dict, invite: dict | None) -> str:
     """GitHub 협력자 초대를 보냈으면 수락 안내 한 줄 (초대 메일은 GitHub이 따로 보낸다)."""
     if not invite:
         return ""
-    return (f"\nGitHub 저장소 {project['repository']}에 협력자로 초대했습니다. "
-            f"7일 안에 수락해 주세요: {invite['url']}")
+    return (f"\nGitHub 저장소 {_esc(project['repository'])}에 협력자로 초대했습니다. "
+            f"7일 안에 수락해 주세요: {_esc(invite['url'])}")
 
 
 def project_created(conn, project: dict, creator: dict, invite: dict | None = None) -> None:
@@ -319,9 +329,9 @@ def project_created(conn, project: dict, creator: dict, invite: dict | None = No
     """
     if not invite:
         return
-    repo = f"\nGitHub 저장소: https://github.com/{project['repository']}" if project.get("repository") else ""
+    repo = f"\nGitHub 저장소: https://github.com/{_esc(project['repository'])}" if project.get("repository") else ""
     text = (
-        f"[{project['name']}] 프로젝트를 만들었습니다.\n"
+        f"[{_esc(project['name'])}] 프로젝트를 만들었습니다.\n"
         f"{_roles_line(conn, project['id'], creator['id'])}{repo}\n"
         f"요구사항 명세서를 올리면 기획이 시작됩니다: {agent_page(project['id'], 'A01')}"
         f"{_github_line(project, invite)}"
@@ -332,7 +342,7 @@ def project_created(conn, project: dict, creator: dict, invite: dict | None = No
 def member_joined(conn, project: dict, user: dict, by: dict, invite: dict | None = None) -> None:
     """프로젝트 멤버로 초대됨 → 그 사람에게 Slack 개인 메시지. GitHub 협력자 초대도 했으면 한 메시지에 같이 쓴다."""
     text = (
-        f"[{project['name']}] 프로젝트에 초대됐습니다 (초대한 사람: {by['name']}).\n"
+        f"[{_esc(project['name'])}] 프로젝트에 초대됐습니다 (초대한 사람: {_esc(by['name'])}).\n"
         f"{_roles_line(conn, project['id'], user['id'])}\n"
         f"프로젝트 보기: {run_page(project)}"
         f"{_github_line(project, invite)}"
@@ -343,9 +353,9 @@ def member_joined(conn, project: dict, user: dict, by: dict, invite: dict | None
 def github_invited(conn, project: dict, user: dict, invite: dict) -> None:
     """GitHub 저장소 협력자로 초대함 → 그 사람에게 Slack 개인 메시지 (초대 메일은 GitHub이 따로 보낸다)."""
     text = (
-        f"[{project['name']}] GitHub 저장소 {project['repository']}에 협력자로 초대했습니다.\n"
-        f"초대 수락: {invite['url']}\n"
-        f"7일 안에 수락해 주세요. GitHub 메일({user['github_login']} 계정)로도 초대가 갑니다."
+        f"[{_esc(project['name'])}] GitHub 저장소 {_esc(project['repository'])}에 협력자로 초대했습니다.\n"
+        f"초대 수락: {_esc(invite['url'])}\n"
+        f"7일 안에 수락해 주세요. GitHub 메일({_esc(user['github_login'])} 계정)로도 초대가 갑니다."
     )
     enqueue(conn, project["id"], "github_invited", f"p{project['id']}-github-{user['id']}-{user['github_login']}", text, user_ids=(user["id"],))
 
@@ -359,7 +369,7 @@ def change_registered(conn, cr: dict) -> None:
     steps = (cr["impact"] or {}).get("rerun_steps", [])
     roles = tuple(dict.fromkeys(members.GATE_ROLE[g] for g in (cr["reapproval_gates"] or [])))
     text = (
-        f"[{p['name']}] 변경 요청이 등록되었습니다.\n"
+        f"[{_esc(p['name'])}] 변경 요청이 등록되었습니다.\n"
         f"바뀐 항목 {len(ids)}개 (기능: {', '.join(features) or '없음'})\n"
         f"다시 실행할 단계: {', '.join(steps) or '없음'}, 다시 승인할 지점: {', '.join(cr['reapproval_gates'] or [])}\n"
         f"변경 내용: {link('/projects/' + str(p['id']) + '/changes/' + str(cr['id']))}"
