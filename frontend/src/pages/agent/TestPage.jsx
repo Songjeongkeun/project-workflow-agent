@@ -35,7 +35,10 @@ export default function TestPage() {
   const hits = all.filter((c) => rounds.some((r) => r[c.id] === "fail")); // 한 번이라도 실패한 조건
   // 마지막 검사에서 실패했고 사람이 확인하지도 않은 조건
   const failing = all.filter((c) => rounds.at(-1)?.[c.id] === "fail" && !confirmed[c.id]);
-  const canRetest = run.ask?.kind === "G4" && project.roles.some((r) => r === "developer" || r === "deployer");
+  // 다시 검사와 질문(유료 모델 호출)은 개발·배포 담당만. 다른 역할은 결과와 지난 대화를 보기만 한다
+  const testerRole = project.roles.some((r) => r === "developer" || r === "deployer");
+  const canRetest = run.ask?.kind === "G4" && testerRole;
+  const canAsk = testerRole;
 
   const handleAsk = async (body) => {
     setAsking(body);
@@ -62,7 +65,9 @@ export default function TestPage() {
         working={asking ? "검사 기록을 확인하고 있습니다" : working && "완료 조건을 검사하고 있습니다"}
       />
       <ErrorBox error={actionError} />
-      {rounds.length > 0 && <Composer placeholder="검사 결과를 물어보세요" disabled={busy} onSend={handleAsk} />}
+      {rounds.length > 0 && canAsk && (
+        <Composer placeholder="검사 결과를 물어보세요" disabled={busy || Boolean(asking)} maxLength={1000} onSend={handleAsk} />
+      )}
       <Decide agent="A04" project={project} run={run} reload={refresh}>
         <Button block className={styles.main} to={`/projects/${project.id}/agents/A05`}>
           배포 승인 화면 열기

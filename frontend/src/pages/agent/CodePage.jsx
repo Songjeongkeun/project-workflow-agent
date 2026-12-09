@@ -38,6 +38,7 @@ export default function CodePage() {
         <Composer
           placeholder="고칠 내용을 입력하세요"
           disabled={busy}
+          maxLength={1000}
           onSend={(body) => act(() => postJson(`/projects/${project.id}/agents/A03/messages`, { body }))}
         />
       )}

@@ -101,7 +101,7 @@ export function Log({ messages, refs = [], working, empty }) {
 
 // 입력창. Enter는 보내기, Shift + Enter는 줄바꿈. onSend(text)가 true를 돌려주면 비운다
 // label = 입력창 위에 적는 말 (무엇에 대한 요청인지)
-export function Composer({ placeholder, disabled, onSend, label }) {
+export function Composer({ placeholder, disabled, onSend, label, maxLength }) {
   const [text, setText] = useState("");
   const send = async (e) => {
     e?.preventDefault();
@@ -121,6 +121,7 @@ export function Composer({ placeholder, disabled, onSend, label }) {
         placeholder={placeholder}
         value={text}
         disabled={disabled}
+        maxLength={maxLength}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) send(e);

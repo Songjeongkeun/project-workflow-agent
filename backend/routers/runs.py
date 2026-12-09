@@ -1,5 +1,6 @@
 """3.5 실행: 상태, 범위 확인, 다시 시도, 목록, 기록, 재배포."""
 
+import threading
 from pathlib import Path
 from typing import Literal
 
@@ -36,13 +37,24 @@ def run_status(pid: int, request: Request):
 # ── 에이전트 화면 ─────────────────────────────────────────
 
 
+MAX_SAY = 1000  # A03 요청·A04 질문 한 번의 글자 수. 둘 다 그대로 모델 입력에 들어가 비용이 된다
+
+
 class SayRequest(BaseModel):
     body: str
 
     def text(self) -> str:
-        if not self.body.strip():
+        text = self.body.strip()
+        if not text:
             raise HTTPException(status_code=400, detail="내용을 입력해 주세요.")
-        return self.body.strip()
+        if len(text) > MAX_SAY:
+            raise HTTPException(status_code=400, detail=f"{MAX_SAY:,}자 이내로 써 주세요.")
+        return text
+
+
+# 답을 기다리는 A04 질문이 있는 프로젝트. 한 프로젝트에서는 한 번에 하나만 묻는다 (중복 클릭, 동시 질문)
+_asking: set[int] = set()
+_asking_lock = threading.Lock()
 
 
 def _latest_run(conn, pid: int) -> dict:
@@ -77,17 +89,29 @@ def ask_developer(pid: int, body: SayRequest, request: Request):
 
 @router.post("/projects/{pid}/agents/A04/messages")
 def ask_tester(pid: int, body: SayRequest, request: Request):
-    """검사 결과에 대한 질문. A04가 검사 기록을 보고 답한다."""
+    """검사 결과에 대한 질문. A04가 검사 기록을 보고 답한다 (유료 모델 호출).
+
+    개발·배포 담당만 묻는다 ("다시 검사"와 같은 기준). 다른 역할은 화면과 지난 대화를 보기만 한다.
+    """
     text = body.text()
     with get_connection() as conn:
         user = sessions.get_login_user(conn, request)
-        project, _ = members.project_access(conn, pid, user)
+        project, roles = members.project_access(conn, pid, user)
+        if not {"developer", "deployer"} & set(roles):
+            raise HTTPException(status_code=403, detail="개발이나 배포 담당만 질문할 수 있습니다.")
         run = _latest_run(conn, pid)
         report = agent_screen.test_report(conn, project, run)
+    with _asking_lock:
+        if pid in _asking:
+            raise HTTPException(status_code=409, detail="앞 질문에 답하는 중입니다. 답이 온 뒤에 물어봐 주세요.")
+        _asking.add(pid)
     try:
         answer = AGENTS["answer"](text, report)  # 에이전트는 DB 연결 밖에서 부른다
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"답을 받지 못했습니다. {e}") from None
+    finally:
+        with _asking_lock:
+            _asking.discard(pid)
     with get_connection() as conn:
         agent_screen.say(conn, pid, run["id"], "A04", user["id"], text)
         agent_screen.say(conn, pid, run["id"], "A04", None, answer)
