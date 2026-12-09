@@ -71,7 +71,7 @@ class RecoveryBudget:
     correction_response_remaining: int | None = None
 
     def __post_init__(self):
-        # An explicit zero-retry request remains zero-retry in every pool.
+        # With no general recovery, response recovery defaults to zero. Transport has its own pool.
         if self.review_remaining is None:
             self.review_remaining = MAX_REVIEW_RECOVERIES if self.remaining > 0 else 0
         if self.correction_response_remaining is None:

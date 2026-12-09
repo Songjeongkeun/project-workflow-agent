@@ -194,6 +194,9 @@ class GPTRuntime:
                         raise
                 try:
                     client = self.client
+                    wire_config = deepcopy(config)
+                    if checkpoint is not None:
+                        checkpoint.note_http_attempt()
                     if trace:
                         system_bytes, data_bytes = system_text.encode('utf-8'), contents.encode('utf-8')
                         native_bytes = len(schema.encode('utf-8')) if config['text']['format']['type']=='json_schema' else 0
@@ -205,8 +208,6 @@ class GPTRuntime:
                             wire_input_utf8_bytes=len(system_bytes)+len(data_bytes)+native_bytes,
                             source_chars=len(payload.get('source_text') or ''),source_segment_count=len(payload.get('source_segments') or []),
                             sdk_http_attempts=1,store=False,temperature='provider_default'))
-                    if checkpoint is not None:
-                        checkpoint.note_http_attempt()
                 except BaseException:
                     if guard is not None:
                         guard.cancel_unsent(reservation)
@@ -215,7 +216,7 @@ class GPTRuntime:
                 try:
                     received = False
                     try:
-                        response = client.responses.create(**deepcopy(config))
+                        response = client.responses.create(**wire_config)
                         received = True
                     finally:
                         if guard is not None:

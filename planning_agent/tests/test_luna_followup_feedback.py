@@ -3,9 +3,11 @@ from unittest.mock import Mock
 import pytest
 
 from core.model_runtime import GPT_USAGE_BUDGET_EXHAUSTED, ModelError
+from core.planning_logic import review_segments
 from core.planning_schema import AdvisoryDraft, CompletionReview
 from core.request_planning import RequestAction
 from extraction.form_completion import preserve_form_policies
+from extraction.semantic_evidence import preserve_conditional_data_purpose
 from extraction.structured_contracts import StructuredDraft, StructuredField
 from main import Project, gpt_http_summary
 from planning_agent import build_processor
@@ -71,7 +73,78 @@ def test_optional_proposal_empty_and_budget_blocked_are_distinct(tmp_path, block
 
 
 PATH = 'policies.open_considerations'
-VALUE = '접수 일시와 마감 일시는 시간 단위로 기록한다.'
+VALUE = '확장 시 사용자 안내 문구를 추가로 검토한다.'
+
+RELEASE_SCOPE_PATH = 'release_scope.out_of_scope'
+PLATFORMS_PATH = 'release_scope.supported_platforms'
+RELEASE_FIELDS = {path: {'type': 'list'} for path in (RELEASE_SCOPE_PATH, PLATFORMS_PATH)}
+
+
+@pytest.mark.parametrize('retention_days,duplicate', [(45, True), (60, False)])
+def test_official_form_only_removes_storage_sentence_when_both_clauses_are_preserved(retention_days, duplicate):
+    behavior = 'policies.behavior_and_state_changes'
+    storage = 'data_rules.storage_and_management'
+    state_rule = '진행 상태에서 완료 상태로만 변경할 수 있다.'
+    expiry = '완료 기록은 45일 보관한 뒤 삭제한다.'
+    exempt = '진행 기록은 자동 삭제 대상에서 제외한다.'
+    joined = f'완료 기록은 {retention_days}일 보관한 뒤 삭제하며, {exempt}'
+    source = filled().replace('저장 및 관리 규칙: ', f'저장 및 관리 규칙: {expiry} {exempt}', 1)
+    draft = StructuredDraft(fields=[
+        StructuredField(path=behavior, value=f'{state_rule} {joined}', quotes=[state_rule, expiry, exempt]),
+        StructuredField(path=storage, value=f'{expiry}\n{exempt}', quotes=[expiry, exempt]),
+    ])
+    result = preserve_form_policies(draft, {'source_text': source, 'fields': {}})
+    assert result.fields[0].value == (state_rule if duplicate else draft.fields[0].value)
+    assert result.fields[1] == draft.fields[1]
+
+
+def test_form_preserves_conditional_requiredness_in_the_data_purpose():
+    base = 'data_rules.fields.'
+    source = (filled().replace('데이터 항목: 신청 사유', '데이터 항목: 완료 시각', 1)
+                      .replace('필수 여부: 선택', '필수 여부: 완료 처리 시 필수', 1))
+    draft = StructuredDraft(fields=[
+        StructuredField(path=base + 'name', local_key='completed_at', value='완료 시각'),
+        StructuredField(path=base + 'purpose', local_key='completed_at', value='처리 시각 기록'),
+    ])
+    segments = review_segments(source)
+    result = preserve_conditional_data_purpose(draft, source, segments)
+    assert result.fields[1].value == '처리 시각 기록. 완료 처리 시 필수.'
+    assert '데이터 항목: 완료 시각' in result.fields[1].quotes[0]
+    assert '필수 여부: 완료 처리 시 필수' in result.fields[1].quotes[0]
+    assert all(f.path != base + 'required' for f in result.fields)
+    assert preserve_conditional_data_purpose(result, source, segments) is result
+
+
+def test_official_form_fills_missing_release_lists_with_original_quotes():
+    text = (filled().replace('제외할 범위: ', '제외할 범위: 외부 정산， SMS 알림', 1)
+                    .replace('지원 플랫폼: ', '지원 플랫폼: 내장 웹', 1))
+    payload = {'source_text': text, 'fields': RELEASE_FIELDS}
+    draft = StructuredDraft(fields=[])
+    result = preserve_form_policies(draft, payload)
+    assert result.fields == [
+        StructuredField(path=RELEASE_SCOPE_PATH, value=['외부 정산', 'SMS 알림'], quotes=['외부 정산， SMS 알림']),
+        StructuredField(path=PLATFORMS_PATH, value=['내장 웹'], quotes=['내장 웹']),
+    ]
+    assert draft.fields == []
+    assert preserve_form_policies(result, payload) is result
+
+
+@pytest.mark.parametrize('value', [[], ['PC 웹']])
+def test_official_form_does_not_override_an_existing_release_field(value):
+    text = filled().replace('지원 플랫폼: ', '지원 플랫폼: 모바일 웹', 1)
+    existing = StructuredField(path=PLATFORMS_PATH, value=value)
+    draft = StructuredDraft(fields=[existing])
+    assert preserve_form_policies(draft, {'source_text': text, 'fields': RELEASE_FIELDS}) is draft
+
+
+@pytest.mark.parametrize('value', [
+    '미정', '없음', 'PC 웹,', 'PC 웹 또는 모바일 앱', 'PC 웹, Android(검토 중)',
+    'PC 웹은 지원하지 않음', 'PC 웹\n  이후 내부 검토 필요',
+])
+def test_ambiguous_release_text_is_left_to_the_existing_review(value):
+    text = filled().replace('지원 플랫폼: ', '지원 플랫폼: ' + value, 1)
+    draft = StructuredDraft(fields=[])
+    assert preserve_form_policies(draft, {'source_text': text, 'fields': RELEASE_FIELDS}) is draft
 
 
 def test_explicit_form_consideration_is_added_once_and_other_values_survive(tmp_path):
@@ -93,6 +166,74 @@ def test_explicit_form_consideration_is_added_once_and_other_values_survive(tmp_
     paraphrase = StructuredDraft(fields=[StructuredField(path='data_rules.fields.format_and_structure',
                                  value='날짜와 시각, 시간 단위', quotes=['추가 고려 사항: ' + VALUE])])
     assert preserve_form_policies(paraphrase, payload) is paraphrase
+
+
+@pytest.mark.parametrize('confirmed', [False, True])
+def test_form_confirmed_processing_unit_moves_without_losing_open_items(confirmed):
+    unit = '접수 일시와 마감 일시는 시간 단위로 기록한다.'
+    pending = '접수 마감 시점은 미정이다.'
+    policy = '담당자가 접수를 종료한다.'
+    path = 'policies.behavior_and_state_changes'
+    text = filled().replace('추가 고려 사항: ', '추가 고려 사항: ' + unit, 1)
+    payload = {'source_text': text, 'fields': {PATH: {'type': 'list'}, path: {'type': 'text'}}}
+    behavior = StructuredField(path=path, value=policy, quotes=[policy])
+    existing = StructuredField(path=PATH, value=[pending, unit], quotes=[pending, '추가 고려 사항: ' + unit])
+    if confirmed:
+        behavior = behavior.model_copy(update={'value': f'{policy}\n{unit}', 'quotes': [policy, unit]})
+    draft = StructuredDraft(fields=[behavior, existing])
+    normalized = preserve_form_policies(draft, payload)
+    assert normalized.fields == [
+        StructuredField(path=path, value=f'{policy}\n{unit}', quotes=[policy, unit]),
+        StructuredField(path=PATH, value=[pending], quotes=[pending]),
+    ]
+    assert existing.value == [pending, unit]
+    assert preserve_form_policies(normalized, payload) is normalized
+
+
+def test_form_confirmed_processing_unit_keeps_a_grounded_data_format():
+    unit = '접수 일시는 시간 단위로 기록한다.'
+    path = 'policies.behavior_and_state_changes'
+    text = filled().replace('추가 고려 사항: ', '추가 고려 사항: ' + unit, 1)
+    payload = {'source_text': text, 'fields': {PATH: {'type': 'list'}, path: {'type': 'text'}}}
+    data = StructuredField(path='data_rules.fields.format_and_structure', local_key='date',
+                           value='날짜와 시각, 시간 단위', quotes=[unit])
+    existing = StructuredField(path=PATH, value=[unit], quotes=[unit])
+    assert preserve_form_policies(StructuredDraft(fields=[data, existing]), payload).fields == [data]
+
+
+@pytest.mark.parametrize('verb,whole_rule', [
+    ('기록하며,', True),
+    ('기록하고', True),
+    ('기록하지 않으며,', False),
+])
+def test_policy_compound_sentences_preserve_rule_and_remove_repeated_pending(verb, whole_rule):
+    path = 'policies.behavior_and_state_changes'
+    unit = '접수 일시는 시간 단위로 기록한다.'
+    pending = '접수 마감 시점은 미정이다.'
+    opening = '담당자가 접수를 종료한다.'
+    continuation = '마감 시각 이후에는 수정할 수 없다.'
+    compound = f'접수 일시는 시간 단위로 {verb} {continuation}'
+    source = filled().replace('추가 고려 사항: ', '추가 고려 사항: ' + unit, 1)
+    payload = {'source_text': source, 'fields': {PATH: {'type': 'list'}, path: {'type': 'text'}}}
+    draft = StructuredDraft(fields=[
+        StructuredField(path=path, value=f'{opening} {pending} {compound}', quotes=[opening, pending, unit]),
+        StructuredField(path=PATH, value=[pending], quotes=[pending]),
+    ])
+    result = preserve_form_policies(draft, payload)
+    expected = f'{opening} {compound}'
+    assert result.fields[0].value == (expected if whole_rule else f'{expected}\n{unit}')
+    assert result.fields[0].quotes == [opening, unit]
+    assert result.fields[1] == draft.fields[1]
+    assert preserve_form_policies(result, payload) is result
+
+
+def test_form_tentative_processing_unit_remains_open():
+    value = '가능하면 접수 일시는 시간 단위로 기록한다.'
+    text = filled().replace('추가 고려 사항: ', '추가 고려 사항: ' + value, 1)
+    payload = {'source_text': text, 'fields': {PATH: {'type': 'list'},
+               'policies.behavior_and_state_changes': {'type': 'text'}}}
+    result = preserve_form_policies(StructuredDraft(fields=[]), payload)
+    assert result.fields == [StructuredField(path=PATH, value=[value], quotes=[value])]
 
 
 @pytest.mark.parametrize('form', [

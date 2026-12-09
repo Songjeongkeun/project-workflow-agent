@@ -127,6 +127,21 @@ class TechnologyPolicyTests(unittest.TestCase):
         d['release_scope']['features'][0]['included_in_release']=False
         self.assertNotIn('integration',required_technology_areas(d))
 
+    def test_external_integration_negation_is_local_to_the_action(self):
+        cases = [
+            ('사내 OIDC 제공자와 연동한다. 그 외 외부 서비스 연동은 없다.', False),
+            ('외부 서비스와 연동하지 않는다.', False),
+            ('결제 API를 호출하지 않는다.', False),
+            ('외부 날씨 API와 연동하지 않는다. 외부 재고 API와 연동한다.', True),
+            ('외부 서비스와 연동하지 않고 외부 재고 API와 연동한다.', True),
+            ('외부 재고 API와 연동한다. 결제 API 호출은 없다.', True),
+            ('외부 API를 호출하지 않으면 동기화에 실패한다.', True),
+        ]
+        for components, required in cases:
+            with self.subTest(components=components):
+                d = document('CLI 프로그램', ['CLI'], stack=[tech('Python', 'runtime')], components=components)
+                self.assertEqual('integration' in missing_technology_areas(d), required)
+
 
 class ProposalPolicyTests(unittest.TestCase):
     def setUp(self):
@@ -165,6 +180,24 @@ class ProposalPolicyTests(unittest.TestCase):
         record_source_review(self.template,state,result)
         validate_transition(self.template,state,result.state,command)
         return result.state
+
+    def test_confirmed_internal_auth_without_external_integration_is_ready(self):
+        state = self.complete()
+        add_stack(state, tech('FastAPI', 'backend'), tech('OpenID Connect (OIDC)', 'authentication'))
+        path = 'release_scope.service_components_and_integrations'
+        internal = '사내 계정으로 로그인한다. 사내 OIDC 제공자와 연동한다.'
+        state.cells[path] = Cell(value=internal + ' 그 외 외부 서비스 연동은 없다.', evidence=[])
+        self.mark_verified(state)
+        self.assertEqual(handoff_status(self.template, state)['status'], 'ready')
+        _, result = self.generate(state, draft(), force=False)
+        self.assertIsNone(pending_batch(result.state))
+        self.assertEqual(self.calls, [])
+
+        state.cells[path] = Cell(value=internal + ' 외부 재고 API와 연동한다.', evidence=[])
+        self.mark_verified(state)
+        handoff = handoff_status(self.template, state)
+        self.assertNotEqual(handoff['status'], 'ready')
+        self.assertEqual(handoff['missing_technology_areas'], ['integration'])
 
     def test_all_complete_skips_api_both_auto_and_manual(self):
         state=self.complete()

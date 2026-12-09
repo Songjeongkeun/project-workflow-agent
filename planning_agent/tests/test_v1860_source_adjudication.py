@@ -9,7 +9,7 @@ from core.model_runtime import ModelError, RecoveryBudget, run_model_stage
 from core.planning_logic import Source, review_segments
 from core.planning_schema import Template, ProjectState, IDENTITIES, CoverageTarget
 from extraction.structured_contracts import (StructuredDraft, StructuredPatch, StructuredField,
-    StructuredVerdict, SemanticTarget, CoverageVerdict, IssueAuditVerdict, issue_id)
+    StructuredVerdict, SemanticIssue, SemanticTarget, CoverageVerdict, IssueAuditVerdict, issue_id)
 from extraction.structured_candidate import inspect_candidate
 from extraction.semantic_validator import apply_assessments, assessment_errors, validate_semantic_correction
 from extraction.semantic_correction import build_correction_plan, actual_changes
@@ -195,6 +195,83 @@ def test_reassessment_keeps_other_confirmed_issue_and_only_reasks_held(replay):
     assert all(x.targets for x in out.issues)
     assert [x['issue_id'] for x in calls[1]['proposed_issues']]==[issue_id(i)]
     assert budget.remaining==4
+
+
+@pytest.mark.parametrize('mode', ['separate', 'uncertain', 'other_location', 'remove'])
+def test_adjudication_isolates_independent_text_findings(mode):
+    from extraction.semantic_reviewer import SemanticReviewer
+
+    quote = '검토 결과를 표시한다.'
+    overview = 'overview.summary'
+    policy = 'policies.behavior_and_state_changes'
+    added_claim = '팀장에게 검토 결과를 표시한다.'
+    source = Source(quote)
+    template = Template(ROOT / 'templates/planning-template.json')
+    base = ProjectState()
+    draft = StructuredDraft(fields=[
+        StructuredField(path=overview, value=quote, quotes=[quote]),
+        StructuredField(path=policy, value=added_claim, quotes=[quote]),
+    ])
+    candidate, report = inspect_candidate(template, base, draft, source, 0, len(source.text))
+    assert not report.issues
+    issue = SemanticIssue(kind='unsupported', description='원문에 없는 표시 대상을 추가했다.',
+        source_indices=[0], targets=[
+            SemanticTarget(path=overview, action='upsert'),
+            SemanticTarget(path=policy, action='remove' if mode == 'remove' else 'upsert'),
+        ])
+    verdict = StructuredVerdict(valid=False, issues=[issue])
+    reviewer = SemanticReviewer(SimpleNamespace(), template, template.fields, source.text, 0, {},
+                                RecoveryBudget(0), None)
+    requests = []
+
+    def review(phase, request, check, **kwargs):
+        assert phase == 'adjudicate'
+        requests.append(request)
+        proposed = request['proposed_issues']
+        if mode == 'remove':
+            assert 'independent_text_targets' not in request
+            assert proposed[0]['targets'] == [t.model_dump() for t in issue.targets]
+        else:
+            assert [len(record['targets']) for record in proposed] == [1, 1]
+            assert request['independent_text_targets']['issue_ids'] == [r['issue_id'] for r in proposed]
+        judgments = []
+        for record in proposed:
+            path = record['targets'][0]['path']
+            accepted = path == policy
+            uncertain = mode == 'remove' or (accepted and mode == 'uncertain')
+            location = overview if mode == 'other_location' else path
+            judgments.append(dict(
+                issue_id=record['issue_id'],
+                decision='uncertain' if uncertain else 'confirmed' if accepted else 'rejected',
+                basis='unclear' if uncertain else 'absence' if accepted else 'explicit',
+                source_indices=[0],
+                source_claim='' if accepted else quote,
+                current_claim=added_claim if accepted else quote,
+                locations=[dict(path=location)],
+                reason='원문과 대조한 결과',
+            ))
+        response = IssueAuditVerdict.model_validate(dict(assessments=judgments))
+        errors = check(response)
+        if mode == 'other_location':
+            assert errors == ['semantic_assessment_target_scope_mismatch:' + proposed[1]['issue_id']]
+            raise ModelError('wrong location', kind='candidate_validation', issues=errors)
+        assert not errors
+        return response
+
+    reviewer.call_review = review
+    if mode == 'other_location':
+        with pytest.raises(ModelError, match='wrong location'):
+            reviewer.adjudicate(verdict, verdict.issues, {}, candidate, report.normalized)
+    else:
+        result = reviewer.adjudicate(verdict, verdict.issues, {}, candidate, report.normalized)
+        assert len(result.issues) == 1
+        if mode == 'separate':
+            assert result.issues[0].targets == [issue.targets[1]]
+            assert result.issues[0].source_indices == [0]
+        else:
+            assert not result.issues[0].targets
+    assert len(requests) == 1
+    assert len(verdict.issues[0].targets) == 2
 
 
 def test_recorded_storage_policy_requires_storage_capability(replay):

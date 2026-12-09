@@ -4,6 +4,7 @@ from __future__ import annotations
 from core.planning_logic import coverage_issues, review_segments
 from core.planning_schema import IDENTITIES, SYSTEM_OWNED_PATHS, row_matches, CoverageTarget, Target
 from extraction.initial_strategy import LONG_SOURCE_CHARS, LONG_SOURCE_SEGMENTS
+from extraction.response_normalization import MULTILINE_TEXT_FIELDS
 from extraction.semantic_correction import issue_affects_changes, issue_risk, build_correction_plan, exact_list_changes
 from extraction.semantic_validator import (
     new_change_errors,
@@ -79,7 +80,8 @@ _FIELD_AUDIT = """field_audit_required=true인 accuracy/combined 호출에서는
 
 _ASSESS = """독립적인 오류 판단 확인자다. proposed_issues의 모든 issue_id를 정확히 한 번 assessments에 기록한다. 전체 원문과 후보 JSON을 확인하며 기존 검토 결과를 그대로 승인하지 않는다. 오류를 새로 만들거나 수정 대상을 확대하지 않는다. current_claim은 실제 현재 값의 정확한 핵심 구절(정보가 전혀 없으면 '없음', bool은 true 또는 false), source_claim은 source_indices의 실제 원문 핵심 인용(근거 없음 검토는 빈 문자열)이다. 복수 원문 인용이 필요하면 각각 정확한 원문을 쓰고 공백이 있는 ' / '로 구분한다. related_features의 current_claim은 현재 연결의 정확한 기능명 또는 공개 ID를 쉼표로 구분한다. 복수 행의 경우 각 행마다 현재 값을 각각 `행 이름 related_features: 기능명, 기능명` 형식으로 기록하고 행끼리는 공백 있는 / 로 구분한다. 각 행의 실제 연결 필드를 locations에 모두 지정한다. 서로 다른 행의 연결을 합쳐서 하나의 값으로 쓰지 않는다. 빈 필드/관계에 대한 판단에는 해당 실제 행을 locations에 포함한다. 신규 식별자 행이 없지만 다른 필드에 동일 사실이 있는 경우, current_claim에는 신규 행 이름을 포함하는 실제 기존 값, locations에는 그 값의 실제 읽기 위치, source_claim에는 신규 행 이름을 포함하는 정확한 원문 인용을 제출한다. 교정 대상은 proposed_issues의 신규 식별자 leaf에 한정한다. 다른 필드의 근거는 쓰기 권한이 아니다. basis=explicit는 원문에 직접 명시, entailed는 원문에서 필연적으로 성립, absence는 unsupported 기존값이 전체 원문에 근거가 없음을 확인한 경우, partial/unclear는 불충분한 근거다. confirmed는 실제 오류가 explicit/entailed/absence로 입증되는 경우에만 허용한다. absence는 실제 현재 저장 위치를 지정한다. 일부 값을 유지하며 교체할 때는 유지할 값의 원문과 번호를 explicit로 입증한다. rejected는 현재 값이 정상이고 그 의미가 실제 원문 근거 및 실제 locations로 입증되는 경우만 허용한다. 불명확하거나 원문과 구현 결정이 구분되지 않으면 uncertain으로 반환한다. 단순 데이터 행 분류 문제를 완전 누락이라고 하지 않는다. 필연적 동작과 구체적인 상태 코드/우선순위/구현 결정을 구분한다. 정상 사실 삭제 여부와 기존 조건·권한·부정·수치·제외 범위 보존을 확인한다. 직접 교정하지 않는다."""
 
-_ACCURACY += '\n' + COMPLETION_AUDIT_RULE
+_ACCURACY += ('\n조건부 필수의 조건은 실제 값이 있는 데이터 용도, 기능 완료 기준, 동작 또는 예외에서 확인한다. '
+              'required=null인 필드는 반영 위치로 반환하지 않는다.\n' + COMPLETION_AUDIT_RULE)
 
 
 REVIEW_PROMPTS = {
@@ -1296,6 +1298,43 @@ class SemanticReviewer:
 
     # 기존 오류를 유지·취소할 충분한 증명이 있는지 별도로 검토한다.
     def adjudicate(self, verdict, assessed, request, candidate, candidate_draft):
+        state = candidate.state
+        aliases = candidate_aliases(candidate_draft, state)
+        split_issues = {}
+        split_cells = {}
+
+        def target_cells(path, item):
+            return read_cells(CoverageTarget(path=path, item=item), self.template, state, aliases)
+
+        # A finding about added text may be true in one field and false in
+        # another. Review existing text edits independently within one request.
+        for issue in assessed:
+            if (issue.kind != 'unsupported' or issue._held_targets or len(issue.targets) < 2
+                    or not issue.source_indices
+                    or any(not 0 <= n < len(self.segments) for n in issue.source_indices)
+                    or len({t.path for t in issue.targets}) != len(issue.targets)
+                    or any(t.action != 'upsert' or t.path not in MULTILINE_TEXT_FIELDS for t in issue.targets)):
+                continue
+            cells = [target_cells(t.path, t.local_key) for t in issue.targets]
+            if any(len(group) != 1 or not all(isinstance(cell.value, str) for cell in group.values())
+                   for group in cells):
+                continue
+            separate = [SemanticIssue(kind=issue.kind, description=issue.description,
+                                     source_indices=issue.source_indices, targets=[target])
+                        for target in issue.targets]
+            split_issues[issue_id(issue)] = separate
+            split_cells.update((issue_id(part), next(iter(group))) for part, group in zip(separate, cells))
+
+        if split_issues:
+            def expand(items):
+                return unique_issues([part for i in items for part in split_issues.get(issue_id(i), [i])])
+
+            assessed = expand(assessed)
+            verdict = verdict.model_copy(update={'issues': expand(verdict.issues)})
+            if self.trace:
+                self.trace('structured_semantic_adjudication_split', {
+                    'issue_ids': {key: [issue_id(part) for part in parts] for key, parts in split_issues.items()}})
+
         def proposed(items):
             return [dict(r, verification_risk=issue_risk(i)) for r,i in zip(issue_records(items), items)]
 
@@ -1304,6 +1343,13 @@ class SemanticReviewer:
             # entries; the independent reviewer still receives the full source,
             # candidate, draft, change history and original correction scope.
             scoped = dict(request, proposed_issues=proposed(items))
+            if ids := [issue_id(i) for i in items if issue_id(i) in split_cells]:
+                scoped['independent_text_targets'] = {
+                    'issue_ids': ids,
+                    'instruction': ('각 ID는 지정된 단일 필드만 독립 판정한다. 설명의 다른 필드는 무시한다. '
+                                    'locations에는 이 필드 한 곳만 쓰고 current_claim에는 이 필드의 현재 문구를 인용한다. '
+                                    '현재 문구에 지적한 추가 내용이 없고 원문과 일치하면 rejected, 입증이 부족하면 uncertain이다.'),
+                }
             if 'coverage_ledger' in request:
                 locations = [{'path': t.path, 'local_key': t.local_key}
                              for i in items for t in issue_locations(i)]
@@ -1316,7 +1362,15 @@ class SemanticReviewer:
             return scoped
 
         def check(response, items):
-            return assessment_errors(response, items, self.window, self.template, candidate_draft, candidate.state)
+            errors = assessment_errors(response, items, self.window, self.template, candidate_draft, state)
+            for assessment in response.assessments:
+                cell = split_cells.get(assessment.issue_id)
+                if cell is None or assessment.decision == 'uncertain':
+                    continue
+                locations = assessment.locations
+                if len(locations) != 1 or set(target_cells(locations[0].path, locations[0].item)) != {cell}:
+                    errors.append('semantic_assessment_target_scope_mismatch:' + assessment.issue_id)
+            return errors
 
         response = self.call_review('adjudicate', assessment_request(assessed),
                                     lambda v: check(v, assessed))

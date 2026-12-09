@@ -2,7 +2,7 @@
 from hashlib import sha256
 from unittest.mock import patch
 import pytest
-from core.model_runtime import RecoveryBudget
+from core.model_runtime import GPT_USAGE_BUDGET_EXHAUSTED, ModelError, RecoveryBudget
 from core.planning_schema import Cell,TurnPlan,TurnOperation,TurnReview,TurnRepair,PendingInput
 from updates.answer_flow import process_turn
 from tests.test_v1867_regression import ready_project
@@ -118,7 +118,7 @@ def test_turn_publishes_windows_only_after_all_are_reviewed(tmp_path, reject_sec
         assert first in considerations and second in considerations
 
 
-@pytest.mark.parametrize('allow_alignment', [True, False])
+@pytest.mark.parametrize('allow_alignment', [True, False, pytest.param(None, id='usage-limit')])
 def test_answer_target_alignment_keeps_its_review_contract(tmp_path, allow_alignment):
     from core.planning_schema import Question, Target, TurnQuestionDecision
     from updates.answer_flow import QuestionTargetAlignment
@@ -140,6 +140,9 @@ def test_answer_target_alignment_keeps_its_review_contract(tmp_path, allow_align
 
     def align(payload):
         assert payload['proposed_target']['path'] == path
+        if allow_alignment is None:
+            raise ModelError('GPT 실행 한도에 도달했어요.', kind=GPT_USAGE_BUDGET_EXHAUSTED,
+                             issues=['estimated_token_limit'])
         return QuestionTargetAlignment(aligned=allow_alignment, reason='답변은 운영 점검 주기에 관한 것이다.')
 
     def review(payload):
@@ -156,6 +159,7 @@ def test_answer_target_alignment_keeps_its_review_contract(tmp_path, allow_align
     else:
         assert result.input_rejected and result.state == original
         assert not alignments
+        assert result.usage_limit == ('estimated_token_limit' if allow_alignment is None else None)
 
 
 def test_supporting_answer_cannot_clear_unrelated_field(tmp_path):
@@ -180,3 +184,36 @@ def test_supporting_answer_cannot_clear_unrelated_field(tmp_path):
     assert result.input_rejected and result.state == original
     assert any('supporting_answer_cannot_delete_or_replace' in data['issues']
                for event, data in events if event == 'turn_rejected'), events[-1]
+
+
+@pytest.mark.parametrize('remaining', [1, 2])
+def test_gpt_usage_stop_during_partial_repair_preserves_its_reason(tmp_path, remaining):
+    project, _ = ready_project(tmp_path)
+    original, _, _, _ = configure(project)
+    snapshot = original.model_dump()
+    calls = []
+
+    def plan(_):
+        calls.append('plan')
+        return TurnPlan(intent='requirements', operations=[
+            TurnOperation(action='extend', path='policies.open_considerations',
+                          value=['개발 단계에서 결정한다.'], quotes=[TEXT]),
+        ])
+
+    def repair(payload):
+        calls.append('repair')
+        if not payload.get('recovery_feedback'):
+            raise ModelError('부분 교정 응답 형식 오류', kind='response_schema')
+        raise ModelError('GPT 실행 한도에 도달했어요.', kind=GPT_USAGE_BUDGET_EXHAUSTED,
+                         issues=['http_attempt_limit'])
+
+    project.processor.plan_turn = plan
+    project.processor.repair_turn = repair
+    budget = RecoveryBudget(remaining=remaining)
+    result = process_turn(project.processor, original, TEXT, budget=budget)
+
+    assert calls == ['plan', 'repair', 'repair']
+    assert budget.remaining == remaining - 1
+    assert result.input_rejected and not result.request_verified
+    assert result.state.model_dump() == original.model_dump() == snapshot
+    assert result.usage_limit == 'http_attempt_limit'

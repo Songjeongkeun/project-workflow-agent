@@ -171,9 +171,13 @@ def match_feature_completion_blocks(text, names):
     return {}
 
 
-def inline_policy_fields(text: str) -> dict[str, str]:
-    """Read unambiguous inline values from the official policy section."""
-    selected = {'이용 조건 및 권한', '동작 규칙 및 상태 변화', '추가 고려 사항'}
+def inline_initial_fields(text: str) -> dict[str, str]:
+    """Read unambiguous inline values from the official form."""
+    selected = {
+        '[03 주요 기능 및 출시 범위]': {'제외할 범위', '지원 플랫폼'},
+        '[05 기능 정책 및 예외 처리]': {'이용 조건 및 권한', '동작 규칙 및 상태 변화', '추가 고려 사항'},
+        '[06 데이터 요소 및 처리 규칙]': {'저장 및 관리 규칙'},
+    }
     try:
         validate_template(text)
         _, sections = _form_spec()
@@ -186,10 +190,10 @@ def inline_policy_fields(text: str) -> dict[str, str]:
     for line, following in zip(lines, lines[1:]):
         if not line[0].isspace() and line.strip() in sections:
             section = line.strip()
-        if section != '[05 기능 정책 및 예외 처리]' or line[0].isspace():
+        if section not in selected or line[0].isspace():
             continue
         match = _FIELD.fullmatch(line)
-        if not match or match[1].strip() not in selected or following[0].isspace():
+        if not match or match[1].strip() not in selected[section] or following[0].isspace():
             continue
         next_field = _FIELD.fullmatch(following)
         if following.strip() in sections or (next_field and next_field[1].strip() in labels):

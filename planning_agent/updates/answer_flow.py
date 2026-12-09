@@ -352,7 +352,9 @@ class _TurnWindow:
                     audit = run_model_stage(processor.align_question_target,audit_payload,
                         QuestionTargetAlignment,'question_target_alignment',trace=trace,budget=budget,
                         check=alignment_check)
-                except ModelError:
+                except ModelError as exc:
+                    if exc.kind == GPT_USAGE_BUDGET_EXHAUSTED:
+                        raise
                     return None, ['answer_target_mismatch']
                 q.answer_hint = alternate
                 candidate.state.questions = [q if old.id == qid else old for old in candidate.state.questions]
@@ -795,6 +797,8 @@ class _TurnWindow:
                 if trace:
                     trace('turn_partial_repair_failed',{'kind':getattr(exc,'kind',type(exc).__name__),
                         'issues':list(getattr(exc,'issues',()))})
+                if isinstance(exc, ModelError) and exc.kind == GPT_USAGE_BUDGET_EXHAUSTED:
+                    raise
 
             if trace:
                 trace('turn_replan_after_partial_repair',{'issues':semantic_issues,

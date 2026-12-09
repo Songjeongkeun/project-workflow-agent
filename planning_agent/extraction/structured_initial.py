@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 from core.object_contract import CORRECT_PROMPT, initial_extract_prompt
-from core.planning_logic import Source, TurnResult
+from core.planning_logic import Source, TurnResult, review_segments
 from core.planning_schema import IDENTITIES, ProjectState, ensure_public_ids, validate_state
 from extraction.semantic_coordinator import review_and_repair
+from extraction.semantic_evidence import preserve_conditional_data_purpose
 from extraction.semantic_reviewer import REVIEW_PROMPT
 from extraction.semantic_correction import (
     inspect_semantic_patch,
@@ -158,6 +159,8 @@ def ingest_initial(processor, state: ProjectState, text: str, source_name=None, 
                 from extraction.form_completion import preserve_form_policies
 
                 preserved = preserve_form_policies(report.normalized, payload)
+                if processor.template.fields.get('data_rules.fields.purpose') == 'text':
+                    preserved = preserve_conditional_data_purpose(preserved, window, review_segments(window))
                 if preserved is not report.normalized:
                     preserved_trial, preserved_report = inspect_candidate(
                         processor.template, result.state, preserved, source, start, end)

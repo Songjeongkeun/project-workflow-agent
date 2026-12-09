@@ -364,6 +364,40 @@ def preserve_explicit_data_required(draft, window, segments):
     return draft.model_copy(update={'fields': [*draft.fields, *additions]}) if additions else draft
 
 
+def preserve_conditional_data_purpose(draft, window, segments):
+    """Keep an explicit row-local condition readable while required remains nullable."""
+    form = _form_evidence(window, segments)
+    if form is None:
+        return draft
+    names = {}
+    for field in draft.fields:
+        if field.path == _DATA + '.name' and isinstance(field.value, str):
+            names.setdefault(field.value, []).append(field.local_key)
+    fields = list(draft.fields)
+    for block in form.data:
+        name, required = (_one(block, label) for label in ('데이터 항목', '필수 여부'))
+        if not name or not required or not re.fullmatch(r'[가-힣 ]+\s+시\s+필수(?:이다)?\.?', required.value):
+            continue
+        keys = names.get(name.value, [])
+        if len(keys) != 1 or not keys[0] or _named(form.data, '데이터 항목', name.value) is None:
+            continue
+        key = keys[0]
+        if any(f.path == _DATA_REQUIRED and f.local_key == key and f.value is not None for f in fields):
+            continue
+        purposes = [f for f in fields if f.path == _DATA + '.purpose' and f.local_key == key]
+        if len(purposes) != 1 or not isinstance(purposes[0].value, str) or '필수' in purposes[0].value:
+            continue
+        row_quote = _row_quote(window, segments, name.ref, required.ref)
+        if row_quote:
+            purpose = purposes[0]
+            sentence = required.value.rstrip('.') + '.'
+            prior = purpose.value.rstrip()
+            separator = ' ' if prior.endswith(('.', '。', '!', '?')) else '. '
+            fields[fields.index(purpose)] = purpose.model_copy(update={
+                'value': prior + separator + sentence, 'quotes': [*purpose.quotes, row_quote]})
+    return draft if fields == draft.fields else draft.model_copy(update={'fields': fields})
+
+
 def explicit_data_links(draft, window, segments):
     """Return exact row-local link declarations from the current complete form."""
     form = _form_evidence(window, segments)

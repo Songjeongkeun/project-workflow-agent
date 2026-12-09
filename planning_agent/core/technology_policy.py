@@ -141,6 +141,23 @@ def _positive_parts(value):
         r'(?:사용|도입|구현|제공|지원|필요)\s*(?:하지\s*않|안\s*함|없|하지\s*말)|(?:사용|도입|구현|제공|지원)\s*제외|(?:제외|미사용|불필요|선택\s*사항|추후\s*검토|not\s+(?:required|supported)|no\s+(?:backend|database|server))\s*(?:$|[,.])',p)]
 
 
+_EXTERNAL_INTEGRATION = re.compile(
+    r'외부\s*(?:api|시스템|서비스)\s*(?:을|를|와|과|에)?\s*(?:연동|호출|접근)'
+    r'|(?:결제|지도|날씨)\s*api\s*(?:을|를)?\s*(?:연동|호출)'
+    r'|외부\s*[^.!?\n]{0,30}?(?:서비스|시스템|api)[^.!?\n]{0,12}?연동'
+    r'|third[- ]party\s*(?:api|integration)|webhook\s*(?:연동|수신)', re.I)
+_NEGATED_INTEGRATION = re.compile(
+    r'\s*(?:(?:은|는|이|가|도|을|를)\s*)?'
+    r'(?:없|불필요|필요\s*(?:없|하지\s*않)|(?:안\s*(?:함|한다)|하지\s*(?:않(?!으면|을\s*경우)|말)))')
+
+
+def _requires_external_integration(text):
+    # Scope the negation to its own match so a separate integration still counts.
+    return any(not _NEGATED_INTEGRATION.match(clause, match.end())
+               for clause in text.splitlines()
+               for match in _EXTERNAL_INTEGRATION.finditer(clause))
+
+
 # 저장 정책에 명시된 보관·삭제 기한이 있는지 확인한다.
 def _timed_retention_required(value):
     duration = r'(?<![0-9])[1-9][0-9]*\s*(?:년|개월|달|주|일|시간|분|초)\s*(?:동안|경과\s*(?:후|시)?|이후|후|간)'
@@ -211,7 +228,7 @@ def required_technology_areas(document):
         roles.add('backend')
     if _match(r'인공지능|머신\s*러닝|딥\s*러닝|\bai\s*(?:기능|에이전트|모델|agent|service)|\bllm\b|강화\s*학습|생성형\s*ai|추론\s*모델|machine\s*learning|deep\s*learning',technical+'\n'+feature_text):
         roles.add('ai_ml')
-    if _match(r'외부\s*(?:api|시스템|서비스)\s*(?:을|를|와|과|에)?\s*(?:연동|호출|접근)|(?:결제|지도|날씨)\s*api\s*(?:을|를)?\s*(?:연동|호출)|외부\s*[^.!?\n]{0,30}(?:서비스|시스템|api)[^.!?\n]{0,12}연동|third[- ]party\s*(?:api|integration)|webhook\s*(?:연동|수신)',technical+'\n'+feature_text):
+    if _requires_external_integration(technical+'\n'+feature_text):
         roles.add('integration')
     if _match(r'\bcli\b|명령줄|콘솔\s*프로그램|스크립트|배치\s*프로그램|커맨드\s*라인|command[- ]line',platforms+' '+technical):
         roles.add('runtime')

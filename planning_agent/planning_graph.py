@@ -23,7 +23,7 @@ from questions.required_check import missing_required_proposals
 from questions.required_check import close_removed_dynamic_questions, record_required
 
 # 기존 import 경로를 유지하되 모델 호출마다 작은 그래프를 다시 만들지 않는다.
-from core.model_runtime import (GPT_USAGE_BUDGET_EXHAUSTED, MAX_EXTRA_ATTEMPTS, MAX_STAGE_ATTEMPTS, RETRYABLE_KINDS,
+from core.model_runtime import (GPT_USAGE_BUDGET_EXHAUSTED, MAX_EXTRA_ATTEMPTS, RETRYABLE_KINDS,
     RecoveryBudget, validated_model_response, model_error_kind, run_model_stage)
 
 MAX_LINK_ATTEMPTS = 2
