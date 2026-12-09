@@ -37,7 +37,8 @@ export default function TestPage() {
   const failing = all.filter((c) => rounds.at(-1)?.[c.id] === "fail" && !confirmed[c.id]);
   // 다시 검사와 질문(유료 모델 호출)은 개발·배포 담당만. 다른 역할은 결과와 지난 대화를 보기만 한다
   const testerRole = project.roles.some((r) => r === "developer" || r === "deployer");
-  const canRetest = run.ask?.kind === "G4" && testerRole;
+  // 재배포는 같은 커밋을 다시 올리는 실행이라 다시 검사할 코드가 없다 (서버도 거부한다)
+  const canRetest = run.ask?.kind === "G4" && testerRole && !run.redeploy;
   const canAsk = testerRole;
 
   const handleAsk = async (body) => {

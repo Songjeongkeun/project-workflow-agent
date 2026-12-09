@@ -57,7 +57,7 @@ def run_view(conn, project: dict, user_id: int) -> dict:
             "steps": [{"agent": a, "label": AGENT_LABEL[a], "status": "running" if a == "A01" else "pending"} for a in AGENTS],
             "waiting": None, "input": None, "retry": None, "failure": None, "deployment_url": None,
             "post_results": None, "pre_results": None, "deployment": None, "plan_version": None,
-            "change_request_id": None, "replaced_by": None, "ask": agent_screen.waiting_on(conn, project, None, roles),
+            "change_request_id": None, "redeploy": False, "replaced_by": None, "ask": agent_screen.waiting_on(conn, project, None, roles),
         }
 
     plan = controller.get_plan(conn, run["plan_id"])
@@ -135,6 +135,8 @@ def run_view(conn, project: dict, user_id: int) -> dict:
         "deployment": deployment,
         "plan_version": plan["input_versions"]["planning"]["version"],
         "change_request_id": run["change_request_id"],
+        # 같은 커밋을 다시 배포하는 실행. 고칠 코드가 없어 다시 검사·A03 요청을 할 수 없다 (controller.redo)
+        "redeploy": bool(run["redeploy_of_run_id"]),
         "replaced_by": replaced_by,
         "ask": agent_screen.waiting_on(conn, project, run, roles),
     }

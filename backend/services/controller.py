@@ -873,6 +873,11 @@ def redeploy(conn, source: dict, user_id: int) -> tuple[int, int]:
     )
     for r in rows:
         insert(conn, "test_results", run_id=run_id, ac_id=r["ac_id"], result=r["result"], sha=r["sha"], phase="pre", evidence_path=r["evidence_path"])
+    # 사람이 직접 확인한 기록도 옮긴다. 없으면 재배포 G4와 검사 화면에 그 조건이 그냥 "실패"로 보인다
+    overrides = fetch_all(conn, "select * from test_overrides where run_id = ? and sha = ? order by id", (source["id"], source["tested_sha"]))
+    for o in overrides:
+        insert(conn, "test_overrides", run_id=run_id, ac_id=o["ac_id"], sha=o["sha"], user_id=o["user_id"],
+               reason=o["reason"], created_at=o["created_at"])
 
     _open_gate(conn, get_run(conn, run_id), "G4")
     req = approvals.pending(conn, source["project_id"], "G4", run_id)[0]

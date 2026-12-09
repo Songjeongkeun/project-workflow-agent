@@ -23,7 +23,8 @@ export default function CodePage() {
   const changed = data.files.filter((f) => f.changed).map((f) => f.path);
   const { ask } = run;
   const working = run.status === "running" && run.current_step === "A03";
-  const canAsk = ["G3", "G4"].includes(ask?.kind) && project.roles.includes("developer");
+  // 재배포 실행은 같은 커밋을 다시 올릴 뿐이라 A03에 고칠 것을 요청할 수 없다 (서버도 거부한다)
+  const canAsk = ["G3", "G4"].includes(ask?.kind) && project.roles.includes("developer") && !run.redeploy;
 
   const side = (
     <>

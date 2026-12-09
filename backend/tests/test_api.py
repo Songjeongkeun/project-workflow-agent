@@ -980,3 +980,23 @@ def test_feedback_skips_test_failures_already_fixed(client, monkeypatch):
         # A03이 고쳐 새 후보를 만들었다 (그 뒤 G3 반려로 다시 A03)
         controller._add_step(conn, run, "A03", "completed", "수정")
         assert not any("실패" in f for f in controller._feedback(conn, run))
+
+
+def test_redeploy_keeps_criteria_confirmed_by_hand(client, monkeypatch):
+    """직접 확인해 통과로 본 조건은 재배포 G4에서도 '직접 확인'으로 보이고, 재배포 실행은 화면에 재배포로 알린다."""
+    pid, rid, kim, choi = _to_g4(client, monkeypatch)
+    assert ok(client.get(f"/api/projects/{pid}/run", headers=choi))["redeploy"] is False
+    _approve_g4(client, rid, choi)
+    with get_connection() as conn:  # 원래 실행: 한 조건이 실패였고 개발 담당이 직접 확인해 통과로 봤다
+        run = controller.get_run(conn, rid)
+        row = fetch_one(conn, "select * from test_results where run_id = ? and phase = 'pre' order by id limit 1", (rid,))
+        update(conn, "test_results", row["id"], result="fail")
+        conn.execute(
+            "insert into test_overrides (run_id, ac_id, sha, user_id, reason, created_at) values (?, ?, ?, ?, ?, ?)",
+            (rid, row["ac_id"], run["tested_sha"], _user_id("kim"), "화면에서 확인", "2026-12-01T00:00:00"),
+        )
+
+    re = ok(client.post(f"/api/runs/{rid}/redeploy", headers=choi), 201)
+    g4 = ok(client.get(f"/api/approvals/{re['approval_id']}", headers=choi))["g4"]
+    assert [r["ac_id"] for r in g4["results"] if r.get("confirmed")] == [row["ac_id"]]
+    assert ok(client.get(f"/api/projects/{pid}/run", headers=choi))["redeploy"] is True
