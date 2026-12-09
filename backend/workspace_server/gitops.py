@@ -5,6 +5,8 @@
 - 실패하면 예외를 던진다 (server.py의 guarded가 잡아서 기록)
 """
 
+import os
+import re
 import subprocess # 파이썬에서 다른 프로그램을 실행하는 표준 라이브러리
 from pathlib import Path
 
@@ -12,14 +14,27 @@ from pathlib import Path
 # 아무 파일도 없는 "빈 트리"의 git 해시. 모든 git 저장소에서 같은 고정 값
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 
+# 작업 공간의 .git은 생성된 코드가 건드렸을 수 있다. 서버에서 그 안의 훅·fsmonitor 명령이 돌지 않게 끈다
+SAFE_CONFIG = ("-c", f"core.hooksPath={os.devnull}", "-c", "core.fsmonitor=false")
+
+# 이름에 이런 말이 들어간 환경 변수(.env의 토큰·키)는 git에 넘기지 않는다
+_SECRET_NAME = re.compile(r"TOKEN|KEY|SECRET|PASSWORD|CREDENTIAL", re.IGNORECASE)
+
+
+def safe_env() -> dict:
+    """서버 환경 변수에서 토큰·키를 뺀 것. push처럼 인증이 필요하면 여기에 필요한 값만 더한다."""
+    return {k: v for k, v in os.environ.items() if not _SECRET_NAME.search(k)}
+
+
 def git(root: Path, *args: str, timeout: int = 60, env: dict | None = None) -> str:
     """root 폴더에서 `git <args...>`를 실행하고 표준 출력을 돌려준다.
 
     *args: 인자를 몇 개든 받아 튜플로 저장. 예) git(root, "commit", "-m", "메시지")
+    env를 안 주면 토큰을 뺀 환경 변수로 실행한다.
     """
 
     r = subprocess.run(
-        ["git", *args],
+        ["git", *SAFE_CONFIG, *args],
         cwd=root,
         capture_output=True,
         text=True,
@@ -27,7 +42,7 @@ def git(root: Path, *args: str, timeout: int = 60, env: dict | None = None) -> s
         encoding="utf-8",
         errors="replace",
         timeout=timeout,
-        env=env
+        env=safe_env() if env is None else env,
     )
 
     if r.returncode != 0:

@@ -194,10 +194,38 @@ def test_sandbox_isolates_command(tmp_path):
     assert test[test.index("--network") + 1] == "none"          # 테스트는 네트워크 없이
     assert install[install.index("--network") + 1] == "bridge"  # 설치만 네트워크 허용
     assert f"{tmp_path}:/workspace" in test                     # 이 프로젝트 폴더만
-    assert sum(a == "-v" for a in test) == 1                    # 다른 폴더는 안 붙임
+    assert sum(a == "-v" for a in test) == 1                    # 다른 폴더는 안 붙임 (.git이 없으면 덮어 붙일 것도 없다)
     assert "--cap-drop" in test and "--privileged" not in test
     assert not any("TOKEN" in a for a in test)                  # 토큰 같은 환경 변수가 없음
     assert test[-2:] == ["make", "test"]
+
+
+def test_sandbox_mounts_git_read_only(tmp_path):
+    """컨테이너 안 코드가 .git/hooks·config를 바꿔 서버에서 실행되게 하지 못한다."""
+    (tmp_path / ".git").mkdir()
+    args = sandbox.docker_args(tmp_path, 3, ["make", "test"], "c1")
+    assert f"{tmp_path / '.git'}:/workspace/.git:ro" in args
+    # 작업 공간을 먼저 붙이고 .git을 그 위에 덮어야 읽기 전용이 된다
+    assert args.index(f"{tmp_path}:/workspace") < args.index(f"{tmp_path / '.git'}:/workspace/.git:ro")
+
+
+def test_git_ignores_workspace_hooks_and_secrets(tmp_path, monkeypatch):
+    """작업 공간에 훅이 심겨 있어도 서버의 git은 실행하지 않고, 토큰도 넘기지 않는다."""
+    from workspace_server import gitops
+
+    gitops.git(tmp_path, "init", "-q")
+    hook = tmp_path / ".git" / "hooks" / "pre-commit"
+    hook.write_text("#!/bin/sh\necho hooked > hooked.txt\n", newline="\n")
+    hook.chmod(0o755)
+    (tmp_path / "a.txt").write_text("a")
+    gitops.git(tmp_path, "add", "-A")
+    gitops.git(tmp_path, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "a")
+    assert not (tmp_path / "hooked.txt").exists()
+
+    monkeypatch.setenv("GITHUB_TOKEN", "x")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
+    env = gitops.safe_env()
+    assert "GITHUB_TOKEN" not in env and "ANTHROPIC_API_KEY" not in env and "PATH" in {k.upper() for k in env}
 
 
 def test_sandbox_kills_container_on_timeout(tmp_path, monkeypatch):
@@ -232,6 +260,39 @@ def test_compose_check_blocks_host_access(tmp_path):
     }}, "volumes": {"x": {"driver_opts": {"o": "bind", "device": "/"}}}}
     # privileged, 서버 / 붙이기, 저장소 밖 빌드, 다른 포트, driver_opts 우회
     assert len(sandbox.compose_problems(bad, tmp_path, 9003)) == 5
+
+
+def test_compose_check_blocks_server_files(tmp_path):
+    """서버 파일(.env 등)을 환경 변수·secret·빌드 재료로 끌어오는 설정을 거부한다."""
+    outside = str(tmp_path.parent / "orbit" / ".env")
+    ok = {"services": {"web": {"env_file": [{"path": str(tmp_path / "app.env")}],
+                               "build": {"context": str(tmp_path), "additional_contexts": {"img": "docker-image://alpine"}},
+                               "volumes_from": ["db"]}},
+          "secrets": {"s": {"file": str(tmp_path / "s.txt")}}}
+    assert sandbox.compose_problems(ok, tmp_path, 9003) == []
+
+    bad = {"services": {"web": {
+        "env_file": [{"path": outside}, "${HOME}/.env"],
+        "build": {"context": str(tmp_path), "dockerfile": "/etc/Dockerfile",
+                  "additional_contexts": {"x": str(tmp_path.parent)}},
+        "volumes_from": ["container:orbit-test-p1-web-1"],
+    }}, "secrets": {"s": {"file": outside}}, "configs": {"c": {"file": outside}}}
+    # env_file 2개, dockerfile, additional_contexts, volumes_from, secrets, configs
+    assert len(sandbox.compose_problems(bad, tmp_path, 9003)) == 7
+
+    # include는 해석되면 사라지므로 원본에서 막는다
+    assert sandbox.raw_compose_problems("include:\n  - path: x.yml\n    env_file: /home/u/orbit/.env\n") == ["include"]
+    assert sandbox.raw_compose_problems("services:\n  web:\n    image: alpine\n") == []
+
+
+def test_compose_commands_use_only_docker_compose_yml():
+    """compose.yaml이나 docker-compose.override.yml이 끼어들지 않게 파일을 지정한다."""
+    import inspect
+
+    from workspace_server import server
+    assert sandbox.COMPOSE_FILE == ["-f", "docker-compose.yml"]
+    assert "COMPOSE_FILE" in inspect.getsource(server._compose_up)
+    assert "COMPOSE_FILE" in inspect.getsource(sandbox.check_compose)
 
 
 def test_docker_compose_build_not_allowed():

@@ -170,7 +170,7 @@ class _Workspace:
 
     def _git_commit(self, message: str, feature_ids: list[str], paths: list[str]) -> dict:
         # Orbit 커밋 규칙: run-<실행ID>와 기능 ID(FEAT-001)가 들어가야 한다 (guards.check_commit_message)
-        msg = f"run-{self.run_id} {' '.join(feature_ids)} A04 완료 조건 테스트 추가"
+        msg = f"run-{self.run_id} {' '.join(feature_ids)} {A04_COMMIT}"
         for p in paths:
             self._path(p)
         # 지난 회차와 같은 테스트를 다시 쓴 경우: 바뀐 것이 없으면 커밋하지 않고 지금 커밋을 쓴다
@@ -319,12 +319,35 @@ def answer(question: str, report: dict) -> str:
 test.__test__ = False  # pytest가 테스트 함수로 보지 않게
 
 
+A04_COMMIT = "A04 완료 조건 테스트 추가"  # _git_commit 메시지 끝. 지난 시도가 남긴 커밋을 알아보는 데 쓴다
+
+
+def _back_to_candidate(root: Path, sha: str) -> None:
+    """작업 공간을 검사할 후보 커밋으로 맞춘다.
+
+    A04가 테스트를 커밋한 뒤(예: 실패 분석 중 모델 오류) 멈췄다가 다시 시도하면,
+    HEAD가 후보 위에 쌓인 A04 커밋에 있고 쓰다 만 파일이 남아 있을 수 있다. 그 경우만 되돌린다.
+    A04가 만든 것이 아닌 커밋이 있으면 누가 작업 공간을 바꾼 것이므로 멈춘다.
+    """
+    head = gitops.git(root, "rev-parse", "HEAD")
+    if head != sha:
+        try:
+            gitops.git(root, "merge-base", "--is-ancestor", sha, head)
+            subjects = gitops.git(root, "log", "--format=%s", f"{sha}..{head}").splitlines()
+        except RuntimeError:
+            subjects = []
+        if not subjects or not all(s.endswith(A04_COMMIT) for s in subjects):
+            raise Exception(f"작업 공간이 검사할 후보 커밋({sha[:12]})에 있지 않습니다.")
+    if head != sha or gitops.git(root, "status", "--porcelain"):
+        gitops.git(root, "reset", "--hard", sha)
+        gitops.git(root, "clean", "-fd")  # .orbit/ 같은 무시 파일은 남긴다
+
+
 def _pre(ctx: dict, sha: str) -> dict:
     pid, run_id = ctx["project_id"], ctx["run_id"]
     root = workspace_dir(pid)
     sha = gitops.git(root, "rev-parse", sha)  # A04는 전체 SHA만 받는다
-    if gitops.git(root, "rev-parse", "HEAD") != sha:
-        raise Exception(f"작업 공간이 검사할 후보 커밋({sha[:12]})에 있지 않습니다.")
+    _back_to_candidate(root, sha)
 
     planning = ctx["planning"]
     included = _included(planning)

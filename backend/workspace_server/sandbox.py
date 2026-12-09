@@ -4,14 +4,14 @@ npm install, make test는 명령 이름만 정해져 있고, 실제로 무엇을
 에이전트가 쓴 파일(package.json의 postinstall, Makefile의 test:)이 정한다.
 그래서 서버에서 바로 돌리지 않고, 명령마다 새 컨테이너를 띄워 그 안에서 실행한 뒤 지운다.
 
-컨테이너 안에서 보이는 것: 이 프로젝트의 작업 공간(/workspace)뿐
+컨테이너 안에서 보이는 것: 이 프로젝트의 작업 공간(/workspace)뿐. 그중 .git은 읽기만 된다
 보이지 않는 것: .env(토큰), orbit.db, 다른 프로젝트, docker 소켓
 """
 
 import json
 import subprocess
 import uuid
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import config
 from workspace_server.guards import Denied
@@ -26,6 +26,9 @@ NEEDS_NETWORK = (
 def docker_args(root: Path, project_id: int, args: list[str], name: str) -> list[str]:
     """`docker run` 인자 목록을 만든다. 테스트에서 이 함수만 따로 확인한다."""
     network = "bridge" if args in NEEDS_NETWORK else "none"
+    # .git은 읽기 전용으로 덮어 붙인다. 컨테이너 안 코드가 훅이나 git 설정을 심어 두면
+    # 나중에 서버가 git commit·push를 할 때 서버에서 (토큰과 함께) 실행되기 때문
+    git_dir = ["-v", f"{root / '.git'}:/workspace/.git:ro"] if (root / ".git").is_dir() else []
     return [
         "docker", "run", "--rm", "--name", name,
         "--label", f"orbit.project={project_id}",
@@ -44,7 +47,7 @@ def docker_args(root: Path, project_id: int, args: list[str], name: str) -> list
         "--env", "PATH=/workspace/.orbit/python/bin:/usr/local/bin:/usr/bin:/bin",
         "--tmpfs", "/tmp:rw,size=512m",
         # 이 프로젝트 폴더만 붙인다
-        "-v", f"{root}:/workspace", "-w", "/workspace",
+        "-v", f"{root}:/workspace", *git_dir, "-w", "/workspace",
         config.SANDBOX_IMAGE, *args,
     ]
 
@@ -82,6 +85,9 @@ def compose_problems(cfg: dict, folder: Path, port: int) -> list[str]:
     def inside(p) -> bool:
         return Path(p).resolve().is_relative_to(folder)
 
+    def is_path(p) -> bool:  # 서버(리눅스)의 /로 시작하는 경로. 이 PC(Windows)의 C:\ 경로도 포함
+        return PurePosixPath(str(p)).is_absolute() or Path(str(p)).is_absolute()
+
     problems = []
     for name, svc in (cfg.get("services") or {}).items():
         problems += [f"{name}.{key}" for key in BAD_SERVICE_KEYS if svc.get(key)]
@@ -95,6 +101,24 @@ def compose_problems(cfg: dict, folder: Path, port: int) -> list[str]:
         build = svc.get("build") or {}
         if build and not inside(build.get("context", "/")):
             problems.append(f"{name}.build.context {build.get('context')}")
+        dockerfile = build.get("dockerfile") or ""
+        if is_path(dockerfile) and not inside(dockerfile):
+            problems.append(f"{name}.build.dockerfile {dockerfile}")
+        # 추가 빌드 재료 중 서버 폴더를 가리키는 것 (service:이름, 이미지·URL은 서버 파일이 아니라 괜찮다)
+        for ctx_name, src in (build.get("additional_contexts") or {}).items():
+            if is_path(src) and not inside(src):
+                problems.append(f"{name}.build.additional_contexts.{ctx_name} {src}")
+
+        # 서버 파일을 환경 변수로 읽어 들이는 것 (예: env_file: /home/.../orbit/.env)
+        for f in svc.get("env_file") or []:
+            path = f.get("path", "") if isinstance(f, dict) else str(f)
+            if "$" in path or not inside(path):
+                problems.append(f"{name}.env_file {path}")
+
+        # 다른 컨테이너(이 프로젝트 밖)의 볼륨을 빌려 쓰는 것
+        for v in svc.get("volumes_from") or []:
+            if str(v).startswith("container:"):
+                problems.append(f"{name}.volumes_from {v}")
 
         # 바깥 포트는 이 프로젝트에 정해 준 포트(9000+pid)만
         for p in svc.get("ports") or []:
@@ -106,19 +130,54 @@ def compose_problems(cfg: dict, folder: Path, port: int) -> list[str]:
         if (vol or {}).get("driver_opts"):
             problems.append(f"volumes.{vname}.driver_opts")
 
+    # secrets·configs의 file: 로 서버 파일을 컨테이너에 넣는 것
+    for kind in ("secrets", "configs"):
+        for sname, item in (cfg.get(kind) or {}).items():
+            path = (item or {}).get("file")
+            if path and not inside(path):
+                problems.append(f"{kind}.{sname}.file {path}")
+
     return problems
+
+
+def raw_compose_problems(text: str) -> list[str]:
+    """docker compose config 결과에는 남지 않아 따로 원본에서 보는 항목.
+
+    include는 해석되면서 사라지는데, include의 env_file은 서버 파일(.env 등)의 값을
+    ${변수}로 설정 안에 끼워 넣을 수 있다. 그래서 include 자체를 쓰지 못하게 한다.
+    """
+    import yaml  # langchain-core가 함께 설치하는 PyYAML
+
+    try:
+        data = yaml.safe_load(text)
+    except yaml.YAMLError:
+        return []  # 문법 오류는 docker compose config가 알려 준다
+    return ["include"] if isinstance(data, dict) and "include" in data else []
+
+
+# compose 명령은 항상 이 파일만 읽게 한다. 지정하지 않으면 compose.yaml이 먼저 읽히고
+# docker-compose.override.yml이 자동으로 합쳐져서, 검사한 파일과 실제로 띄우는 설정이 달라진다
+COMPOSE_FILE = ["-f", "docker-compose.yml"]
 
 
 def check_compose(folder: Path, project: str, env: dict, port: int) -> None:
     """docker compose가 해석한 최종 설정으로 검사한다 (YAML을 직접 읽으면 extends, ${변수} 등을 놓친다)."""
-    r = subprocess.run(
-        ["docker", "compose", "-p", project, "config", "--format", "json"],
-        cwd=folder, env={"PATH": "/usr/local/bin:/usr/bin:/bin", **env},
-        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
-    )
-    if r.returncode != 0:
-        raise Denied(f"docker-compose.yml을 읽을 수 없습니다: {(r.stderr or r.stdout)[-500:]}")
+    base = ["docker", "compose", *COMPOSE_FILE, "-p", project, "config", "--format", "json"]
 
-    problems = compose_problems(json.loads(r.stdout), folder, port)
+    def config(*extra: str) -> dict:
+        r = subprocess.run(
+            [*base, *extra],
+            cwd=folder, env={"PATH": "/usr/local/bin:/usr/bin:/bin", **env},
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
+        )
+        if r.returncode != 0:
+            raise Denied(f"docker-compose.yml을 읽을 수 없습니다: {(r.stderr or r.stdout)[-500:]}")
+        return json.loads(r.stdout)
+
+    problems = raw_compose_problems((folder / "docker-compose.yml").read_text(encoding="utf-8", errors="replace"))
+    problems += compose_problems(config(), folder, port)
+    # env_file은 보통 내용이 environment로 풀려서 경로가 사라진다. 풀지 않은 설정에서 경로만 따로 본다
+    raw = config("--no-interpolate", "--no-env-resolution")
+    problems += [p for p in compose_problems(raw, folder, port) if ".env_file " in p]
     if problems:
         raise Denied("docker-compose.yml에 허용하지 않는 설정이 있습니다: " + ", ".join(problems))
