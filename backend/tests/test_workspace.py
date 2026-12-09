@@ -285,6 +285,18 @@ def test_compose_check_blocks_server_files(tmp_path):
     assert sandbox.raw_compose_problems("services:\n  web:\n    image: alpine\n") == []
 
 
+def test_compose_check_accepts_unresolved_short_form(tmp_path):
+    """변수를 풀지 않은 설정에서는 "${ORBIT_PORT}:8000" 같은 짧은 형식이 글자로 온다. 오류 없이 env_file만 본다.
+    (A03이 만든 compose가 이 형식이라 A06·A05가 여기서 멈췄다)"""
+    raw = {"services": {"app": {"build": {"context": str(tmp_path), "dockerfile": "Dockerfile"},
+                                "ports": ["${ORBIT_PORT}:8000"], "volumes": ["${DATA_DIR}:/data"],
+                                "env_file": ["/home/u/orbit/.env"]}}}
+    assert sandbox.compose_problems(raw, tmp_path, 9014) == ["app.env_file /home/u/orbit/.env"]
+    # 변수를 푼 설정에서는 사전으로 와서 다른 포트를 그대로 막는다
+    resolved = {"services": {"app": {"ports": [{"target": 8000, "published": "22"}]}}}
+    assert sandbox.compose_problems(resolved, tmp_path, 9014) == ["app.ports 22"]
+
+
 def test_compose_commands_use_only_docker_compose_yml():
     """compose.yaml이나 docker-compose.override.yml이 끼어들지 않게 파일을 지정한다."""
     import inspect

@@ -94,6 +94,10 @@ def compose_problems(cfg: dict, folder: Path, port: int) -> list[str]:
 
         # 서버의 폴더를 붙이는 것은 저장소 폴더 안만 허용 (예: - /:/host, - ~/orbit/.env:/x 는 거부)
         for v in svc.get("volumes") or []:
+            # 변수를 풀지 않은 설정(--no-interpolate)에서는 변수가 든 짧은 형식이 글자 그대로 온다.
+            # 그 설정은 env_file만 보므로 건너뛴다 (변수를 푼 설정에서는 항상 사전이라 여기서 검사된다)
+            if not isinstance(v, dict):
+                continue
             if v.get("type") == "bind" and not inside(v.get("source", "/")):
                 problems.append(f"{name}.volumes {v.get('source')}")
 
@@ -122,6 +126,8 @@ def compose_problems(cfg: dict, folder: Path, port: int) -> list[str]:
 
         # 바깥 포트는 이 프로젝트에 정해 준 포트(9000+pid)만
         for p in svc.get("ports") or []:
+            if not isinstance(p, dict):  # 예: "${ORBIT_PORT}:8000" (변수를 풀지 않은 설정. 위 volumes와 같은 이유)
+                continue
             if str(p.get("published") or "") not in ("", str(port)):
                 problems.append(f"{name}.ports {p.get('published')}")
 
