@@ -3,6 +3,7 @@ import json
 
 OUTPUT_LIMIT = 65536
 
+# 전송에 필요한 스키마 정보를 유지하며 표현을 축약한다.
 def compact_schema(schema):
     def visit(node):
         if isinstance(node, dict):
@@ -33,6 +34,7 @@ def serialize_payload(payload):
     return encoded.replace('<', r'\u003c').replace('>', r'\u003e').replace('&', r'\u0026')
 
 
+# 요청 자료와 복구 종류에 맞는 출력 예산을 계산한다.
 def output_budget(payload, *, review):
     segments = len(payload.get('source_segments') or [])
     draft = max(len(payload.get('current_draft') or []), len(payload.get('draft') or []),

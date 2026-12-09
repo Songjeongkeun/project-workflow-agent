@@ -26,6 +26,7 @@ _CONDITIONAL_REQUIRED = re.compile(
 )
 
 
+# 원문에서 명시적으로 미정인 대상을 찾는다.
 def explicit_undecided_subject(sentence):
     match = _UNDECIDED_DECLARATION.fullmatch(sentence)
     if match and not _COMPOUND_DECISION.search(sentence):
@@ -123,6 +124,7 @@ def _restore_conditional(fields, source, previous_validation):
     return updated, len(found)
 
 
+# 추출 초안에 빠진 원문의 명시적 제한을 보존한다.
 def preserve_explicit_constraints(draft, payload, *, trace=None):
     source = payload['source_text']
     allowed = payload['fields']

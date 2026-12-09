@@ -1,6 +1,4 @@
-"""18.59: recorded negative responses plus simulated corrective responses.
-No live API; the real Claude adapter is exercised through its mocked HTTP stream.
-"""
+# 복합 요청 복구 동작을 검증한다.
 from copy import deepcopy
 from hashlib import sha256
 import json
@@ -54,7 +52,6 @@ def corrected(scope, *, bad=None):
     if bad=='no_progress': return AdvisoryDraft.model_validate(scope['draft'])
     if bad=='structure':
         c=d.completion[0];idx=next(i for fid,i in targets if fid==c.feature_id)
-        # One target duplicates its original untouched criterion.
         c.criteria[idx]=scope['draft']['completion'][0]['criteria'][0]
     return d
 
@@ -72,9 +69,6 @@ def grammar():
 
 def replay(*, first_grammar=True, repair_grammar=False, repair_fault=None, budget_count=5, fail_review=False, initial_review_failure=False):
     t,s,candidate,verdict=captured(); before=t.export(s); events=[];gen=[];rev=[]
-    # v18.60 recognizes the recorded retention requirement as a required storage
-    # role. Keep the historical fixture unchanged; simulate the additional
-    # technology receipt here to isolate the original grammar/semantic faults.
     from core.planning_schema import SuggestedTechnology
     candidate.technology.append(SuggestedTechnology(choice='PostgreSQL',area='database',reason='보존 기간과 동시 예약 데이터의 지속 저장'))
     def handler(**wire):
@@ -124,8 +118,6 @@ def assert_success(run):
 
 
 def test_exact_recorded_native_grammar_semantic_then_correction_uses_fallback_and_rechecks():
-    # In the recorded third native call the server rejects the same grammar.
-    # The corrected path must never issue that native request.
     run=replay(first_grammar=True,repair_grammar=True)
     batch=assert_success(run);t,r,p,original,v,budget,gen,rev,events=run
     assert [bool(w.get('output_config')) for w,_ in gen]==[True,False,False]
@@ -134,7 +126,6 @@ def test_exact_recorded_native_grammar_semantic_then_correction_uses_fallback_an
     assert {c['feature_id'] for c in req['draft']['completion']}=={'FEAT-001','FEAT-003','FEAT-006'}
     assert len(req['repair_feedback']['issues'])==3 and 'previous_response' not in req['recovery_feedback']
     assert not req['draft']['technology']
-    # The verified proposal still requires explicit approval, then uses its receipt.
     approved=apply_decision(p,r.state,'/approve P0001',budget=RecoveryBudget())
     assert not approved.reviews, approved.reviews
     record_source_review(t,r.state,approved)

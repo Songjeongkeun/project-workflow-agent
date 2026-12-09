@@ -1,4 +1,4 @@
-"""Offline recorded FINAL01 checks for the experimental ownership refactor."""
+# 의미 소유 범위 후보 동작을 검증한다.
 import json
 from pathlib import Path
 from collections import defaultdict

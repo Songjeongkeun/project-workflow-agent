@@ -57,7 +57,6 @@ def test_replay_success_prefix_and_retry_transport_with_fresh_budget(tmp_path):
     saved=json.loads(path.read_text(encoding='utf-8'))
     assert saved['sha256']==digest(saved['record'])
     assert saved['record']['http_attempts']==4 and len(saved['record']['replies'])==1
-    # A new execution in the same project starts with fresh transport quota, not new LLM outputs for the prefix.
     resumed=open_session(path); second=Client(response('{"value":2}')); rt2=GeminiRuntime(rt.settings,client=second)
     events=[]; budget2=RecoveryBudget()
     with activate_initial_resume(resumed):
@@ -206,7 +205,6 @@ def test_registered_project_can_resume_partial_draft_after_reopen(tmp_path,monke
     old=p.read();assert old.initial_analysis_status=='failed' and old.source_review_status=='failed'
     assert p.initial_resume_path.exists() and old.cells and checks==[False]
     original=p.output_path.read_bytes();history=p.input_path.read_bytes()
-    # While paused, edits cannot silently replace the stored baseline/draft.
     assert '아직 반영하지 않았어요' in p.turn('새 기능을 추가해 줘')
     c2=Client(review_response()); p2=project_at(root,c2)
     message=p2.turn('/retry-initial',user_facing=True)
@@ -220,7 +218,6 @@ def test_registered_project_can_resume_partial_draft_after_reopen(tmp_path,monke
     assert ledger['replayed_responses_this_execution']==1
     assert '이미 저장' in p2.turn('/retry-initial') and len(c2.calls)==1
     events=[json.loads(l) for l in p2.last_diagnostic.read_text().splitlines()] if p2.last_diagnostic else []
-    # The duplicate command does not generate API requests or change the analysis output.
     assert p2.output_path.read_bytes()==original
 
 

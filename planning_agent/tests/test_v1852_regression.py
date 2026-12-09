@@ -1,4 +1,4 @@
-"""Provider diagnostics and bounded proposal fallback."""
+# 회귀 동작을 검증한다.
 import json
 import unittest
 from core.claude_runtime import classify_api_error

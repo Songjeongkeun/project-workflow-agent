@@ -10,6 +10,7 @@ def _low_cost_generation(payload, contract, review):
             or contract in ('Plan', 'RequiredAssessment', 'AdvisoryDraft'))
 
 
+# 요청 역할에 맞는 Gemini 추론 설정을 구한다.
 def thinking_for(settings, payload, contract, *, review):
     if settings.thinking_level is not None:
         return settings.thinking_level, 'explicit'
@@ -21,6 +22,7 @@ def thinking_for(settings, payload, contract, *, review):
     return None, 'provider_default'
 
 
+# 요청의 응답 형식과 복구 상태에 맞춰 출력 한도를 계산한다.
 def output_for(settings, payload, contract, *, review, thinking_level):
     base = output_budget(payload, review=review)
     legacy = min(OUTPUT_LIMIT, base * 2)

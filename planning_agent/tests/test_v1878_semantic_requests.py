@@ -1,4 +1,4 @@
-"""Semantic request contract and real graph boundaries; no live API calls."""
+# 의미 요청 동작을 검증한다.
 from unittest.mock import Mock, patch
 from hashlib import sha256
 import pytest

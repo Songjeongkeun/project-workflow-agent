@@ -185,8 +185,8 @@ def patch_issues(draft, state, template, document):
     return issues
 
 
+# 기존 검증기에서 거절된 독립 선택 후보를 분리한다.
 def quarantine_conditional_proposal_patches(draft, state, template, document, trace=None):
-    """Drop independent optional candidates that the existing validator rejects."""
     errors = patch_issues(draft, state, template, document)
     if not errors or any(not error.startswith(CONDITIONAL_REQUIRED_ERROR) for error in errors):
         return draft

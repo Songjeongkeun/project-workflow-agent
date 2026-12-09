@@ -414,8 +414,7 @@ def _stored_claim_matches(text, cells, state=None, *, allow_compound=False):
                     return True
             elif isinstance(value, str) and locate(value, text.strip()) is not None:
                 return True
-        # A compound citation can name several exact values of one stored list.
-        # Do not join unrelated cells, infer paraphrases, or change link proofs.
+        # 하나의 목록에 실제 저장된 여러 값은 함께 인용할 수 있다. 서로 무관한 필드를 합치거나 링크 근거를 바꾸지 않는다.
         if allow_compound and isinstance(cell.value, list) and key.partition('@')[0] not in FEATURE_LINK_PATHS:
             parts = [p.strip() for p in re.split(r'\s+/\s+|\r?\n', text.strip())]
             exact = {v.strip() for v in values if isinstance(v, str) and v.strip()}
@@ -618,17 +617,12 @@ def apply_assessments(response, original, template, draft, state, segments):
                 check.basis in ('explicit', 'entailed') and source_claim_ok and current_ok
                 and (not original_refs or supplied & original_refs)):
             if not original_refs and i.targets:
-                # A negative/absence finding cannot authorize a replacement
-                # for which the existing correction contract requires a source.
-                # Reuse the plan's preflight; the original target and issue ID
-                # remain unchanged. The existing adjudication retry can prove it.
+                # 원문 근거가 필요한 교체는 근거 부재 판정으로 승인하지 않는다. 기존 대상·오류 ID로 사전 검사와 독립 재판정을 계속한다.
                 single = normalize_semantic_verdict(StructuredVerdict(valid=False, issues=[i]),
                                                      draft, template, state)
                 plan = build_correction_plan(single, template, len(segments), draft, state, scoped=True)
                 if plan.original_allowed and not plan.allowed:
-                    # New source scope is accepted only when explicitly cited
-                    # by the independent reviewer and tied to the very same
-                    # existing field, never from an absence verdict or a guess.
+                    # 독립 검토기가 같은 기존 필드에 직접 인용한 경우에만 새 원문 범위를 인정한다.
                     if (check.basis == 'explicit' and len(i.targets) == len(targets) == len(located) == 1
                             and targets.keys() == located.keys() and supplied <= stored
                             and _source_claim_matches(check.source_claim, supplied, segments,
@@ -771,7 +765,7 @@ def validate_semantic_correction(raw_patch, *, template, base, draft, previous_s
                   'deferred_targets': [{'path': p, 'local_key': k} for p, k in sorted(deferred, key=repr)]})
     next_candidate, next_draft = candidate, report.normalized
     if scoped and field_audit_required:
-        # Partial salvage must not reintroduce a contradiction via another changed field.
+        # 부분 교정 중에 다른 필드를 통해 같은 충돌이 다시 생기는지 검사한다.
         remaining = new_automatic_input_issues(draft, next_draft, source.text[start:end], segments)
         if remaining:
             return PatchValidation(errors=['semantic_automatic_data_as_user_input:' + i.description for i in remaining])
@@ -839,12 +833,11 @@ def _preexisting_missing_relation(issue, affected, changes, before, after):
     return True
 
 
-# Completion conditions reported again with a narrower scope are not necessarily new damage.
-# Only the independent auditor can create the internal gap marker. The recheck must
-# preserve that *same* unresolved issue; it cannot dismiss either issue by shared source alone.
+# 범위가 좁아진 완료 기준 지적은 새 손상과 구분한다. 독립 감사의 누락 표식과 같은 미해결 지적을 보존한다.
 _COMPLETION_PATH = 'release_scope.features.done_criteria'
 
 
+# 독립 감사가 확인한 완료 기준 누락의 대상 범위를 찾는다.
 def completion_gap_scope(issue):
     if (issue.kind != 'classification' or not issue.targets or issue._held_targets
             or len(issue.source_indices) != 1):
@@ -856,8 +849,8 @@ def completion_gap_scope(issue):
     return issue.source_indices[0], keys
 
 
+# 기존 목록의 순서, 앞부분 값, 근거를 정확하게 보존했는지 검사한다.
 def _append_only_list_value(change, segments):
-    """Exact prefix/evidence preservation for a verified existing list."""
     a, b = change['before'], change['after']
     return bool(a and b and a['mode'] == b['mode'] and not a['feature_keys'] and not b['feature_keys']
                 and isinstance(a['value'], list) and isinstance(b['value'], list)
@@ -872,19 +865,14 @@ def _append_only_completion_change(change, segments):
                 and _append_only_list_value(change, segments))
 
 
+# 완료 기준만 추가되었는지 실제 변경을 대조해 확인한다.
 def append_only_completion_changes(changes, before, after, segments):
-    """Prove exact preservation, not paraphrase equivalence. Fail closed on any other edit."""
     return bool(changes and segments and changes == actual_changes(before, after)
                 and all(_append_only_completion_change(c, segments) for c in changes))
 
 
+# 이미 있는 기능 연결에 새 관계만 추가되었는지 검사한다. 교정 허가와 독립 재검증은 기존 절차를 따른다.
 def _append_only_existing_feature_link(change, before, after, segments):
-    """Check preservation only; normal authorization and independent recheck still apply.
-
-    Mixed repairs may add relationships to existing rows. They must not change the
-    row identity, remove an existing link, rewrite a value or discard its evidence.
-    Restrict this proof to the canonical feature-key representation of a link.
-    """
     a, b = change['before'], change['after']
     if (change['path'] not in FEATURE_LINK_PATHS or not change['local_key'] or not a or not b
             or a['mode'] != 'set' or b['mode'] != 'set'
@@ -912,13 +900,8 @@ def _append_only_existing_feature_link(change, before, after, segments):
     return all(k in old_features and old_features[k] == new_features.get(k) for k in new)
 
 
+# 완료 기준 추가와 별도로 이루어진 관계 추가까지 실제 변경 전체가 허용된 유형인지 검사한다.
 def append_only_completion_progress(changes, before, after, segments):
-    """Permit a verified completion append alongside independent, additive existing links.
-
-    The full actual diff must be accounted for. This is not evidence of the new
-    link's meaning or an authorization to change it; the normal correction and
-    recheck validators remain mandatory. Reject every other mutation.
-    """
     if not changes or not segments or changes != actual_changes(before, after):
         return False
     return (any(c['path'] == _COMPLETION_PATH for c in changes)
@@ -926,13 +909,8 @@ def append_only_completion_progress(changes, before, after, segments):
                     else _append_only_existing_feature_link(c, before, after, segments) for c in changes))
 
 
+# 완료 기준 추가와 별도로 해결된 기존 행 수정이 원문과 실제 변경에 근거하는지 확인한다.
 def _independent_mixed_completion_progress(previous, checked, changes, before, after, segments, template):
-    """Keep a pending completion append alongside independently resolved existing-row edits.
-
-    The receipt is bound to the actual diff and source. Identity changes, field
-    deletion, shared classifications and unresolved/new errors remain guarded
-    by the original validators; this is never a final acceptance decision.
-    """
     proof = checked._completion_progress_proof
     if (proof is None or proof[:3] != (tuple(segments), before, after)
             or changes != actual_changes(before, after)):
@@ -951,9 +929,7 @@ def _independent_mixed_completion_progress(previous, checked, changes, before, a
         target = (path, key)
         if target not in proof[3] or c['after'] is None:
             return False
-        # A standalone list can be independently extended without changing an
-        # identity or removing any existing policy. Scalars and replacements
-        # retain the old, conservative rejection rule.
+        # 별개의 목록에 항목만 추가하면 식별자와 기존 정책을 유지할 수 있다. 단일 값 교체에는 기존 제한을 적용한다.
         standalone_append = (key is None and parent not in template.rows
                              and template.fields.get(path) == 'list'
                              and _append_only_list_value(c, segments))
@@ -963,10 +939,7 @@ def _independent_mixed_completion_progress(previous, checked, changes, before, a
             identity = (parent + '.' + IDENTITIES[parent], key)
             if identity not in old or old[identity] != new.get(identity):
                 return False
-        # A distinct field is not independent if a prior issue couples it to
-        # another edit. A held duplicate on the same standalone list cannot
-        # grant permission; a separately authorized, resolved finding must
-        # already have produced the candidate-bound proof above.
+        # 이전 지적에서 다른 변경과 연결된 필드는 독립 수정으로 처리하지 않는다. 보류된 중복 지적에는 수정 권한이 없다.
         for i in previous.issues:
             if target not in issue_affects_changes(i, changes, template, before, after):
                 continue
@@ -979,8 +952,8 @@ def _independent_mixed_completion_progress(previous, checked, changes, before, a
     return True
 
 
+# 부분 진행을 인정하더라도 모든 미해결 문제와 최종 검토 요건을 보존한다.
 def _retained_completion_overlap(issue, previous, checked, changes, before, after, segments, template):
-    """Allow partial progress only; retain all findings and the full final review requirement."""
     if checked.valid or not issue._pending_completion_overlap:
         return False
     scope = completion_gap_scope(issue)
@@ -1001,6 +974,7 @@ def _retained_completion_overlap(issue, previous, checked, changes, before, afte
     return False
 
 
+# 누락의 내부 근거와 실제 원문·후보 범위가 맞는지 검사한다.
 def certified_completion_gap(issue):
     return bool(issue._completion_gap and issue._completion_fact and completion_gap_scope(issue)
                 and issue._completion_fact['fact']['fact_id'].startswith('S')
@@ -1015,18 +989,14 @@ def _matching_final_completion_proof(verdict, draft, segments):
     return None
 
 
+# 최종 의미 검토를 통과한 뒤 독립 감사에서 확인된 완료 기준 누락만 남았는지 판정한다.
 def verified_final_completion_gaps(verdict, draft, segments):
-    """A final general pass followed only by independently certified missing criteria.
-
-    This receipt never means the candidate is complete. Keep every missing
-    condition and require the same final review after any further correction.
-    """
     proof = _matching_final_completion_proof(verdict, draft, segments)
     return bool(proof and proof[3] and all(certified_completion_gap(i) for i in verdict.issues))
 
 
+# 다른 지적 사항을 유지하면서 부분 반영 가능한 완료 기준을 찾는다.
 def _mixed_final_completion_appends(verdict, changes, before, after, segments):
-    """Identify preserved criteria for partial salvage while keeping other findings actionable."""
     proof = _matching_final_completion_proof(verdict, after, segments)
     if proof is None or proof[3] or not segments or changes != actual_changes(before, after):
         return set()
@@ -1043,9 +1013,7 @@ def new_change_errors(previous, checked, changes, template, before, after, *, se
     # 새 감사에서는 해결된 오류와 동일한 경로/번호의 다른 오류가 새로 등장하는 경우도 구별한다.
     # 기존 계약을 사용하는 외부 어댑터에는 기존 오류 키 비교를 유지한다.
     previous_ids = {issue_id(i) for i in previous.issues}
-    # A pure append cannot remove an existing criterion. When the final general
-    # review passed and the independent audit found only remaining gaps, keep
-    # the append as partial progress rather than treating a gap as new damage.
+    # 최종 일반 검토가 통과하고 독립 감사에 누락만 남으면 기존 완료 기준을 보존하는 순수 추가를 부분 진행으로 인정한다.
     final_append = (strict and verified_final_completion_gaps(checked, after, segments)
                     and append_only_completion_changes(changes, before, after, segments))
     mixed_appends = (_mixed_final_completion_appends(checked, changes, before, after, segments)

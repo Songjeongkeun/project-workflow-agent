@@ -1,4 +1,4 @@
-"""Responses API wire contract tests. No paid network calls."""
+# 실행기 동작을 검증한다.
 from copy import deepcopy
 import json
 from pathlib import Path

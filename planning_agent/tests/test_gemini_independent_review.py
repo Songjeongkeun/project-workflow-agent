@@ -1,4 +1,4 @@
-"""Exercise production Gemini selection, transport, and shared receipt validation."""
+# 독립 검토 동작을 검증한다.
 import json
 from pathlib import Path
 

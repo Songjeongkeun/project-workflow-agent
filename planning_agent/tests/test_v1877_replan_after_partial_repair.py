@@ -1,4 +1,4 @@
-"""A rejected duplicate write can become a separately reviewed no-op plan."""
+# 재계획 이후 부분 교정 동작을 검증한다.
 from hashlib import sha256
 from unittest.mock import patch
 import pytest

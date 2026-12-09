@@ -118,8 +118,8 @@ def validate_initial_document(document: DocumentInput) -> None:
     validate_template(document.text)
 
 
+# 검증을 마친 최초 TXT에서 기능별로 명시된 완료 기준을 읽는다.
 def feature_completion_blocks(text: str) -> dict[str, list[str]]:
-    """Read unambiguous literal criteria from a validated whole official form."""
     try:
         validate_template(text)
         _, sections = _form_spec()
@@ -163,6 +163,7 @@ def feature_completion_blocks(text: str) -> dict[str, list[str]]:
     return blocks
 
 
+# 기능 이름을 대조해 일치하는 공식 양식의 완료 기준을 찾는다.
 def match_feature_completion_blocks(text, names):
     blocks = feature_completion_blocks(text)
     names = list(names)
@@ -171,8 +172,8 @@ def match_feature_completion_blocks(text, names):
     return {}
 
 
+# 공식 입력 양식에서 라벨과 같은 줄에 명확히 적힌 항목을 읽는다.
 def inline_initial_fields(text: str) -> dict[str, str]:
-    """Read unambiguous inline values from the official form."""
     selected = {
         '[03 주요 기능 및 출시 범위]': {'제외할 범위', '지원 플랫폼'},
         '[05 기능 정책 및 예외 처리]': {'이용 조건 및 권한', '동작 규칙 및 상태 변화', '추가 고려 사항'},

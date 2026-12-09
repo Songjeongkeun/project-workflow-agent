@@ -152,7 +152,7 @@ _NEGATED_INTEGRATION = re.compile(
 
 
 def _requires_external_integration(text):
-    # Scope the negation to its own match so a separate integration still counts.
+    # 부정 표현은 같은 구절의 연동에만 적용해 다른 연동 요구를 보존한다.
     return any(not _NEGATED_INTEGRATION.match(clause, match.end())
                for clause in text.splitlines()
                for match in _EXTERNAL_INTEGRATION.finditer(clause))

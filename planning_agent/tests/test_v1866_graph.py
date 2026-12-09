@@ -1,4 +1,4 @@
-"""Managed graph integration; no live model calls, uses actual LangGraph when installed."""
+# 그래프 동작을 검증한다.
 import json
 from unittest.mock import Mock,patch
 import pytest

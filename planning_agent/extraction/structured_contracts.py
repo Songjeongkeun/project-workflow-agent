@@ -60,13 +60,11 @@ class SemanticIssue(BaseModel):
     _original_description: str | None = PrivateAttr(default=None)
     # 새 행의 이름이 독립 근거로 직접 입증된 경우의 값 제한. 모델 계약에는 노출하지 않는다.
     _grounded_identity_targets: tuple[tuple[str, str], ...] = PrivateAttr(default=())
-    # Internal provenance only: a missing completion condition certified by the independent auditor.
+    # 독립 감사에서 확인한 완료 기준 누락을 표시하는 내부 값이다.
     _completion_gap: bool = PrivateAttr(default=False)
-    # Source inventory and coverage receipt already verified by CompletionAuditor.
-    # Per-review provenance only; never accepted from a model or persisted in JSON.
+    # 감사기가 검증한 원문 목록과 반영 증빙은 검토 내부에서만 보존한다.
     _completion_fact: dict | None = PrivateAttr(default=None)
-    # A supported recheck repeated a source/target scope that still has a certified unresolved gap.
-    # These are NOT equivalent issue IDs, and neither issue is removed or considered resolved.
+    # 재검증 지적이 같은 범위의 미해결 누락과 겹치더라도 별개 식별자와 판정을 유지한다.
     _pending_completion_overlap: tuple[str, ...] = PrivateAttr(default=())
 
 # `StructuredVerdict`의 valid · issues 필드와 검증 계약을 정의한다.
@@ -74,10 +72,9 @@ class StructuredVerdict(BaseModel):
     model_config = ConfigDict(extra='forbid')
     valid: StrictBool
     issues: list[SemanticIssue]
-    # Internal, candidate-bound receipt for mixed partial progress; not a model field.
+    # 후보가 동일한 경우에만 사용할 수 있는 혼합 부분 진행 증빙이다.
     _completion_progress_proof: tuple[tuple[str, ...], StructuredDraft, StructuredDraft, frozenset[tuple[str, str | None]]] | None = PrivateAttr(default=None)
-    # Final audit snapshot: source, candidate, unresolved findings, and whether
-    # the general review passed before the independent completion audit.
+    # 마지막 감사의 원문, 후보, 미해결 지적, 일반 검토 통과 여부를 보존한다.
     _final_completion_proof: tuple[tuple[str, ...], StructuredDraft, tuple[SemanticIssue, ...], bool] | None = PrivateAttr(default=None)
 
 # 하나의 식별 기준으로 사용

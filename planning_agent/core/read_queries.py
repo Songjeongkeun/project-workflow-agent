@@ -11,6 +11,68 @@ CHANGE = re.compile(r'(?:추가|수정|변경|삭제|승인|반려|취소|철회
 _PREFIX = re.compile(r'^(?:(?:지금까지|현재|지금|기존|이전에|확정된|정리된|정리한|최신|우리\s*프로젝트의|이번\s*프로젝트의|이번\s*기획서의)\s*)+')
 _TRAIL = re.compile(r'(?:\s*(?:모두|전체|전부|만|좀|다시|자세히|간단히|을|를|은|는|이|가|도|의))+$')
 
+_TARGET_READ_END = re.compile(r'\s*(?:좀\s*)?(?:말해\s*(?:줘|주세요|줄래|주라)|'
+                              r'궁금해(?:요)?|알고\s*싶어(?:요)?|확인하고\s*싶어(?:요)?)\s*[.!?。！？]*$')
+_FOLLOW_UP_READ = re.compile(r'(?:언제|어디|누가|무엇|뭐|어떤|얼마|몇\s*(?:일|주|개월|개)|어떻게).*'
+                             r'(?:했지|됐지|였지|잡혔어|정했어|인가요|이야|야)\s*[?!？]*$')
+_MIXED_READ = re.compile(r'[,;/\n]|[.!?。！？]\s*\S|(?:그리고|그다음|후에)\s|'
+                         r'(?:보여주|알려주|말해주|바꾸|지우|넣|빼|덧붙이)고\s')
+_COORDINATED_READ = re.compile(r'(?:과|와|이랑|랑|및)\s+')
+
+
+# 독립 조회에서 대상 이름을 분리하고, 의역 조회에는 빈 문자열을 반환한다.
+def target_read_body(text):
+    raw = text.strip()
+    if (not raw or len(raw) > 350 or raw.startswith('/') or re.match(r'^Q\d{4,}', raw, re.I)
+            or CHANGE.search(raw) or _MIXED_READ.search(raw)):
+        return None
+    end = READ_END.search(raw) or _TARGET_READ_END.search(raw)
+    if end and raw[:end.start()].strip():
+        return raw[:end.start()].strip()
+    if _FOLLOW_UP_READ.search(raw):
+        return ''
+    return None
+
+
+# 문장 끝이 조회를 요청하는 표현인지 확인한다.
+def has_read_suffix(text):
+    return bool(READ_END.search(text.strip()) or _TARGET_READ_END.search(text.strip()))
+
+
+# 복합 조회를 제외하고 단일 조회의 대상을 분리한다.
+def standalone_lookup_body(text):
+    body = target_read_body(text)
+    return None if body and _COORDINATED_READ.search(body) else body
+
+
+# 현재 요구사항에 직접 매칭되는 조회 범위를 확인한다.
+def stored_read_spec(template, state, text):
+    from core.read_targets import matching_targets, read_targets
+
+    # 명시적 답변과 문맥상 답변은 기존 질문 처리 경로에서 다룬다.
+    if state.questions or not state.cells:
+        return None
+    body = target_read_body(text)
+    if not body:
+        return None
+    targets = read_targets(template.export(state))
+    matches = matching_targets(targets, body)
+    if not matches:
+        feature_id = re.match(r'^(FEAT-\d+)(?=\s|을|를|$)', body, re.I)
+        if feature_id and not matching_targets(targets, feature_id[1]):
+            return {'kind': 'target', 'ref': None}
+        return None
+    legacy = query_spec(text)
+    if legacy and legacy['kind'] != 'unknown' and not legacy.get('subject'):
+        # 기존 조회 분류는 이전 처리 경로를 사용한다.
+        return None
+    if len(matches) > 1:
+        return {'kind': 'ambiguous_target', 'candidates': [target.ref for target in matches]}
+    target = matches[0]
+    if legacy and legacy['kind'] == 'criteria' and target.path == 'release_scope.features.done_criteria':
+        return legacy
+    return {'kind': 'target', 'ref': target.ref}
+
 
 FIELDS = (
     (r'완료\s*(?:조건|기준)|인수\s*조건', 'criteria'),
@@ -153,6 +215,19 @@ def read_message(template,state,text,*,spec=None):
     if kind=='summary':
         ov=doc['overview'];lines=['요구사항 요약',ov['project_name'],ov['summary'],doc['goals']['expected_change'], '주요 기능: '+', '.join(f['name'] for f in scope['features'] if f['name'])]
         body='\n'.join(dict.fromkeys(v for v in lines if v))
+    elif kind in ('target', 'ambiguous_target'):
+        from core.read_targets import read_targets
+        targets = read_targets(doc)
+        if kind == 'ambiguous_target':
+            titles = [targets[ref].title for ref in spec['candidates'] if ref in targets]
+            return ('어느 항목을 조회할까요? ' + ', '.join(titles[:6]) +
+                    ' 중에서 항목 이름과 섹션 또는 ID를 함께 알려 주세요.', 'blocked')
+        target = targets.get(spec.get('ref'))
+        if target is None:
+            return '현재 요구사항에서 조회 대상을 찾을 수 없어요. 항목 이름이나 ID를 다시 알려 주세요.', 'blocked'
+        names = {f['id']: f['name'] for f in scope['features']}
+        lines = format_feature(target.value) if target.is_feature else section_lines(target.title, target.value, names=names)
+        body = '\n'.join(lines) or target.title + ' 값은 아직 정해지지 않았어요.'
     else:
         features=scope['features'];names={f['id']:f['name'] for f in features}
         def norm(v):return re.sub(r'\s+','',str(v or '')).casefold()

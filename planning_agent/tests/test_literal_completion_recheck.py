@@ -1,4 +1,4 @@
-"""Replay the recorded comparison, with negative controls for missing coverage."""
+# 원문 그대로 완료 기준 재검증 동작을 검증한다.
 import json
 from types import SimpleNamespace
 from pathlib import Path
@@ -64,8 +64,6 @@ def test_recorded_recheck_is_reconciled_by_candidate_and_feature(recorded, varia
         gaps = [i for i in result.issues if i._completion_gap]
         assert gaps and all([t.local_key for t in i.targets] == ['예약 내역 조회'] for i in gaps)
     else:
-        # Replay the original recheck at the production boundary. The subsequent
-        # final review is explicitly mocked as failed, since no reply was recorded.
         previous, _ = inspect_candidate(template, ProjectState(), before, source, 0, len(source.text))
         model = SimpleNamespace(supports_scoped_semantic_review=True, supports_scoped_completion_classification=True)
         reviewer = SemanticReviewer(model, template, template.fields, source.text, 0,

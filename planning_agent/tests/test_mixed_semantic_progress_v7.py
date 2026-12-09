@@ -1,9 +1,4 @@
-"""Replay the actual FIX05 audit/repair and verify provider/common boundaries.
-
-Only the post-wire response is replayed for coverage/inventory/correction; no
-API, credentials, provider initialization or .env is needed. The optional next
-repair below is explicitly synthetic, not a recorded successful GPT response.
-"""
+# 혼합 의미 진척 동작을 검증한다.
 from copy import deepcopy
 from hashlib import sha256
 from pathlib import Path
@@ -59,8 +54,8 @@ def case():
         candidate=candidate,draft=draft,after=after,new=new,changes=changes,inventory=inventory,receipt=receipt)
 
 
+# 정확성 검토와 재검증은 실제 GPT 어댑터를 사용하고, 다른 계약은 기록을 재생한다.
 class RecordedGPT(GPTExtractor):
-    """Exercise actual GPT adapter for accuracy/recheck, replay decoded other contracts."""
     def __init__(self, x, *, next_repair=False):
         self.x=x
         self.calls=[]
@@ -87,8 +82,6 @@ class RecordedGPT(GPTExtractor):
         if self.rechecks==1:
             return response_format.model_validate(self.x.f['rechecks'][0])
         assert self.next_repair and self.rechecks==2
-        # Synthetic follow-up: explicitly acknowledge the actual remaining source
-        # condition(s) only after the second patch has been applied.
         assert len(payload['previous_changes'])==1
         change=payload['previous_changes'][0]
         assert change['path']==C and change['before']['value'][-1]!=change['after']['value'][-1]
@@ -109,14 +102,12 @@ class RecordedGPT(GPTExtractor):
         if self.corrections==1:
             return StructuredPatch.model_validate(self.x.f['raw_patch'])
         assert self.next_repair and self.corrections==2
-        # The follow-up is constructed only from the remaining, already-authorized
-        # criterion and exact original source. No production code special-cases it.
         assert len(payload['repair_targets'])==1
         target=payload['repair_targets'][0]
         assert target['path']==C and target['action']=='upsert'
         prior=StructuredDraft.model_validate(payload['previous_draft'])
         f=next(f for f in prior.fields if f.path==C and f.local_key==target['local_key'])
-        assert len(f.value)==10  # first actual repair retained, not reset to two entries
+        assert len(f.value)==10
         f=f.model_copy(deep=True)
         refs={n for issue in payload['correction_feedback'] for n in issue['source_indices']}
         assert len(refs)==1
@@ -209,7 +200,7 @@ def test_actual_mixed_repair_is_preserved_without_waiving_pending_gap(replay):
     assert not append_only_completion_changes(x.changes,x.draft,x.new,x.segments)
     assert append_only_completion_progress(x.changes,x.draft,x.new,x.segments)
     with patch('extraction.semantic_validator.append_only_completion_progress',append_only_completion_changes):
-        assert len(errors(r))==1  # exact previous common-logic failure
+        assert len(errors(r))==1
     assert not errors(r)
     assert len(r.checked.issues)==2 and not r.checked.valid
     assert sum(i._completion_gap for i in r.checked.issues)==1
@@ -376,7 +367,6 @@ def test_synthetic_next_repair_uses_preserved_candidate_and_requires_final_revie
         if not final:
             return original(reviewer,candidate,draft,changes,previous_issues,final=final)
         final_calls.append((candidate,draft))
-        # Explicitly synthetic final review; actual future GPT responses don't exist.
         if final_valid:return StructuredVerdict(valid=True,issues=[])
         return StructuredVerdict(valid=False,issues=[SemanticIssue(kind='missing',description='모의 전체 검토 미해결',source_indices=[0],targets=[])])
     with patch.object(SemanticReviewer,'full_review',full):
@@ -407,9 +397,9 @@ def test_actual_gpt_first_repair_is_saved_as_unverified_initial_draft(case):
     assert not any(e=='structured_initial_accepted' for e,d in events)
 
 
+# 기록된 Claude 최초 응답을 재생해 정형 양식의 최종 출력이 그대로인지 확인한다.
 @pytest.mark.parametrize('binding_status',['default','supported','insufficient','uncertain'])
 def test_recorded_claude_form_opt_initial_analysis_preserves_exact_output(case,binding_status):
-    """Recorded FORM_OPT responses; default path needs no synthetic response."""
     from extraction.structured_initial import ingest_initial
     x=case;f=json.loads((ROOT/'tests/fixtures/claude_form_opt_v7_replay.json').read_text(encoding='utf8'))
     assert sha256(x.text.encode()).hexdigest()==f['source_sha256']
@@ -447,8 +437,6 @@ def test_recorded_claude_form_opt_initial_analysis_preserves_exact_output(case,b
     m=RecordedClaude();budget=RecoveryBudget(5);events=[]
     result=ingest_initial(SimpleNamespace(model=m,template=x.t,fields=x.t.fields),ProjectState(),x.text,
         '01-equipment-reservation.txt',trace=lambda e,d:events.append((e,d)),budget=budget)
-    # The default path uses only the historical 16 replies. Explicit opt-in
-    # separately retains the optional checker tests with a synthetic reply.
     assert budget.remaining==3
     if binding_status == 'default':
         assert len(m.calls)==16 and 'binding_semantics' not in m.calls
@@ -470,9 +458,9 @@ def test_recorded_claude_form_opt_initial_analysis_preserves_exact_output(case,b
         assert not any(e=='structured_initial_accepted' for e,d in events)
 
 
+# 독립 검토가 완료 기준을 조정한 시점부터 FINAL03 응답을 재생한다.
 @pytest.fixture(scope='module')
 def final03_progress():
-    """Replay FINAL03 from the independently reconciled completion receipt onward."""
     from extraction.semantic_validator import validate_semantic_correction
     f = json.loads((ROOT/'tests/fixtures/gpt_final03_progress_replay.json').read_text(encoding='utf8'))
     text = f['source']; assert sha256(text.encode()).hexdigest() == f['source_sha256']
@@ -518,7 +506,6 @@ def final03_progress():
 
 def test_final03_actual_mixed_repair_keeps_all_independently_checked_progress(final03_progress):
     x = final03_progress
-    # Remove only the new internal receipt to exercise the former exact guard.
     legacy = x.checked.model_copy(deep=True); legacy._completion_progress_proof = None
     bad = new_change_errors(x.prior,legacy,x.changes,x.t,x.draft,x.new,segments=x.segments,strict=True)
     assert len(bad) == 2
@@ -529,7 +516,6 @@ def test_final03_actual_mixed_repair_keeps_all_independently_checked_progress(fi
         x.plan.allowed,x.prior,x.source,0,len(x.text),rejected)
     assert partial[-1] == {(t['path'],t['local_key']) for t in x.f['deferred']}
     assert len(actual_changes(x.draft,partial[2].normalized)) == 8
-    # Do not erase either certified gap, either repeated finding, or any original criteria.
     assert not new_change_errors(x.prior,x.checked,x.changes,x.t,x.draft,x.new,segments=x.segments,strict=True)
     assert not x.checked.valid and len(x.checked.issues) == 4
     assert len({i.source_indices[0] for i in x.checked.issues}) == 2
@@ -563,7 +549,6 @@ def test_final03_coordinator_preserves_progress_without_extra_salvage_review(fin
         def structured_correct(self,p):
             self.corrections.append(p)
             if len(self.corrections)==1:return StructuredPatch.model_validate(x.f['received_patch'])
-            # There is no real subsequent correction response. Do not invent success.
             raise ModelError('recording ends before the next repair response',kind='request_rejected')
     model=RepairModel()
     def recorded_review(reviewer,candidate,draft):
@@ -605,12 +590,10 @@ def test_final03_accuracy_scope_rejects_real_out_of_range_without_inventing_miss
         return field_audit_errors(AccuracyVerdict.model_validate(raw), x.draft, x.t, x.candidate.state)
     assert set(audit(bad)) == {'semantic_field_audit_invalid_or_duplicate_index:143', 'semantic_field_audit_incomplete:66'}
     assert not audit(good)
-    # Do not infer supported status for a missing field or silently deduplicate.
     missing = deepcopy(good); missing['field_audit']['supported'].remove(66)
     assert 'semantic_field_audit_incomplete:66' in audit(missing)
     duplicate = deepcopy(good); duplicate['field_audit']['supported'].append(66)
     assert 'semantic_field_audit_invalid_or_duplicate_index:66' in audit(duplicate)
-    # Unknown/invalid input inventory must not activate a narrower initial schema.
     invalid = dict(request, current_draft=[{'review_index':1}])
     assert prepare_contract_schema(AccuracyVerdict, mode, payload=invalid) == old
     optional = dict(request, field_audit_required=False)

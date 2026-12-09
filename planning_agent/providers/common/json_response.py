@@ -4,6 +4,7 @@ import re
 from pydantic import ValidationError
 from core.model_runtime import ModelError
 
+# 공급자가 보내온 텍스트에서 JSON 응답을 읽는다.
 def parse_json_response(text, response_format, *, provider, label, trace=None):
     # 단일 JSON 코드 펜스만 형식상 제거한다. 앞뒤 설명이나 여러 객체는 복구하지 않는다.
     fenced = re.fullmatch(r'```(?:json)?[ \t]*\r?\n(.*?)\r?\n```', text, flags=re.DOTALL | re.IGNORECASE)

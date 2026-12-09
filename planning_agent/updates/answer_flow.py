@@ -193,9 +193,9 @@ class _TurnReviewResult:
     completion_error_targets: set[tuple[str, str]]
 
 
+# 입력 구간 하나의 변경 후보와 재시도를 검증한다.
 @dataclass
 class _TurnWindow:
-    """Validate candidate changes for one input window, including retries."""
     processor: 'PlanningProcessor'
     original: ProjectState
     before: ProjectState
@@ -216,8 +216,8 @@ class _TurnWindow:
     repair_depth: int = field(init=False, default=0)
     platform_cache: dict = field(init=False, default_factory=dict)
 
+    # 계획을 검증하고 채택할 수 있는 후보만 다음 단계에 제공한다.
     def check(self, plan):
-        """Validate each plan and expose a candidate only after acceptance."""
         self.trial = None
         self.accepted_plan = None
         processor, source, before = self.processor, self.source, self.before
@@ -276,8 +276,8 @@ class _TurnWindow:
         self.accepted_plan = plan
         return []
 
+    # 요구사항 변경을 적용하기 전에 답변이 연결될 기존 질문을 확인한다.
     def _bind_questions(self, plan, candidate, approved_question_alignment):
-        """Resolve allowed answer bindings without applying requirement changes."""
         processor, before, source = self.processor, self.before, self.source
         start, end = self.start, self.end
         trace, budget = self.trace, self.budget
@@ -382,8 +382,8 @@ class _TurnWindow:
                     return None, ['answer_target_mismatch']
         return (decisions, bound_questions), []
 
+    # 상태의 복사본에 계획을 적용하고 상태 전이를 검사한다.
     def _build_candidate(self, plan, approved_question_alignment):
-        """Apply the plan on a copy and check the state transition."""
         processor, before, source = self.processor, self.before, self.source
         start, end = self.start, self.end
         trace, known = self.trace, self.known
@@ -503,8 +503,8 @@ class _TurnWindow:
             return None, ['turn_transition:' + str(exc)]
         return candidate, []
 
+    # 후보의 변경 범위, 의미, 완료 기준 반영을 독립 검토한다.
     def _review_candidate(self, plan, candidate, grounding, approved_question_alignment):
-        """Independently verify scope, meaning, and completion coverage."""
         from extraction.completion_coverage import turn_completion_scope
         from proposals.proposal_flow import digest
 
@@ -696,8 +696,8 @@ class _TurnWindow:
                 semantic_issues.append(f"completion_coverage:{addresses}:{problem['claim']} / {problem['reason']}")
         return _TurnReviewResult(project_review, targets, review_verdict, semantic_issues, completion_error_targets)
 
+    # 허용된 대상 안에서만 검토 오류를 교정한 뒤 후보 검증을 다시 시작한다.
     def _repair_candidate(self, plan, candidate, review):
-        """Repair a reviewed issue only within authorized targets, then restart validation."""
         processor, before, source = self.processor, self.before, self.source
         start, end = self.start, self.end
         trace, budget = self.trace, self.budget

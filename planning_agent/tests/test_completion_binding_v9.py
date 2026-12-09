@@ -1,8 +1,4 @@
-"""v9 source-span and independent final binding evidence regression tests.
-
-Model replies in this file are intentionally synthetic; the Python audit,
-receipt validation, budget, cache and provider interfaces are real. No network.
-"""
+# 완료 기준 근거 연결 동작을 검증한다.
 from copy import deepcopy
 from unittest.mock import patch
 
@@ -97,9 +93,6 @@ def test_full_original_quote_required_for_every_fact_span(quotes,valid):
 
 @pytest.mark.parametrize('status',['insufficient','uncertain'])
 def test_real_wrong_binding_is_blocked_on_independent_disagreement(status):
-    # The original receipt is structurally correct but its only criterion is
-    # unrelated to the source. The second, independent *synthetic* verdict
-    # explicitly challenges it. No local word-overlap heuristic decides meaning.
     d=document(WRONG); inv=inventory(); old=deepcopy(d)
     assert not receipt_errors(receipt(inv,d),condition_records(inv),review_segments(TEXT),features(d))
     def disagree(p):
@@ -140,7 +133,7 @@ def test_composite_and_multiple_features_preserve_every_exact_binding():
     rev=receipt(inv,d); p=binding_review_payload(TEXT,review_segments(TEXT),condition_records(inv),rev.checks,features(d))
     assert len(p['source_facts'])==2 and len(p['feature_catalog'])==2 and len(p['bindings'])==4
     assert all(b['criterion_indices']==[0,1] for b in p['bindings'])
-    assert all(len(f['criteria'])==2 for f in p['feature_catalog']) # dedupe across facts
+    assert all(len(f['criteria'])==2 for f in p['feature_catalog'])
     m=Adapter(inv=inv); assert CompletionAuditor(m).audit(TEXT,d)==[]
     assert m.binding_calls==[p]
 
@@ -196,7 +189,6 @@ def test_binding_review_receipt_partition_is_exact(fault):
     elif fault=='overlap':r.problems=[{'binding_id':'B0','status':'uncertain','reason':'근거 부족'}]
     else:
         r=CompletionBindingReview(supported_ids=['B1'],problems=[{'binding_id':'B0','status':'uncertain','reason':' '}])
-    # Validate assignment-made objects before direct structural testing.
     r=CompletionBindingReview.model_validate(r.model_dump(warnings=False))
     assert binding_review_errors(r,p)
 
@@ -228,7 +220,6 @@ def test_advertised_binding_audit_without_method_fails_closed():
 
 
 def test_external_legacy_protocol_is_not_silently_enabled_as_new_managed_contract():
-    # Existing third-party callback protocol remains backwards-compatible.
     class Legacy(Adapter):supports_completion_binding_audit=False
     m=Legacy(); assert CompletionAuditor(m).audit(TEXT,document())==[]
     assert m.calls==['inventory','coverage']

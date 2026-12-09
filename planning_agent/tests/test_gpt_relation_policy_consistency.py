@@ -1,9 +1,4 @@
-"""Check real CLEANUP01 failure receipts and the GPT-only business instruction.
-
-These tests replay recorded responses, not a simulated model's reasoning. They
-prove the same business rule reaches both wire requests and that the actual
-old contradictory responses are not silently rewritten or approved.
-"""
+# 관계 정책 일관성 동작을 검증한다.
 from copy import deepcopy
 import json
 from pathlib import Path

@@ -50,6 +50,7 @@ class RetryBackoff:
     max_seconds: float
     retry_after_seconds: float | None = None
 
+    # 서버가 지정한 대기 시간과 재시도 기본 대기 시간을 정리한다.
     def delay(self, failed_attempt):
         # Equal jitter: 첫 지연은 initial_seconds의 절반~전체, 이후 지수 증가.
         if self.retry_after_seconds is not None and self.retry_after_seconds > self.max_seconds:
@@ -64,14 +65,14 @@ class RecoveryBudget:
     remaining: int = MAX_EXTRA_ATTEMPTS
     provider_fallbacks: set[tuple[str, str]] = field(default_factory=set, repr=False)
     transport_remaining: int = MAX_TRANSPORT_RETRIES
-    # One bounded follow-up for independently verified final completion gaps only.
+    # 독립 검토로 확인한 최종 완료 기준 누락만 한 번 더 확인한다.
     final_completion_repair_used: bool = False
-    # Review-response repair is opt-in and bounded across the entire request.
+    # 검토 응답 복구는 명시적으로 사용하도록 설정하고 요청 전체에서 횟수를 제한한다.
     review_remaining: int | None = None
     correction_response_remaining: int | None = None
 
     def __post_init__(self):
-        # With no general recovery, response recovery defaults to zero. Transport has its own pool.
+        # 일반 복구 예산이 없으면 응답 복구 예산도 기본값이 0이다. 전송 복구 예산은 별도로 관리한다.
         if self.review_remaining is None:
             self.review_remaining = MAX_REVIEW_RECOVERIES if self.remaining > 0 else 0
         if self.correction_response_remaining is None:
@@ -87,6 +88,7 @@ class TransportRecoveryScope:
     attempt: int = 1
     retries: int = 0
 
+    # 재시도 정책에 따라 요청을 보내기 전에 대기한다.
     def wait_before_retry(self, error):
         backoff = getattr(error, 'retry_backoff', None)
         if not isinstance(backoff, RetryBackoff) or not getattr(error, 'separate_transport_recovery', False):
@@ -123,6 +125,7 @@ _active_budget = ContextVar("planning_model_budget", default=None)
 _active_transport = ContextVar("planning_transport_scope", default=None)
 
 
+# 현재 요청이 공유하는 전송 복구 범위를 가져온다.
 def current_transport_scope():
     return _active_transport.get()
 
@@ -208,7 +211,7 @@ def run_model_stage(model, payload, schema, stage, *, trace=None, budget=None, c
                 _active_transport.reset(transport_token)
                 _active_budget.reset(token)
             normalized = normalize_model_response(response)
-            # Pass-through responses already satisfied the strict schema above.
+            # 그대로 전달하는 응답은 위에서 엄격한 스키마 검사를 마쳤다.
             candidate = response if normalized is response else validated_model_response(normalized, schema)
             if trace:
                 trace('graph_node', {'node': 'validate_' + stage, 'status': 'start'})

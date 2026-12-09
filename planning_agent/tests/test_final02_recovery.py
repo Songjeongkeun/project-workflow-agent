@@ -1,9 +1,4 @@
-"""Actual FINAL02 correction replay and conservative cross-domain recovery checks.
-
-No live API. The recorded patch is not a successful end-to-end model run;
-classification prompts still require future live validation. Mock receipts in
-scope tests exercise existing independent-review contracts, not GPT quality.
-"""
+# 복구 동작을 검증한다.
 from collections import defaultdict
 from copy import deepcopy
 from pathlib import Path
@@ -63,7 +58,7 @@ def test_real_final02_patch_is_no_longer_filtered_but_still_needs_semantic_revie
         trace=lambda name,data:events.append((name,deepcopy(data))))
     assert not result.errors
     assert result.draft is not None and result.patch is not None
-    assert draft == before  # no in-place changes or hidden commit
+    assert draft == before
     old = next(x for x in draft.fields if x.path == PATH)
     expected = next(x for x in patch.upsert if x.path == PATH)
     actual = next(x for x in result.draft.fields if x.path == PATH)
@@ -72,7 +67,6 @@ def test_real_final02_patch_is_no_longer_filtered_but_still_needs_semantic_revie
     assert next(x for x in result.draft.fields if x.path == POLICY) == next(x for x in draft.fields if x.path == POLICY)
     assert not any(name == 'structured_semantic_validation_filtered' for name,_ in events)
     assert [PATH,None] in f['previous_invalid_evidence_targets']
-    # The legacy check without a verified draft still rejects the same evidence.
     assert TARGET in ungrounded_patch_targets(patch,verdict,t,segments)
     assert TARGET not in ungrounded_patch_targets(patch,verdict,t,segments,draft=draft)
 
@@ -160,10 +154,10 @@ def test_disjoint_independent_reclassification_does_not_reuse_stale_receipt():
     record=dict(ctx['S1-F0'],review_reason='독립 분류 이견')
     old_reviews=deepcopy(a.reviews)
     result=a.reconcile_scoped(TEXT,DOC,DOC,[record])
-    assert b.remaining==2 and len(m.requests)==5  # caller still needs its reserved recheck
+    assert b.remaining==2 and len(m.requests)==5
     assert set(result)=={'S1-F0'} and result['S1-F0']['receipt']['decision']=='covered'
     assert set(next(iter(a.classification_revisions.values())))=={'S0-F0','S1-F0'}
-    assert a.reviews==old_reviews  # partial results never populate the full cache
+    assert a.reviews==old_reviews
     assert m.requests[-2][0]['disputed_fact_ids']==['S1-F0']
     assert [f['fact_id'] for f in m.requests[-1][0]['source_conditions']]==['S1-F0']
 

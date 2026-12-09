@@ -285,6 +285,7 @@ def gpt_usage_limit_message(reason, *, retry_input_id=None):
     return f'현재 실행의 GPT {limit}에 도달했어요. {recovery}'
 
 
+# 변경 결과와 현재 검토 상태를 사용자에게 표시할 메시지로 구성한다.
 def result_message(template,before,result,command=None):
     state=result.state;changed=template.export(before)!=template.export(state)
     name=(command or '').split(' ',1)[0]

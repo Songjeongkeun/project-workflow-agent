@@ -12,8 +12,7 @@ from providers.common.prompts import (classification_prompt, review_retry_prompt
 # 업무별 공통 프롬프트와 응답 자료형을 모델 실행기에 연결한다.
 class CommonExtractor:
     supports_completion_coverage = True
-    # Preserve the original managed-provider workflow. The optional independent
-    # binding audit is not enabled for Claude, GPT or Gemini by default.
+    # 기존 공급자 흐름을 유지하며 추가 근거 감사는 기본적으로 비활성화한다.
     supports_completion_binding_audit = False
     # 긴 최초 입력만 영역별 추출을 지원한다. 기존 수정/답변 호출은 동일하다.
     supports_partitioned_initial = True
@@ -129,8 +128,8 @@ class CommonExtractor:
         except ValueError as exc:
             raise ModelError('객체 교정 대상 또는 원문 번호가 올바르지 않아.',kind='candidate_validation',issues=[str(exc)]) from exc
 
+    # 공급자 기본 교정 응답 계약을 그대로 사용한다.
     def correction_response_contract(self, payload, schema, *, indexed):
-        """Default provider wire contract remains unchanged."""
         return schema
 
     # 전체 문맥을 참조하되 검토 목적에 맞는 독립 응답 계약을 사용한다.

@@ -300,14 +300,8 @@ def issue_risk(issue):
     return 'standard' if issue.targets else 'uncertain'
 
 # 모든 추가/변경의 인용이 검토자가 부여한 근거 범위와 연결되어야 한다. 근거 없는 기존 주장 제거는 별도의 삭제 계약과 의미 재검토가 담당한다.
+# 삭제할 사실이 다른 필드에 그대로 남고 원문 근거와 분류 권한을 확인할 수 있을 때만 중복 목록 항목 제거를 허용한다.
 def _grounded_redundant_list_removal(field, patch, verdict, template, segments, draft):
-    """A deletion-only classification fix keeps existing evidence, not new claims.
-
-    Require an exact ordered subset, explicit source-grounded classification
-    permission, retained literal quotes, and an unchanged independent field
-    preserving each removed fact. Never use this for sensitive/link fields.
-    The candidate still undergoes the normal structural and semantic reviews.
-    """
     if (draft is None or field.path in SENSITIVE_UPSERTS or
             template.fields.get(field.path) != 'list' or field.mode != 'set' or
             field.feature_keys or not isinstance(field.value, list) or not field.value):
@@ -323,8 +317,7 @@ def _grounded_redundant_list_removal(field, patch, verdict, template, segments, 
             len(field.value) >= len(old.value) or
             [v for v in old.value if v in field.value] != field.value):
         return False
-    # Preserve exact existing evidence for every retained value. No new or
-    # unrelated quotes, no inferred/paraphrased per-element evidence.
+    # 남기는 모든 값의 기존 근거를 정확히 보존한다. 새 인용이나 뜻이 비슷한 문구로 바꾸지 않는다.
     if (not field.quotes or not set(field.quotes).issubset(old.quotes) or
             any(not quote_indices([q], segments) for q in field.quotes) or
             any(not any(locate(q, v) is not None for q in field.quotes) for v in field.value) or
@@ -337,7 +330,7 @@ def _grounded_redundant_list_removal(field, patch, verdict, template, segments, 
     refs = {n for i in relevant for n in i.source_indices if 0 <= n < len(segments)}
     from core.planning_logic import review_segments
     touched = {(f.path, f.local_key) for f in [*patch.upsert, *patch.remove]}
-    # A row-level removal can affect fields indirectly; exclude that row too.
+    # 행 삭제가 하위 필드에 간접 영향을 줄 수 있으므로 해당 행도 제외한다.
     removed_rows = {(f.path, f.local_key) for f in patch.remove if f.path in template.rows}
     for value in (v for v in old.value if v not in field.value):
         evidence = {n for q in old.quotes if locate(q, value) is not None
@@ -358,6 +351,7 @@ def _grounded_redundant_list_removal(field, patch, verdict, template, segments, 
     return True
 
 
+# 원문 근거가 부족한 교정 대상을 찾는다.
 def ungrounded_patch_targets(patch, verdict, template, segments, *, draft=None):
     from extraction.semantic_references import quote_indices
     bad = set()
@@ -382,8 +376,8 @@ class CorrectionPlan:
     warnings: tuple[str, ...]
 
 
+# 예정된 수정과 실제 수정에 같은 변경 의존성 검사를 적용한다.
 def _atomic_deferred_targets(draft, touched, removed, safe_clears, verdict, template, segment_count, bad, *, independent_appends=frozenset()):
-    """Apply the same dependency protection to planned and actual changes."""
     groups = []
     existing = {(f.path, f.local_key) for f in draft.fields}
     for parent, key in {(p.rpartition('.')[0], k) for p, k in touched
@@ -400,9 +394,7 @@ def _atomic_deferred_targets(draft, touched, removed, safe_clears, verdict, temp
         if not members or members <= safe_clears:
             continue
         if issue.kind in ('classification', 'distorted', 'unsupported') or members & removed:
-            # Separate only existing, append-only criterion lists. A move, deletion,
-            # replacement or mixed-field classification remains atomic. The partial
-            # candidate still requires a fresh independent review before adoption.
+            # 기존 완료 기준에 추가한 목록만 분리한다. 이동·삭제·교체와 여러 필드의 분류 변경은 함께 처리하며 분리 후보는 독립 검토한다.
             if not (members <= independent_appends and not members & removed):
                 groups.append(members)
         else:
@@ -427,9 +419,7 @@ def build_correction_plan(verdict, template, segment_count, draft, state, *, sco
     original_allowed = frozenset(allowed)
     clear_targets = semantic_clear_targets(draft, allowed, verdict, template, segment_count) if allowed else set()
     if scoped:
-        # An existing nonempty sensitive value cannot be replaced without the
-        # explicit source scope required by ungrounded_sensitive_targets.
-        # Preserve the separate null-clear contract and all explicit removals.
+        # 근거가 필요한 민감 필드는 원문 범위를 명시해야 교체할 수 있다. 널로 비우는 계약과 명시적 삭제는 별도로 판단한다.
         existing = {(f.path, f.local_key) for f in draft.fields
                     if f.feature_keys or f.value not in (None, '', [])}
         blocked = {t[:2] for t in allowed if t[2] == 'upsert' and t[0] in SENSITIVE_UPSERTS
@@ -536,8 +526,8 @@ def preserve_missing_values(draft, patch, verdict, template, segment_count, *, d
 
 # 구조 검사와 동일한 apply_patch를 재사용하고 허용된 작업 밖의 변경은 차단한다.
 # 교정 후보의 권한·근거·구조·보존 조건을 검사한다.
+# 수정 범위를 검사한 뒤 변경을 한 번 적용하고 해당 후보를 반환한다.
 def checked_semantic_draft(draft, patch, allowed):
-    """Apply once, after checking scope; return the exact candidate to inspect."""
     touched = {(r.path, r.local_key, 'remove') for r in patch.remove} | {
         (f.path, f.local_key, 'upsert') for f in patch.upsert}
     if not touched:
@@ -553,15 +543,16 @@ def checked_semantic_draft(draft, patch, allowed):
     return updated, []
 
 
+# 모델 교정안의 범위와 권한을 검사한다.
 def inspect_semantic_patch(draft, patch, allowed):
-    # Compatibility for callers needing only diagnostics.
+    # 진단만 필요한 기존 호출자와의 호환을 유지한다.
     return checked_semantic_draft(draft, patch, allowed)[1]
 
 # 전체 후보에서 구조 오류가 발견된 경우에만, 오류가 있는 변경 묶음을 보류한다.
 # 신규 행/기존 행의 정체성과 의존 삭제가 관련된 교정은 중간 상태로 분리하지 않는다.
 # 잘못된 교정 부분만 독립 검토로 복구하고 정상 부분은 유지한다.
+# 기존 기능에서 원문 근거를 보존하며 완료 기준만 추가한 변경을 식별한다.
 def independent_completion_appends(draft, after, touched):
-    """Identify only literal, evidence-preserving additions on existing feature rows."""
     old = {(f.path, f.local_key): f for f in draft.fields}
     new = {(f.path, f.local_key): f for f in after.fields}
     result = set()
@@ -582,12 +573,8 @@ def independent_completion_appends(draft, after, touched):
     return frozenset(result)
 
 
+# 정확히 인용한 신규 완료 기준만 분리해 더 작은 교정안을 만든다. 호출자는 새 후보를 독립 검토한다.
 def trim_disputed_completion_appends(draft, candidate, patch, bad):
-    """Propose a smaller patch only for exactly quoted, newly appended criteria.
-
-    This is not a semantic verdict. The caller must inspect and independently
-    review the resulting candidate. Ambiguous or multi-field findings stay atomic.
-    """
     touched = {(f.path, f.local_key) for f in patch.upsert}
     independent = independent_completion_appends(draft, candidate, touched)
     before = {(f.path, f.local_key): f for f in draft.fields}
@@ -604,7 +591,7 @@ def trim_disputed_completion_appends(draft, candidate, patch, bad):
             blocked.add(key)
             continue
         a, b = before[key].value, after[key].value
-        # A quoted span is only a locator; never infer a deletion from similarity.
+        # 인용 구간은 위치를 찾는 데 사용한다. 표현의 유사성만으로 삭제하지 않는다.
         quotes = set(re.findall(r'“([^”]+)”|‘([^’]+)’|"([^"\n]+)"', issue.description))
         quoted = {v for group in quotes for v in group if v}
         matches = quoted.intersection(b[len(a):])
@@ -627,6 +614,7 @@ def trim_disputed_completion_appends(draft, candidate, patch, bad):
     return StructuredPatch(remove=patch.remove, upsert=updates) if changed else None
 
 
+# 교정안에서 독립적으로 검증할 수 있는 부분 변경을 찾는다.
 def salvage_semantic_patch(template, base, draft, patch, allowed, verdict, source, start, end, report, *, separate_appends=False):
     from core.planning_logic import review_segments
     if not report.problems:
@@ -695,6 +683,7 @@ def exact_list_changes(changes):
 
 
 
+# 두 후보를 비교해 실제로 추가·수정·삭제된 필드를 기록한다.
 def actual_changes(before, after):
     old = {(f.path, f.local_key): f for f in before.fields}
     new = {(f.path, f.local_key): f for f in after.fields}
@@ -741,9 +730,7 @@ def correction_request(payload, revision, plan, verdict, draft, state, template,
                'correction_feedback': [i.model_dump(mode='json') for i in verdict.issues],
                'previous_draft': draft.model_dump(mode='json')}
     if scoped:
-        # Only issues deferred by preflight are omitted from repair instructions.
-        # Read-only/global issues remain context, and the full verdict is still
-        # used for independent recheck and final validation by the coordinator.
+        # 사전 검사에서 보류된 문제만 교정 지시에서 뺀다. 전체 판정은 독립 재검증과 최종 검증에 그대로 사용한다.
         deferred = plan.original_allowed - allowed
         feedback = verdict.issues
         if deferred:

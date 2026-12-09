@@ -276,8 +276,6 @@ def test_fresh_print_project_runs_initial_route_graph_persistence_and_documents(
         # 이 기록 응답은 최초 단일 추출의 응답이다. 운영 분할 추출은 별도 회귀 테스트로 검증한다.
         supports_partitioned_initial = False
         def review_completion_bindings(self, p):
-            # New independent final evidence reply is synthetic; original
-            # recorded extraction/coverage/repair responses remain unchanged.
             from extraction.completion_evidence import CompletionBindingReview
             self.binding_audit_called = True
             return CompletionBindingReview(supported_ids=[r['binding_id'] for r in p['bindings']],problems=[])

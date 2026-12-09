@@ -12,13 +12,16 @@ class ClaudeExtractor(CommonExtractor):
     provider_name = 'anthropic'
     preserve_form_completion_blocks = True
 
+    # Claude 요청 실행기를 필요할 때 생성한다.
     @cached_property
     def runtime(self):
         return ClaudeRuntime()
 
+    # 공통 추출 결과에 양식 기반 완료 기준을 보존한다.
     def structured_extract(self, payload):
         return preserve_form_completion(super().structured_extract(payload), payload)
 
+    # Claude 요청에 검토 또는 생성 옵션을 연결한다.
     def request(self, payload: dict, prompt: str, response_format, *, review=False):
         if review:
             prompt += form_completion_review_guidance(payload)

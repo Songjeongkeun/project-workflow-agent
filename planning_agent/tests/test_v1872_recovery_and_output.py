@@ -1,4 +1,4 @@
-"""Planner repair, request lifecycle messages and composable query output."""
+# 복구 및 출력 동작을 검증한다.
 from hashlib import sha256
 from unittest.mock import Mock
 import pytest

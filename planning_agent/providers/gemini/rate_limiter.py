@@ -18,6 +18,7 @@ class Ticket:
     tokens: int
 
 
+# 할당량 제한 오류와 재시도 단서를 구성한다.
 def quota_error(message, delay):
     error = ModelError(message, kind='quota_exhausted')
     # 자동 재시도하지 않되 최초 분석의 기록은 보존한다.
@@ -53,6 +54,7 @@ class RateLimiter:
             return max(0.0, reset.timestamp() - epoch)
         return None
 
+    # Gemini 요청을 보내기 전에 예상 사용량을 예약한다.
     def reserve(self, estimated_input, *, trace=None):
         if self.rpm is None and self.tpm is None and self.rpd is None:
             return None
@@ -84,6 +86,7 @@ class RateLimiter:
                 trace('gemini_local_rate_wait', {'seconds':seconds, 'rpm':over_rpm, 'tpm':over_tpm})
             sleep(seconds)
 
+    # 응답에서 확인한 사용량을 기준으로 예약량을 정산한다.
     @staticmethod
     def reconcile(ticket, input_tokens):
         if ticket is not None and type(input_tokens) is int and input_tokens >= 0:

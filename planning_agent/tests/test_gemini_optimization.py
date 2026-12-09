@@ -194,7 +194,7 @@ def test_replay_remembers_fallback_and_distinguishes_repeated_identical_request(
     rt=GeminiRuntime(GeminiSettings('gemini-generic'),client=c)
     with activate_initial_resume(s),patch('storage.initial_resume.time',return_value=100):
         assert run(rt,RecoveryBudget()).value==1
-        assert run(rt,RecoveryBudget()).value==2  # same wire hash at a different cursor
+        assert run(rt,RecoveryBudget()).value==2
         with pytest.raises(ModelError,match='429'):run(rt,RecoveryBudget(),value=3,stage='b')
     assert len(c.calls)==4 and len(s.record.guided_fallbacks)==2 and len(s.record.replies)==2
     assert s.record.retry_not_before==190

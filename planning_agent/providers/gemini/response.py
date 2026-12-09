@@ -145,6 +145,7 @@ def _normalize_integers(value, schema, root):
     return value, count
 
 
+# Gemini 응답에서 최종 JSON과 실제 사용량을 읽는다.
 def parse_gemini_response(text, response_format, *, trace=None):
     text, envelope = _unwrap(text)
     repairs = 0

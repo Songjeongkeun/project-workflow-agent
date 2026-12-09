@@ -66,6 +66,7 @@ def _rpc_body(exc):
     return nested if isinstance(nested, dict) else {}
 
 
+# Gemini API 오류에서 기록할 진단 정보를 추린다.
 def api_error_diagnostics(exc, code, kind):
     body = _rpc_body(exc)
     status = getattr(exc, 'status', None) or body.get('status')
@@ -132,6 +133,7 @@ def api_error_diagnostics(exc, code, kind):
                 retryable=kind in TRANSIENT_KINDS)
 
 
+# 재시도 오류에 다음 호출 대기 정보를 연결한다.
 def attach_retry_backoff(error, diagnostics):
     if error.kind in TRANSIENT_KINDS:
         error.retry_backoff = RetryBackoff(INITIAL_BACKOFF_SECONDS, MAX_BACKOFF_SECONDS,

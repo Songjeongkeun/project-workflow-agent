@@ -1,7 +1,4 @@
-"""Real archived state and verdicts; correction/positive verdicts are simulated offline.
-
-Domain-specific expected text belongs in tests only, not production logic.
-"""
+# 선택한 복구 동작을 검증한다.
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -75,13 +72,12 @@ def test_actual_negative_verdict_selected_repair_reapproval(item,fid):
     assert all('existing_cells' not in call.args[0] for call in reviewer.call_args_list)
     assert '교정됨' in proposal_text(r.state) and handoff_status(t,r.state)['status']!='ready'
     assert ('proposal_selected_repair' in [stage for stage,_ in events])
-    # Simulate closing the program and loading the on-disk state.
     restored=ProjectState.model_validate_json(r.state.model_dump_json());validate_state(t,restored)
     assert proposal_text(restored)==proposal_text(r.state)
     r2=apply_decision(p,restored,cmd,budget=RecoveryBudget())
     assert not r2.reviews and r2.saved==1
     assert_transition(t,restored,r2,cmd)
-    assert reviewer.call_count==2 and generator.call_count==1  # exact receipt reused
+    assert reviewer.call_count==2 and generator.call_count==1
     expected=json.loads(json.dumps(doc)); next(f for f in expected['release_scope']['features'] if f['id']==fid)['done_criteria']=after_items[item].criteria
     assert t.export(r2.state)==expected
     assert pending_batch(r2.state).id=='P0001' and item in pending_batch(r2.state).selected
@@ -112,7 +108,7 @@ def test_grammar_then_bad_repair_then_valid_within_shared_budget():
     def suggest(payload):
         calls.append(payload)
         if len(calls)==1: raise ModelError('grammar',kind='provider_schema_complexity')
-        if len(calls)==2: return AdvisoryDraft.model_validate(payload['draft'])  # no progress
+        if len(calls)==2: return AdvisoryDraft.model_validate(payload['draft'])
         return repair(payload)
     p=SimpleNamespace(template=t,suggest=suggest,review_completion=Mock(side_effect=[verdict_for(verdicts[1],'FEAT-001'),CompletionReview(conflicts=[])]))
     budget=RecoveryBudget();r=apply_decision(p,s,'/approve P0001 C1',budget=budget)
@@ -165,12 +161,9 @@ def test_approved_correction_history_is_used_in_later_model_context():
     t,s,verdicts=captured();p=SimpleNamespace(template=t,suggest=Mock(side_effect=repair),review_completion=Mock(side_effect=[verdict_for(verdicts[1],'FEAT-001'),CompletionReview(conflicts=[]),CompletionReview(conflicts=[])]))
     r=apply_decision(p,s,'/approve P0001 C1');assert_transition(t,s,r,'/approve P0001 C1')
     r2=apply_decision(p,r.state,'/approve P0001 C1');assert_transition(t,r.state,r2,'/approve P0001 C1')
-    # The remaining review is simulated positive; no claim that this is live semantic validation.
     r3=apply_decision(p,r2.state,'/approve P0001');assert not r3.reviews
     assert_transition(t,r2.state,r3,'/approve P0001')
     assert pending_batch(r3.state) is None
-    # Archived source review predates the new acceptance-role audit. Proposal
-    # approval must preserve history without promoting that old attestation.
     assert handoff_status(t,r3.state)['status']=='semantic_review_required'
     assert context(r3.state)['approved_proposals'][0]['items']['C1']['criteria'][0]==REPAIRS['FEAT-001']
 

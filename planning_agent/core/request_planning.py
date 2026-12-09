@@ -5,7 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt
 from core.model_runtime import run_model_stage
 from core.technology_policy import ROLE_LABELS
 
-QueryKind=Literal['unknown','all','summary','feature','features','criteria','retention','data','screens','technology','permissions','exceptions','validation','integrity','behavior','excluded','platforms','goals','policies','deferred']
+QueryKind=Literal['unknown','all','summary','feature','features','criteria','retention','data','screens','technology','permissions','exceptions','validation','integrity','behavior','excluded','platforms','goals','policies','deferred','target']
 ActionKind=Literal['requirements','read','questions','question-history','suggestions','state','sources','source','pending-inputs','retry-input','withdraw-input','resume','defer','propose','approve','reject','document-status','generate-document','approve-document','export','brief','handoff']
 
 # `RequestAction`의 action · source_text · query_kind · subject · target_id 필드와 검증 계약을 정의한다.
@@ -44,6 +44,7 @@ ACTION_CONTRACT = """공유 작업 계약 — 계획 작성과 독립 검토에 
 requirements: 신규 요구사항, 기존 값의 추가·수정·삭제, 질문 답변, 유지·미정 결정을 후속 요구사항 처리기에 전달하는 실행 작업이다. read(조회)가 아니다. 실제 변경 경로·작업·새 값은 후속 TurnPlan 및 그 독립 의미 검토가 결정한다. 이 단계의 source_text에 대상과 변경 방향·수치·조건·보존 지시가 그대로 있으면 전달할 변경 내용이 존재한다. 별도 patch 값이나 필드 경로가 없다는 이유로 미반영으로 판단하지 않는다.
 requirements의 query_kind=unknown은 조회 종류 '해당 없음'이다. 변경 의도가 불명확하다는 뜻이 아니다. subject/target_id는 null, patch_areas/feature_ids/recommendation_kinds/technology_areas/item_ids는 빈 배열이다. 수정 대상을 이 필드에 강제하지 않는다. 필요 대상은 source_text와 현재 상태를 이용해 후속 변경 처리기가 식별한다.
 read: 저장된 정보를 조회하는 작업이며 query_kind와 subject가 조회 범위를 지정한다. 원문의 변경 지시를 read로 대체하면 안 된다.
+read_targets 목록이 제공되면 자유 표현의 섹션·항목·필드 조회는 query_kind=target, subject=목록의 ref를 사용한다. 실제 입력이 특정 필드면 해당 필드의 ref만 사용한다. 가능한 대상이 여러 개이거나 해당 대상이 없으면 clarification을 반환한다. 조회 대상을 추측하거나 전체/요약으로 확대하지 않는다.
 propose: AI의 미확정 후보를 요청한다. optional_recommendation과 recommendation_kinds/technology_areas/patch_areas/feature_ids는 이 작업의 추천 범위 전용이다. 사용자가 직접 결정한 변경을 추천으로 바꾸지 않는다.
 변경 후 조회를 요청하면 requirements 다음에 read를 배치하고 필요한 의존성을 둔다. 변경 원문을 빠뜨리거나 의미를 왜곡한 계획, 범위를 임의 확대한 계획, 없는 대상을 추측하는 계획은 여전히 거부한다. 원문에 없는 유지 조건을 source_text에 새로 써 넣지 않는다.
 """
@@ -149,6 +150,8 @@ def compile_actions(plan,state,processor):
         cmd=None;extra={}
         if a.action=='read':
             cmd='@read';extra['query']={'kind':a.query_kind,**({'subject':a.subject} if a.subject else {})}
+            if a.query_kind=='target':
+                extra['query']={'kind':'target','ref':a.subject}
         elif a.action in ('approve','reject'):
             bid=a.target_id or (b.id if b else None)
             selected=a.item_ids or ([ids[a.ordinal-1]] if a.ordinal and a.ordinal<=len(ids) else []) or (ids if a.all_items else [])
@@ -172,11 +175,33 @@ def compile_actions(plan,state,processor):
 # LLM 요청 계획과 독립 검토를 실행한 뒤 검증된 순서별 작업을 반환한다.
 def plan_request_actions(processor,state,text,*,trace=None,budget=None):
     payload=inventory(processor,state,text)
+    from core.action_routing import command_for
+    from core.read_queries import has_read_suffix, query_spec, standalone_lookup_body
+    from core.read_targets import read_targets, target_catalog
+    from providers.common.extractor import CommonExtractor
+    from providers.gpt.runtime import DEFAULT_MODEL
+
+    model = getattr(processor, 'model', None)
+    use_target_model = (not isinstance(model, CommonExtractor) or
+                        (model.provider_name == 'gpt' and model.runtime.settings.model == DEFAULT_MODEL))
+    body = standalone_lookup_body(text) if not state.questions else None
+    spec = query_spec(text) if body is not None else None
+    standalone_read = (body is not None and command_for(text) in (None, '@read')
+                       and (spec is None or spec['kind'] == 'unknown'))
+    mixed_read = not state.questions and body is None and has_read_suffix(text)
+    targets = read_targets(payload['requirements']) if state.cells and use_target_model and (standalone_read or mixed_read) else {}
+    if targets:
+        payload['read_targets'] = target_catalog(targets)
+
     def check(plan):
         issues=structural_issues(plan,text)
         known={f['id'] for f in payload['requirements']['release_scope']['features']}
         for a in plan.actions:
             if set(a.feature_ids)-known:issues.append('recommendation_feature_unknown')
+            if a.query_kind == 'target' and a.subject not in targets:
+                issues.append('read_target_not_in_catalog')
+            if targets and standalone_read and (a.action != 'read' or a.query_kind in ('unknown', 'summary', 'all')):
+                issues.append('standalone_read_requires_specific_read_or_clarification')
         if issues:return issues
         if trace:trace('request_plan_candidate',plan.model_dump(mode='json'))
         def receipt(review):

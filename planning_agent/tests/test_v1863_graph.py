@@ -1,4 +1,4 @@
-"""Managed workflow regression; needs installed LangGraph. No live API."""
+# 그래프 동작을 검증한다.
 from pathlib import Path
 from unittest.mock import patch
 import pytest

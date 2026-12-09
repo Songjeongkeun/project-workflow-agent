@@ -9,7 +9,7 @@ import json
 
 from providers.common.transport import compact_schema
 
-# https://ai.google.dev/api/generate-content (GenerationConfig.responseJsonSchema)
+# 공급자 구조화 응답 스키마의 형식은 Gemini API 문서를 참고한다. https://ai.google.dev/api/generate-content
 _SUPPORTED = frozenset({'$defs', '$ref', 'type', 'format', 'description', 'enum',
     'items', 'prefixItems', 'minItems', 'maxItems', 'minimum', 'maximum', 'anyOf',
     'properties', 'additionalProperties', 'required', 'propertyOrdering'})
@@ -19,6 +19,7 @@ MAX_SCHEMA_DEPTH = 18
 MAX_UNION_BRANCHES = 16
 
 
+# Gemini 지침에 넣을 스키마를 JSON으로 변환한다.
 def schema_json(value):
     return json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(',', ':'))
 
@@ -33,6 +34,7 @@ class SchemaPlan:
     native: dict | None
     reason: str
 
+    # 선택된 Gemini 전송 모드를 반환한다.
     @property
     def mode(self):
         return 'native_json_schema' if self.native is not None else 'schema_guided_json'
@@ -156,6 +158,7 @@ def _check_graph(root):
         walk(node, 1, frozenset({'#/$defs/' + name.replace('~','~0').replace('/','~1')}))
 
 
+# Gemini가 지원하는 스키마 제약과 안내 형식을 선택한다.
 def prepare_schema(schema, mode):
     original = compact_schema(schema)
     if mode == 'guided':

@@ -3,8 +3,8 @@ from providers.common.extractor import CommonExtractor
 from providers.settings import OPERATING_PROVIDER, selected_provider, validate_operating_provider
 
 
+# 모델 선택 환경 변수와 관계없이 운영용 추출기를 생성한다.
 def create_extractor(provider: str | None = None) -> CommonExtractor:
-    """Create the operating extractor without consulting model-selection environment variables."""
     validate_operating_provider(provider)
     from providers.gpt.adapter import GPTExtractor
     from providers.gpt.runtime import DEFAULT_MODEL, GPTSettings
@@ -12,6 +12,7 @@ def create_extractor(provider: str | None = None) -> CommonExtractor:
     return GPTExtractor(GPTSettings.from_env(model=DEFAULT_MODEL))
 
 
+# 비교 실험에서 선택한 공급자에 맞는 추출기를 생성한다.
 def create_experiment_extractor(provider: str | None = None) -> CommonExtractor:
     name = selected_provider(provider)
     if name == 'claude':

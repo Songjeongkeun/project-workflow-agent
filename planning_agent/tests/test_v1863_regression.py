@@ -1,4 +1,4 @@
-"""Offline contract/routing tests; no live LLM or LangGraph claims."""
+# 회귀 동작을 검증한다.
 import pytest
 from core.action_routing import plan_actions,command_for
 from core.natural_commands import resolve_natural,proposal_snapshot
@@ -80,7 +80,6 @@ def test_final02_recorded_empty_criteria_and_corrected_model_candidate():
  doc=fixture['recorded_requirements']; features=doc['release_scope']['features']
  assert len(features)==6 and all(not f['done_criteria'] for f in features)
  assert policy_manifest(doc,ProjectState())['missing_completion_feature_ids']==[f['id'] for f in features]
- # This is a synthetic corrected model candidate, not a live Claude response.
  for f in features:f['done_criteria']=fixture['synthetic_corrected_criteria'][f['id']]
  policy=policy_manifest(doc,ProjectState())
  assert not policy['missing_completion_feature_ids'] and not policy['missing_technology_areas']

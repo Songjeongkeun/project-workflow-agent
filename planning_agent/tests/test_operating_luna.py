@@ -1,4 +1,4 @@
-"""Production selection and established experiment paths, with no paid calls."""
+# 운영 동작을 검증한다.
 import os
 import subprocess
 import sys

@@ -7,6 +7,7 @@ _GUIDED_END = '위 JSON Schema를 충족하는 JSON 객체 하나만 반환한�
 _NATIVE_END = 'API 응답 Schema를 충족하는 JSON 객체 하나만 반환한다. 설명이나 추론 과정, 새 키를 추가하지 않는다.'
 
 
+# 요청 단계와 스키마 모드에 맞는 Gemini 시스템 지침을 구성한다.
 def build_system_instruction(system, task, plan):
     boundary = _BOUNDARY
     if plan.native is not None:

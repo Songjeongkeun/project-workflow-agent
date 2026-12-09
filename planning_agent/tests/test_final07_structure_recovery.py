@@ -1,4 +1,4 @@
-"""Actual FINAL07 decoded replies. Stop when a changed path requires a new reply."""
+# 구조 복구 동작을 검증한다.
 import json
 from copy import deepcopy
 from hashlib import sha256
@@ -68,9 +68,6 @@ class Replay:
         if stage=='recheck':
             self.rechecks.append(deepcopy(p))
             if self.supports_independent_semantic_recovery and len(self.rechecks)>1:
-                # Repeated response on the exact original candidate is an explicit
-                # simulation, not a second historical response. Never replay a
-                # historical response on a different candidate.
                 if p['previous_changes']==self.rechecks[0]['previous_changes']:
                     self.calls.append('simulated_repeat_recheck')
                     return REVIEW_SCHEMAS[stage].model_validate(self.x.f['replies'][7]['response'])
@@ -100,21 +97,17 @@ def test_final07_independent_partial_candidate_requires_fresh_review(recorded):
     assert r.result.review_blocked
     assert not r.result.source_review_verified
     assert Source(recorded.text).digest not in r.result.state.documents
-    # The original full candidate was recreated with the same recorded changes.
     assert r.model.rechecks[0]['previous_changes']==recorded.f['first_changes']
     assert r.model.unrecorded, r.model.calls
     partial=r.model.unrecorded[0]['previous_changes']
-    # The four supported criterion changes must reach independent review.
-    # The disputed view criterion list is withheld rather than guessed from a paraphrase.
     expected=[c for c in recorded.f['first_changes'] if not (c['path']==C and c['local_key']=='예약 내역 조회')]
     assert partial==expected
-    # Independent verification is still mandatory; a missing recording is not success.
     assert sum(len(f['done_criteria']) for f in recorded.t.export(r.result.state)['release_scope']['features'])==16
     assert r.budget.remaining>0
 
 
+# 기록된 처음 응답을 재생하고 변경된 후보의 독립 검토만 가짜 응답으로 실행한다.
 class PartialAcceptanceReplay(Replay):
-    """Historical prefix; simulate ONLY the independent review of the changed candidate."""
     def structured_review(self,p):
         if p['review_phase']=='recheck' and len(self.rechecks)>1 and p['previous_changes']!=self.rechecks[0]['previous_changes']:
             self.rechecks.append(deepcopy(p))
@@ -146,8 +139,6 @@ def test_final07_partial_candidate_adopted_only_after_simulated_independent_revi
     assert len(result.reviews)<32
 
 
-# The historical recording ends at the first candidate. The subsequent patch
-# and review receipts are explicit simulations, not replayed API responses.
 FOLLOWUP = {
     '예약 내역 조회': [
         '직원은 자신의 예약 내역만 조회할 수 있고, 장비 관리자는 전체 예약 내역을 조회할 수 있다.',
@@ -199,8 +190,6 @@ class FollowupReplay(PartialAcceptanceReplay):
                     'source_indices':targets[c['local_key']]['source_indices'],
                     'reason':'모의 후속 검토: 원문과 권한 조건을 대조함'} for c in p['previous_changes']]})
         self.final_phases.append(phase)
-        # This test intentionally stops at the final independent review gate.
-        # A successful local change review is not evidence of full source coverage.
         raise ModelError('no recorded final independent response',kind='request_rejected')
 
 

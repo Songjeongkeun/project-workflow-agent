@@ -1,4 +1,4 @@
-"""Exercise the common coordinator, with simulated model responses and no API calls."""
+# 복구 예산 분리 동작을 검증한다.
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -30,7 +30,6 @@ def test_response_exhaustion_cannot_spend_semantic_budget(separate, failure):
 
     def correct(req):
         calls.append(req)
-        # The old shared-budget path may recover on another correction request.
         if len(calls) <= 2:
             if failure == 'response_schema':
                 raise ModelError('invalid model response', kind=failure)

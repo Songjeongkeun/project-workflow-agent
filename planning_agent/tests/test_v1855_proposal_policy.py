@@ -1,4 +1,4 @@
-"""Required-or-requested proposal policy; offline, no live model calls."""
+# 제안 정책 동작을 검증한다.
 from __future__ import annotations
 
 import copy
@@ -112,7 +112,6 @@ class TechnologyPolicyTests(unittest.TestCase):
         self.assertEqual(technology_roles(tech('Redis','DB')),{'database'})
         d=document('업무용 웹서비스',['웹'],stack=[tech('Next.js','풀스택')],components='ORM 도구를 반드시 사용한다.')
         self.assertEqual(missing_technology_areas(d),['orm'])
-        # A testing requirement alone is not a requirement for a test framework.
         d['release_scope']['service_components_and_integrations']='프론트엔드 테스트를 반드시 수행한다.'
         self.assertNotIn('testing',required_technology_areas(d))
 

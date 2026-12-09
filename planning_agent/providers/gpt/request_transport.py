@@ -1,4 +1,4 @@
-"""Prepare GPT request data and its wire-only decoding instructions."""
+# GPT 요청 데이터와 전송 형식의 복원 지침을 함께 준비한다.
 
 from core.review_transport import expand_shared_values
 from providers.common.transport import serialize_payload
@@ -14,6 +14,7 @@ LEDGER_INSTRUCTION = (
 )
 
 
+# 정확성 검토의 압축 표를 공통 판정 목록으로 복원한다.
 def expand_accuracy_ledger(wire):
     body = (expand_shared_values(wire['payload'], wire['shared_values'])
             if wire['shared_values'] else dict(wire['payload']))
@@ -22,6 +23,7 @@ def expand_accuracy_ledger(wire):
     return body
 
 
+# 정확성 검토의 반복 키를 줄이고 정확한 복원 여부를 검사한다.
 def compact_accuracy_ledger(payload, wire, instruction):
     from core.semantic_transport import FORMAT
 
@@ -51,6 +53,7 @@ def compact_accuracy_ledger(payload, wire, instruction):
     return candidate, guidance
 
 
+# GPT 요청을 직렬화하고 선택한 전송 형식에 필요한 지침을 더한다.
 def prepare_request_data(payload, task, contract, *, review, trace=None):
     wire_payload, task = guide_request(payload, task, contract, review=review)
     if review:

@@ -60,10 +60,12 @@ class GeminiSettings:
             if isinstance(value, str):
                 object.__setattr__(self, name, value.strip().lower())
 
+    # 독립 검토에 사용할 Gemini 모델을 제공한다.
     @property
     def review_model(self):
         return self.model
 
+    # 환경 변수에서 Gemini 실행 설정을 읽는다.
     @classmethod
     def from_env(cls):
         return cls(os.getenv('GEMINI_MODEL', DEFAULT_MODEL),
@@ -74,6 +76,7 @@ class GeminiSettings:
                    _env_limit('GEMINI_RPM_LIMIT'), _env_limit('GEMINI_TPM_LIMIT'),
                    _env_limit('GEMINI_RPD_LIMIT'))
 
+    # 요청 역할에 맞는 모델과 설정을 확인한다.
     def select(self, review=False):
         if not isinstance(self.model, str) or not re.fullmatch(r'(?:models/)?[A-Za-z0-9][A-Za-z0-9._-]*', self.model):
             raise ModelError('GEMINI_MODEL에 유효한 모델 ID를 설정해 줘.', kind='request_rejected')
@@ -92,6 +95,7 @@ class GeminiSettings:
                 raise ModelError(f'GEMINI_{name.upper()}은 양의 정수로 설정해 줘.', kind='request_rejected')
         return self.model
 
+    # 응답 재생 여부 비교에 필요한 설정을 반환한다.
     def resume_options(self):
         # 로컬 속도 제한은 실제 요청 계약을 바꾸지 않는다. 전송 정책만 재개 조건에 포함한다.
         return {name:getattr(self, name) for name in ('schema_mode', 'thinking_profile', 'output_policy')}
@@ -175,14 +179,17 @@ class GeminiRuntime:
         self._client_override = client
         self._guided_only_schemas = set()
 
+    # 실제 Gemini 요청에 사용할 SDK 클라이언트를 준비한다.
     @cached_property
     def client(self):
         return self._client_override if self._client_override is not None else _new_client()
 
+    # 이 실행에서 Gemini 할당량을 계산할 제한기를 가져온다.
     @cached_property
     def limiter(self):
         return RateLimiter(self.settings.rpm_limit, self.settings.tpm_limit, self.settings.rpd_limit)
 
+    # Gemini 요청을 전송하고 응답과 오류를 공통 형식으로 처리한다.
     def request(self, payload, system, task, response_format, *, review=False, trace=None):
         model = self.settings.select(review)
         independent = model.removeprefix('models/') in INDEPENDENT_REVIEW_MODELS

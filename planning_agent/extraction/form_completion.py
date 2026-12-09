@@ -1,4 +1,4 @@
-"""Preserve literal facts in unambiguous fields of the official TXT form."""
+# 검증된 최초 TXT 양식에서 명확하게 지정된 원문 값을 보존한다.
 import re
 
 from core.planning_logic import review_segments
@@ -25,6 +25,7 @@ _OPERATING_UNIT = re.compile(r'[^.!?。！？]+\s+단위로\s+(?:관리|기록|�
 _TENTATIVE_UNIT = re.compile(r'미정|검토|보류|후보|추후|예시|예를\s*들|권장|가능하면|선택|제안|아니라|잠정|임시|또는')
 
 
+# 공식 입력 양식의 확정 정책을 보존하고 근거가 있는 중복 표현을 정리한다.
 def preserve_form_policies(draft: StructuredDraft, payload) -> StructuredDraft:
     raw = inline_initial_fields(payload['source_text'])
     populated = {field.path for field in draft.fields}
@@ -127,8 +128,8 @@ def _remove_repeated_storage_policy(draft, source_value):
     return _remove_policy_sentences(draft, policy, redundant)
 
 
+# 명시적으로 확정한 처리 단위를 원문 근거와 함께 운영 규칙에 옮긴다.
 def _preserve_operating_unit(draft, value):
-    """Place an explicit processing unit with operating rules, preserving evidence."""
     explicit = _normalize_consideration(value)
     targets = [field for field in draft.fields if field.path in {_BEHAVIOR, _CONSIDERATIONS}]
     behavior = [field for field in targets if field.path == _BEHAVIOR]
@@ -151,10 +152,10 @@ def _preserve_operating_unit(draft, value):
             else:
                 fields.remove(field)
         elif len(quotes) < len(field.quotes):
-            # A shared quote alone cannot identify which paraphrased item to remove.
+            # 인용이 같다는 이유만으로 삭제할 재서술 항목을 특정할 수 없다.
             return draft
 
-    # A conjunctive verb can express the same complete rule before a second condition.
+    # 연결 어미 앞부분이 하나의 완결된 규칙과 같은 의미를 나타낼 수 있다.
     conjunctive = re.compile(re.escape(explicit.removesuffix('한다')) + r'하(?:며|고)(?:\s*,\s*|\s+)\S')
     for field in fields:
         if field.path not in {_BEHAVIOR, 'data_rules.fields.format_and_structure'}:
@@ -209,6 +210,7 @@ def _preserve_consideration(draft: StructuredDraft, payload, value) -> Structure
     return draft.model_copy(update={'fields': fields})
 
 
+# 공식 입력 양식의 명시적 완료 기준을 초안에 보존한다.
 def preserve_form_completion(draft: StructuredDraft, payload) -> StructuredDraft:
     path = f'{_FEATURE}.done_criteria'
     if path not in payload['fields'] or (payload.get('existing') or {}).get('release_scope', {}).get('features'):
@@ -232,6 +234,7 @@ def preserve_form_completion(draft: StructuredDraft, payload) -> StructuredDraft
     return preserved
 
 
+# 양식 검증 결과에 맞는 완료 기준 검토 지침을 반환한다.
 def form_completion_review_guidance(payload) -> str:
     if payload.get('formal_completion_verified') is not True:
         return ''
@@ -247,6 +250,7 @@ def form_completion_review_guidance(payload) -> str:
             '블록 밖에 있다는 이유로 원문 검증을 생략하거나 완료 기준에 추가하지 않는다.')
 
 
+# 원문과 후보의 기능별 완료 기준이 일치하는지 확인한다.
 def matches_form_completion(source_text, document) -> bool:
     features = document.get('release_scope', {}).get('features', [])
     blocks = match_feature_completion_blocks(source_text, (feature.get('name') for feature in features))

@@ -1,10 +1,11 @@
-"""Decode Responses API results without mixing reasoning with final JSON."""
+# Responses API의 최종 JSON과 추론 데이터를 구분해 응답을 읽는다.
 from collections.abc import Mapping
 from core.model_runtime import ModelError
 from providers.common.json_response import parse_json_response
 from storage.initial_resume import WireReply
 
 
+# SDK 객체와 사전 형태 응답의 필드 값을 같은 방식으로 읽는다.
 def get(value, name, default=None):
     return value.get(name, default) if isinstance(value, Mapping) else getattr(value, name, default)
 
@@ -14,18 +15,20 @@ def _count(obj, name):
     return n if type(n) is int and n >= 0 else None
 
 
+# 공급자가 보고한 토큰 수를 항목별로 정리한다.
 def usage_counts(response):
     usage = get(response, 'usage')
     inp, out, total = (_count(usage, name) for name in ('input_tokens','output_tokens','total_tokens'))
     reasoning = _count(get(usage, 'output_tokens_details'), 'reasoning_tokens')
     cached = _count(get(usage, 'input_tokens_details'), 'cached_tokens')
-    # OpenAI's output already includes reasoning; input already includes cache reads.
+    # 공급자 출력 합계에는 추론 토큰이, 입력 합계에는 캐시 읽기 토큰이 이미 포함되어 있다.
     return dict(input_tokens=inp, output_tokens=out, reasoning_tokens=reasoning,
                 cache_read_input_tokens=cached, cache_creation_input_tokens=None,
                 total_tokens=total, tool_use_prompt_tokens=None,
                 total_minus_known_components=(total-inp-out if None not in (total,inp,out) else None))
 
 
+# 공급자 원본 응답에서 재개와 검증에 필요한 값을 가져온다.
 def wire_reply(response, key):
     status = get(response, 'status')
     reason = get(get(response, 'incomplete_details'), 'reason')
@@ -70,6 +73,7 @@ def wire_reply(response, key):
         usage=usage_counts(response), model_version=model if isinstance(model, str) else None)
 
 
+# 공급자 응답을 지정된 공통 응답 모델로 해석한다.
 def parse_reply(reply, schema, *, max_tokens, output_limit, trace=None):
     if reply.blocked:
         raise ModelError('OpenAI 응답이 거부되거나 차단됐어.', kind='refusal')
@@ -81,8 +85,8 @@ def parse_reply(reply, schema, *, max_tokens, output_limit, trace=None):
     return parse_json_response(reply.text, schema, provider='gpt', label='OpenAI', trace=trace)
 
 
-# Normalize only provable wire-reference mistakes. The common semantic validator
-# still checks every field, original issue, evidence location and actual change.
+# 입증할 수 있는 전송 참조 오류만 정리한다. 공통 검증에서 각 필드, 기존 오류, 읽기 위치, 실제 변경을 확인한다.
+# 실제 근거로 확인한 정확성 검토 오류의 번호만 보정한다.
 def normalize_accuracy_issue_indices(response, payload, *, trace=None):
     from extraction.structured_contracts import AccuracyVerdict
     if not isinstance(response, AccuracyVerdict) or response.field_audit is None:
@@ -105,8 +109,7 @@ def normalize_accuracy_issue_indices(response, payload, *, trace=None):
     if any(not p.issue_indices or len(set(p.issue_indices)) != len(p.issue_indices)
            or any(not 0 <= i < len(response.issues) for i in p.issue_indices) for p in audit.problems):
         return response
-    # Only exact, single-target leaf errors qualify; no fuzzy row names or
-    # guessed issue ordering. In particular do not invent missing error entries.
+    # 정확한 단일 필드 오류만 대상으로 삼고 누락 지적이나 번호 순서를 추측하지 않는다.
     def exact_key(issue):
         if len(issue.targets) != 1:
             return None
@@ -123,11 +126,10 @@ def normalize_accuracy_issue_indices(response, payload, *, trace=None):
         wrong_key = exact_key(response.issues[old])
         if wrong_key is None or wrong_key == key or wrong_key not in by_key:
             continue
-        # The duplicated pointer is independently present on its actual field.
+        # 중복된 참조는 실제 해당 필드에도 별도로 존재한다.
         if old not in by_key[wrong_key].issue_indices:
             continue
-        # Other multi-target/row issues might describe this field too. Do not
-        # infer a single intended pointer if any such issue is ambiguous.
+        # 다른 복수 대상 지적이 해당 필드에 걸칠 수 있다. 대상이 불명확하면 단일 참조로 보정하지 않는다.
         candidates = [i for i, issue in enumerate(response.issues)
                       if any(t.local_key == key[1] and (t.path == key[0]
                              or t.path == key[0].rpartition('.')[0]) for t in issue.targets)]
@@ -148,13 +150,8 @@ def normalize_accuracy_issue_indices(response, payload, *, trace=None):
     return result
 
 
+# 새 지적 없이 이전 미해결만 남은 경우를 정규화하고 최종 판정은 기존 병합 절차에서 계산한다.
 def normalize_pending_recheck_validity(response, payload, *, trace=None):
-    """GPT sometimes uses valid=false for unresolved *prior* issues, not new issues.
-
-    The raw RecheckVerdict flag describes the new issues list. Prior unresolved
-    receipts remain unchanged and merge_recheck recomputes the actual verdict.
-    Never normalize valid=true with issues, or a missing/ambiguous receipt set.
-    """
     from extraction.structured_contracts import RecheckVerdict
     if (not isinstance(response, RecheckVerdict) or response.valid or response.issues
             or not any(c.status == 'unresolved' for c in response.issue_checks)):

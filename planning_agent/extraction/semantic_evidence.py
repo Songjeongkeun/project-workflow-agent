@@ -1,8 +1,4 @@
-"""Narrow, source-backed proofs for explicit form facts. No model/provider special cases.
-
-Only complete validated forms and exact, unambiguous statements are eligible.
-Unrecognized wording is left to the ordinary semantic review, never assumed true.
-"""
+# 검증된 공식 양식의 명확한 원문 진술을 근거로 삼고, 해석이 필요한 표현은 의미 검토로 넘긴다.
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -43,8 +39,8 @@ class FormEvidence:
     exceptions: tuple[tuple[Entry, ...], ...]
 
 
+# 검증한 원문에서 공식 라벨과 일치하는 블록만 읽는다.
 def _form_evidence(window, segments):
-    """Read only exact labeled blocks of the existing, validated input form."""
     try:
         validate_template(window)
     except (ValueError, OSError):
@@ -96,7 +92,7 @@ def _form_evidence(window, segments):
             current.append(Entry('완료 기준 문장', stripped[2:].strip(), n))
         elif current is not None and (first == '발생 상황'
                 or last_label in {'데이터 항목', '필수 여부', '관련 기능', '입력 항목', '출처'}):
-            # A continuation could add qualifications. Do not treat the preceding line as complete.
+            # 다음 줄에 조건이 이어질 수 있으므로 앞줄만 완결된 규칙으로 해석하지 않는다.
             current.append(Entry(last_label, '', n))
     return FormEvidence(tuple(map(tuple, groups['[06 데이터 요소 및 처리 규칙]'][1])),
                         tuple(map(tuple, groups['[03 주요 기능 및 출시 범위]'][1])),
@@ -115,7 +111,7 @@ def _named(blocks, label, name):
 
 
 def _names(value):
-    # Exact list names, not fuzzy substring or a guessed synonym.
+    # 정확한 목록 이름을 사용하고 부분 문자열이나 추정한 동의어는 허용하지 않는다.
     return tuple(s.strip() for s in re.split(r'\s*[,，]\s*|\s+및\s+|\s+and\s+', value) if s.strip())
 
 
@@ -128,8 +124,8 @@ def _cites(path, row, ref, template, state, aliases, segments):
     return ref in read_source_indices([CoverageTarget(path=path, item=row)], template, state, aliases, segments)
 
 
+# 지적된 누락 사실이 연결된 예외 처리 행에 이미 저장되어 있는지 입증한다.
 def disproved_exception_completion_findings(issues, window, segments, template, draft, state):
-    """Prove that cited facts already occupy an exact, linked official exception row."""
     candidates = [i for i in issues if i.kind == 'classification' and i.source_indices and len(i.targets) == 1
                   and i.targets[0].path == _CRITERIA and i.targets[0].action == 'upsert']
     if not candidates:
@@ -183,13 +179,8 @@ def disproved_exception_completion_findings(issues, window, segments, template, 
     return disproved
 
 
+# 조건부 필수 여부는 정확한 데이터 행, 연결 기능, 변경되지 않은 완료 기준으로 입증한다.
 def conditional_required_proof(issue, window, segments, template, draft, state):
-    """Prove a conditional-required fact via an unchanged exact criterion, not a bool.
-
-    Required is intentionally unset for conditional data. Only the precise data row,
-    its explicitly linked feature and a source-backed existing criterion are accepted.
-    The returned proof contains source references and actual row identities.
-    """
     locations = issue_locations(issue)
     if (issue.kind != 'missing' or len(locations) != 1 or len(set(issue.source_indices)) != 1
             or locations[0].path != _DATA + '.required' or locations[0].action != 'upsert'
@@ -214,7 +205,7 @@ def conditional_required_proof(issue, window, segments, template, draft, state):
     cond = re.fullmatch(r'([가-힣]{1,20})\s+시\s+필수(?:이다)?[.]?', required.value)
     if not cond:
         return None
-    # No silently reinterpreting an existing true/false decision.
+    # 기존 참·거짓 결정을 조용히 다시 해석하지 않는다.
     existing = state.cells.get(_DATA + '.required@' + rid)
     if existing is not None and existing.value is not None:
         return None
@@ -246,7 +237,7 @@ def conditional_required_proof(issue, window, segments, template, draft, state):
                 continue
             if not any(isinstance(v, str) and literal(v) == text for v in cell.value):
                 continue
-            # Require the entire exact criterion in the actual evidence, not just a shared word.
+            # 일부 단어가 겹치는 수준을 넘어 실제 근거에 완료 기준 전체가 정확히 있어야 한다.
             if not any(literal(e.quote.lstrip('- ')) == text for e in cell.evidence):
                 continue
             if not _cites(_CRITERIA, fid, criterion.ref, template, state, aliases, segments):
@@ -255,13 +246,8 @@ def conditional_required_proof(issue, window, segments, template, draft, state):
     return None
 
 
+# 같은 기능에서 사용자 필수 입력 목록과 시스템에서 가져오는 수정 불가 데이터가 명시적으로 충돌하는 경우를 찾는다.
 def automatic_input_issues(draft, window, segments):
-    """Detect only explicit contradictions between mandatory user-entry lists and
-    source-declared system-acquired, non-editable data in the same feature.
-
-    No assumption that 'required data' means 'user input'; unclear cases stay with
-    the ordinary reviewer. No hard-coded domain or field names.
-    """
     form = _form_evidence(window, segments)
     if form is None:
         return []
@@ -292,7 +278,7 @@ def automatic_input_issues(draft, window, segments):
             continue
         for sentence in field.value:
             # Exact enumerated statement; do not interpret '필수 데이터', API input or
-            # conditional/negated/free-form statements as mandatory user entry.
+            # 조건·부정·자유문은 사용자 필수 입력으로 확정하지 않는다.
             match = re.fullmatch(r'(.+?)(?:은|는|이|가)\s+(?:(?:사용자|직접)\s+)?필수\s+입력\s+항목(?:이다|입니다)[.]?', sentence.strip())
             if not match:
                 continue
@@ -316,6 +302,7 @@ def automatic_input_issues(draft, window, segments):
     return issues
 
 
+# 변경한 후보에서 새로 생긴 사용자 입력 정책 충돌을 찾는다.
 def new_automatic_input_issues(before, after, window, segments):
     old = {issue_id(i) for i in automatic_input_issues(before, window, segments)}
     return [i for i in automatic_input_issues(after, window, segments) if issue_id(i) not in old]
@@ -336,8 +323,8 @@ def _row_quote(window, segments, first_ref, last_ref):
     return quote if review_segments(quote) == list(segments[first_ref:last_ref + 1]) else None
 
 
+# 공식 양식에서 유일하게 확인된 데이터 행의 비어 있는 필수 여부만 채운다.
 def preserve_explicit_data_required(draft, window, segments):
-    """Fill only missing booleans from a uniquely identified official data row."""
     from extraction.structured_contracts import StructuredField
 
     form = _form_evidence(window, segments)
@@ -364,8 +351,8 @@ def preserve_explicit_data_required(draft, window, segments):
     return draft.model_copy(update={'fields': [*draft.fields, *additions]}) if additions else draft
 
 
+# 조건부 필수 데이터의 필수 여부를 미정으로 유지하면서 원문 조건은 용도에 보존한다.
 def preserve_conditional_data_purpose(draft, window, segments):
-    """Keep an explicit row-local condition readable while required remains nullable."""
     form = _form_evidence(window, segments)
     if form is None:
         return draft
@@ -398,8 +385,8 @@ def preserve_conditional_data_purpose(draft, window, segments):
     return draft if fields == draft.fields else draft.model_copy(update={'fields': fields})
 
 
+# 현재 공식 양식의 데이터 행에서 명시적인 관련 기능 연결을 찾는다.
 def explicit_data_links(draft, window, segments):
-    """Return exact row-local link declarations from the current complete form."""
     form = _form_evidence(window, segments)
     if form is None:
         return {}
@@ -420,8 +407,7 @@ def explicit_data_links(draft, window, segments):
         if any(len(keys) != 1 or not keys[0] or _named(form.features, '기능명', feature) is None
                for feature, keys in zip(features, feature_keys)):
             continue
-        # The same relation text can occur in different rows or sections.
-        # Anchor the persisted quote in the entire labeled row prefix.
+        # 여러 행이나 섹션에 같은 관계 문구가 있을 수 있으므로 라벨을 포함한 행의 원문을 근거로 보존한다.
         quote = _row_quote(window, segments, name.ref, related.ref)
         if quote is None:
             continue
@@ -429,8 +415,8 @@ def explicit_data_links(draft, window, segments):
     return links
 
 
+# 판독한 연결을 해당 원문 인용과 함께 의미 검토 후보에 반영한다.
 def apply_explicit_data_links(draft, links):
-    """Materialize each declaration with its own quote before semantic review."""
     from extraction.structured_contracts import StructuredField
 
     replacements = {key: StructuredField(path=_DATA_LINK, local_key=key, feature_keys=list(keys), quotes=[quote])
@@ -440,8 +426,8 @@ def apply_explicit_data_links(draft, links):
     return draft.model_copy(update={'fields': fields})
 
 
+# 보호 중인 행에서 원문이 지정한 기능 연결이 빠지거나 바뀌었는지 확인한다.
 def changed_explicit_data_links(before, after, links):
-    """Report loss or mutation of an exact declaration on a protected row."""
     def fields(draft):
         return {f.local_key: f for f in draft.fields if f.path == _DATA_LINK}
 
@@ -461,8 +447,8 @@ def changed_explicit_data_links(before, after, links):
     return sorted(changed)
 
 
+# 원문 관계가 이미 정확히 반영된 범위의 누락 지적을 기각한다.
 def disproved_link_finding(issue, draft, state, links):
-    """A finding scoped solely to an exact, already represented relation is disproved."""
     locations = issue_locations(issue)
     if (issue.kind != 'relation' or len(locations) != 1
             or locations[0].path != _DATA_LINK or locations[0].action != 'upsert'):
@@ -492,8 +478,8 @@ def disproved_link_finding(issue, draft, state, links):
                and quote in f.quotes for f in draft.fields)
 
 
+# 검토가 끝난 원문 구간 전체를 완료 기준의 직접 근거로 사용한다.
 def exact_completion_quote(fact, segments):
-    """Use a complete audited source segment as literal evidence of its contents."""
     ref = fact['source_ref']
     if fact['disposition'] != 'required' or not 0 <= ref < len(segments):
         return None

@@ -40,8 +40,8 @@ _INITIAL_READ_COMMANDS = frozenset({'/state','/sources','/source','/questions','
                                    '/suggestions','/pending-inputs','/handoff','/document-status','/export','/brief'})
 _INITIAL_RETRY = re.compile(r'^(?:/retry-initial|최초\s*(?:요구사항|입력|TXT|문서|분석)\s*(?:을|를)?\s*(?:다시\s*(?:분석|검토|처리)\s*(?:해\s*(?:줘|주세요)|해줘|해주세요)|재분석\s*해\s*(?:줘|주세요)))[.!?。！？\s]*$',re.I)
 
+# 입력 한 건의 실제 전송, 기존 응답 재생, 제한에 따른 차단을 나눠 집계한다.
 def gpt_http_summary(events, *, initial_analysis):
-    """Summarize one input; count transmitted attempts separately from replays and blocks."""
     attempts, replayed = Counter(), Counter()
     blocks = []
     stage = 'unclassified'

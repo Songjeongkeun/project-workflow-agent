@@ -10,8 +10,8 @@ PROVIDER_ALIASES = {
     'gpt': OPERATING_PROVIDER, 'openai': OPERATING_PROVIDER,
 }
 
+# 비교 실험에 사용할 공급자 이름과 별칭을 해석한다.
 def selected_provider(provider: str | None = None) -> str:
-    """Resolve the legacy provider setting for comparison experiments."""
     name = (provider if provider is not None else os.getenv('LLM_PROVIDER', '')).strip().lower()
     if not name:
         name = 'claude'
@@ -21,6 +21,7 @@ def selected_provider(provider: str | None = None) -> str:
     raise ModelError(f'아직 연결되지 않은 모델 공급자: {name}', kind='request_rejected')
 
 
+# 운영 명령에 허용된 공급자 별칭인지 검사한다.
 def validate_operating_provider(provider: str | None) -> None:
     if provider is not None and PROVIDER_ALIASES.get(provider.strip().lower()) != OPERATING_PROVIDER:
         raise ModelError('운영 모드는 GPT-6 Luna로 고정돼 있어. 모델 비교에는 experiment.py를 사용해 줘.',

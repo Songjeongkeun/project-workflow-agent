@@ -1,4 +1,4 @@
-"""Diagnostic-only changes: no provider credentials or network calls."""
+# 진단 동작을 검증한다.
 import json
 import os
 import unittest

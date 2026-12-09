@@ -46,8 +46,8 @@ EXPLICIT_UNDECIDED_GUIDANCE = (
     '미정 항목과 별도로 명시된 필수 조건은 그대로 검토한다.'
 )
 
+# 원문에 명시된 미정 사실을 유지하고 완료 기준 승인과 구분한다.
 def normalize_explicit_undecided(result, payload, *, trace=None):
-    """Retain an explicit undecided source fact without approving a criterion."""
     source = payload.get('source_text')
     if not isinstance(source, str) or payload.get('classification_scope_review') or payload.get('classification_recheck'):
         return result

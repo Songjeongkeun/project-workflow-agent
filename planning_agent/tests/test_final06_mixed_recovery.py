@@ -1,4 +1,4 @@
-"""Replay FINAL06 decoded responses. No network or case-specific production code."""
+# 혼합 복구 동작을 검증한다.
 from copy import deepcopy
 from hashlib import sha256
 from pathlib import Path
@@ -78,8 +78,6 @@ class Replay:
 
     def structured_correct(self, p):
         if not self.pending or self.pending[0]['stage'] != 'correct':
-            # The remaining historical recheck concerns a DIFFERENT candidate.
-            # Do not feed it into this new path or invent a successful reply.
             self.followup = deepcopy(p)
             self.calls.append('unrecorded_followup')
             raise ModelError('recording ends before follow-up correction',kind='request_rejected')

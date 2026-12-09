@@ -1,4 +1,4 @@
-"""18.60: replay actual review/adjudication; subsequent responses are simulated."""
+# 원문 동작을 검증한다.
 import json
 from copy import deepcopy
 from hashlib import sha256
@@ -95,7 +95,6 @@ def test_real_replay_through_coordinator_and_independent_final_review(replay,bad
         if phase=='adjudicate':return r.audit
         if phase=='combined':
             if request['verification_kind']=='initial':return r.verdict
-            # The historical execution stopped before a patch. Final responses are mocked.
             v=r.verdict.model_copy(deep=True);v.issues=[];v.valid=True
             v.field_audit.supported=list(range(len(request['current_draft'])))
             return v

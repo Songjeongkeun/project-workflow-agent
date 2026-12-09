@@ -1,20 +1,13 @@
-"""GPT wire guidance for existing semantic contracts, without new decisions.
-
-Only literal list differences and the existing current_evidence eligibility
-rule are projected. No response, permission, business policy or verdict is
-rewritten here. All common validators still run on the original payload.
-"""
+# 공통 검증 규칙을 유지하면서 GPT 전송 형식에서 허용된 목록 차이와 근거 범위를 안내한다.
 from extraction.semantic_correction import exact_list_changes
 from core.requirement_semantics import COMPLETION_SCOPE_RULE
 
-# GPT-only clarification; preserve the original shared Claude/Gemini prompt text.
+# GPT에만 보충 설명을 제공하고 Claude와 Gemini의 공통 지침은 유지한다.
 _COMPLETION_DEFINITION_BOUNDARY = '데이터 사전의 필수 여부·자료형·허용 값 집합·출처·관계는 그 자체로 관련된 모든 기능의 완료 기준이 아니다. 원문이 해당 기능의 입력 성공·거절, 실제 저장값·상태 전이, 표시 또는 변경 차단을 직접 요구한 경우에는 그 기능의 검증 가능한 조건으로 보존한다. 화면 구성도 단순 화면/항목 정의와 특정 기능에 직접 귀속된 표시·입력·사용자 행동·화면 이동의 검증 조건을 구별한다. 다른 필드에 있다는 이유만으로 직접 귀속된 조건을 제외하지 않고, 관련 기능 목록만으로 모든 정의를 완료 기준으로 복제하지 않는다.'
 
 _COMPLETION_PATH = 'release_scope.features.done_criteria'
 
-# The former final-only relation rule is a single business policy for the
-# existing initial/final reviews, independent adjudication and correction.
-# Stage-specific receipt rules remain separate; no verdict or evidence changes.
+# 최초와 최종 검토, 독립 재판정, 수정에서 기능 관계의 기준을 공유한다. 단계별 증빙 규칙은 별도로 적용한다.
 _RELATION_POLICY = (
     '데이터 related_features는 원문의 데이터별 명시 관계를 우선 보존한다. 해당 행의 기존 원문 번호·인용을 먼저 확인한다. '
     '동일 화면에 표시된 데이터와 그 화면의 related_features를 기계적으로 교차 연결하지 않는다. '
@@ -66,8 +59,8 @@ _FINAL_ACCURACY = ('정확성 검토에서 missing_checks의 유일한 대상은
                    '이전 오류를 누락 목록으로 복사하거나 단순히 이전 판정만으로 현재 후보를 승인하지 않는다.')
 
 
+# 현재 입력에서 유효하고 중복되지 않은 검토 항목 ID 범위를 읽는다.
 def receipt_issue_ids(issues):
-    """Exact input scope; malformed and duplicate IDs are never guessed."""
     if not isinstance(issues, list):
         return None
     ids = []
@@ -81,14 +74,15 @@ def receipt_issue_ids(issues):
     return ids
 
 
+# 이전 이력의 범위를 섞지 않고, 현재 완전성 검토의 누락 ID만 얻는다.
 def final_accuracy_missing_ids(payload):
-    """Exact current coverage IDs; previous review history grants no response scope."""
     if (not isinstance(payload, dict) or payload.get('review_phase') != 'accuracy'
             or payload.get('verification_kind') != 'final'):
         return None
     return receipt_issue_ids(payload.get('missing_issues'))
 
 
+# 현재 검토에서 구조화한 근거를 반환해도 되는 지적 ID를 찾는다.
 def eligible_evidence_ids(issues):
     if receipt_issue_ids(issues) is None:
         return None
@@ -103,8 +97,8 @@ def eligible_evidence_ids(issues):
 
 
 
+# 원본 입력은 그대로 두고 공급자에게 보낼 자료와 지침을 구성한다.
 def guide_request(payload, task, contract, *, review):
-    """Return a wire-only projection; original payload and task are untouched."""
     if COMPLETION_SCOPE_RULE in task and _COMPLETION_DEFINITION_BOUNDARY not in task:
         task += "\n" + _COMPLETION_DEFINITION_BOUNDARY
     if not review and contract == 'InitialTypedPatch' and payload.get('repair_kind') == 'semantic':
@@ -133,8 +127,7 @@ def guide_request(payload, task, contract, *, review):
         if changes and 'gpt_exact_list_changes' not in payload:
             return dict(payload, gpt_exact_list_changes=changes), task + '\n' + _REVIEW + '\n' + _RECHECK
     if contract == 'AccuracyVerdict' and payload.get('review_phase') == 'accuracy' and payload.get('retry_field_indices'):
-        # The ordinary instruction requires every index. Only an exact missing
-        # receipt retry on the same candidate may return a partial audit.
+        # 일반 응답은 모든 번호를 포함한다. 같은 후보의 누락만 복구하는 재시도에 일부 검토 결과를 허용한다.
         scope = ('이번 호출은 이전 정확성 판정의 누락 번호 복구다. retry_field_indices의 번호만 field_audit에 반환한다. '
                  'issues는 해당 필드의 새 오류만 기록하고 issue_indices는 이번 응답의 0 기반 번호다. '
                  '기존 missing_checks는 Python이 보존하므로 []로 둔다. 다른 실제 오류 또는 기존 판정 변경이 필요하면 '

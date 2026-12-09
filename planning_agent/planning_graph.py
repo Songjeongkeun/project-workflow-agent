@@ -7,7 +7,7 @@ import re
 from core.planning_logic import Source, TurnResult
 from core.action_routing import plan_actions, classify_readonly_natural, slash_command_error
 from core.natural_commands import resolve_natural, proposal_snapshot
-from core.read_queries import query_spec, read_message, read_only_command
+from core.read_queries import query_spec, read_message, read_only_command, stored_read_spec
 from core.user_response import blocked_document_message, result_message, external_message, gpt_usage_limit_message
 from proposals.proposal_policy import explicit_recommendation
 from langgraph.graph import StateGraph, START, END
@@ -241,9 +241,17 @@ def build_planning_graph(processor):
             budget = data.get('budget') or RecoveryBudget()
             actions = data.get('actions')
             if actions is None:
+                from core.action_routing import command_for
+                local_read = None
+                if not data.get('before_registration') and data.get('source_name') is None:
+                    local_read = stored_read_spec(processor.template, data['original'], data['text'])
+                    if local_read and command_for(data['text']) not in (None, '@read'):
+                        local_read = None
                 semantic=(not data.get('before_registration') and data.get('source_name') is None and not data['text'].strip().startswith('/')
                           and callable(getattr(processor,'plan_request',None)))
-                if semantic:
+                if local_read:
+                    planned = [{'text': data['text'], 'command': '@read', 'query': local_read}]
+                elif semantic:
                     from core.request_planning import plan_request_actions
                     try:
                         if not callable(getattr(processor,'review_request',None)):

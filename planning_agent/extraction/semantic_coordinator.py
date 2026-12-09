@@ -70,7 +70,7 @@ def review_and_repair(processor, base, draft, trial, source, start, end, payload
     try:
         if form_completion_preserved:
             from extraction.form_completion import matches_form_completion
-            # Choose the exact audit from the first inspected draft, before semantic repairs.
+            # 의미 교정을 시작하기 전에 최초 검사를 통과한 초안에서 감사 경로를 결정한다.
             reviewer.completion_auditor.allow_form_completion = (
                 not base.cells and matches_form_completion(reviewer.window, processor.template.export(trial.state))
             )
@@ -156,10 +156,7 @@ def review_and_repair(processor, base, draft, trial, source, start, end, payload
             changes = actual_changes(draft, next_draft)
             if not changes:
                 return trial, [*notes(verdict), '의미 교정에서 실제 변경이 없어.']
-            # A previously rejected exact candidate under the same accepted draft
-            # and verdict cannot make progress merely by changing the error wording.
-            # This is a stop condition, never a cached approval. Explicit independent
-            # dispute checks below remain available for the first rejection.
+            # 같은 초안과 판정에서 이미 거절된 후보는 오류 문구만 바뀌어서는 채택하지 않는다. 첫 거절 때는 별도 이견 검사를 허용한다.
             if independent and any(next_draft == prior for prior in rejected_candidates):
                 if trace:
                     trace('structured_semantic_patch_rejected', {'reason': 'repeated_rejected_candidate',
@@ -184,10 +181,7 @@ def review_and_repair(processor, base, draft, trial, source, start, end, payload
         if not checked.valid and not checked.issues:
             return trial, [*notes(verdict), '교정 후 의미 검토를 완료하지 못했어.']
         bad = change_errors(checked, next_draft, changes)
-        # A second independent check may resolve a disputed append without
-        # interpreting free-form review prose as a machine-verifiable verdict.
-        # The same candidate (or a strictly smaller, exact-item candidate) is
-        # checked again; no issue is silently dropped or approved here.
+        # 독립 검토로 문제가 된 추가 내용을 다시 확인한다. 검토 문장의 해석만으로 문제를 해결 처리하지 않고, 같은 후보나 정확히 좁힌 후보를 다시 검사한다.
         if bad and independent and budget.review_remaining > 0:
             touched = {(c['path'], c['local_key']) for c in changes}
             appends = independent_completion_appends(draft, next_draft, touched)
@@ -221,9 +215,7 @@ def review_and_repair(processor, base, draft, trial, source, start, end, payload
         if bad:
             rejected_draft = next_draft
             reviewer.ledger = prior_ledger
-            # A source classification independently revised on the rejected
-            # candidate is still about the same source and feature identities.
-            # Do not retry the obsolete instruction against the accepted draft.
+            # 독립 재분류의 원문과 기능 식별자가 같다면 이미 폐기한 교정 지시를 채택된 초안에 다시 적용하지 않는다.
             revised_prior = reviewer.reconcile_prior_classification(verdict, trial, draft)
             if revised_prior is not verdict:
                 verdict = revised_prior

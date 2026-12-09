@@ -1,4 +1,4 @@
-"""Exercise the actual GPT adapter and common candidate construction, no API."""
+# 범위별 교정 계약 동작을 검증한다.
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -164,9 +164,6 @@ def recorded_wire():
 
 
 def test_recorded_final07_conflicting_response_and_actual_retry_through_gpt_adapter(recorded_wire):
-    # The raw replies are historical. The second request scope is derived from
-    # the five distinct permitted criterion targets, not claimed to be a saved
-    # copy of the entire historical request.
     wire,recorded=recorded_wire
     t=Template(ROOT/'templates/planning-template.json')
     p=dict(fields=t.fields,identities=IDENTITIES,repair_kind='semantic',
@@ -174,8 +171,6 @@ def test_recorded_final07_conflicting_response_and_actual_retry_through_gpt_adap
         repair_targets=[x for x in wire['first_targets'] if x['path']==CRITERIA])
     raw_duplicate,raw_retry=[r['response'] for r in wire['records'][1:]]
     assert wire['records'][1]['line']==104 and wire['records'][2]['line']==114
-    # Previously the unrestricted wire contract accepted the conflicting
-    # target and only the subsequent common patch validation rejected it.
     _,legacy=typed_contract(t.fields,IDENTITIES,indexed=True)
     assert legacy.model_validate(raw_duplicate)
     client=Client(*(response(json.dumps(raw,ensure_ascii=False)) for raw in (raw_duplicate,raw_retry)))
@@ -190,8 +185,6 @@ def test_recorded_final07_conflicting_response_and_actual_retry_through_gpt_adap
     assert budget.remaining==3 and budget.correction_response_remaining==1
 
 
-# Import the existing verified test fixture; this integrates the actual GPT
-# correction wire contract into the already established simulated final flow.
 from tests.test_final07_structure_recovery import recorded
 
 
@@ -214,14 +207,10 @@ def test_scoped_contract_through_final07_full_simulated_handoff_and_documents(re
         def structured_correct(self,p):
             expected=super().structured_correct(p)
             if not self.followup_requests:
-                # Exact raw response line 73, not reconstructed from the target.
                 raw=wire['records'][0]['response']
                 assert {tuple((t['path'],t['local_key'],t['action'])) for t in p['repair_targets']}=={
                     tuple((t['path'],t['local_key'],t['action'])) for t in wire['first_targets']}
             else:
-                # No recorded follow-up exists for the new partial candidate.
-                # Serialize the explicitly simulated correction using the common
-                # object format and exercise the real GPT response parser.
                 assert not expected.remove
                 raw={'remove':[],'upsert':from_draft(StructuredDraft(fields=expected.upsert)).model_dump(mode='json')}
             client=Client(response(json.dumps(raw,ensure_ascii=False)))

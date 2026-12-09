@@ -1,6 +1,4 @@
-"""FINAL07 recorded prefix + explicitly simulated final review, then real document IO.
-No real provider requests. Successful receipts exercise the gate, not LLM accuracy.
-"""
+# 문서 처리 흐름 동작을 검증한다.
 import json
 import re
 import unicodedata
@@ -20,9 +18,6 @@ from proposals.proposal_flow import handoff_status, record_source_review
 from document.document_flow import document_paths, document_status, generate_document
 from tests.test_final07_structure_recovery import recorded, FollowupReplay
 
-# Test-only evidence mapping: source reference -> feature number -> exact criterion
-# indices in the 39-item candidate. The existing receipt also retains its bindings.
-# These are human-specified hypothetical reviewer decisions, not recorded replies.
 BINDINGS = {
     23: {1: [5]}, 37: {3: [3]}, 44: {4: [3]}, 51: {5: [3]},
     75: {1: [6]}, 76: {1: [6]}, 77: {1: [7]}, 78: {1: [7]},
@@ -55,9 +50,6 @@ class FinalReviewSimulation(FollowupReplay):
         if self.final_outcome == 'review_failure':
             raise ModelError('simulated unavailable final reviewer', kind='request_rejected')
         if phase == 'coverage':
-            # All original represented locations must still be checked by production
-            # validators. Original coverage had no missing issues. This is a
-            # simulated fresh decision, not replaying a historical final response.
             raw = deepcopy(self.x.f['replies'][0]['response'])
             assert raw['valid'] and not raw['issues']
             return REVIEW_SCHEMAS[phase].model_validate(raw)
@@ -104,7 +96,6 @@ def run_final(case, outcome):
     events = []
     result = ingest_initial(processor, original, case.text, 'equipment.txt',
                             budget=RecoveryBudget(), trace=lambda e,d:events.append((e,d)))
-    # Same production verification recording function used by Project.persist_action.
     record_source_review(case.t, original, result)
     return SimpleNamespace(result=result, processor=processor, model=model, events=events)
 
@@ -125,9 +116,6 @@ def assert_verified(case, run):
 
 
 
-# The original says the authentication mechanism is undecided, not that its
-# selection has been explicitly deferred to implementation. Never turn that
-# into an automatic deferral. Simulate a separate, explicit user decision.
 DEFER = '구체적인 인증 연동 방식은 개발 단계에서 결정하며 현재 기획에서는 미정으로 남긴다.'
 
 
@@ -173,17 +161,11 @@ def confirm_deferral(case, run, *, approved=True):
 
 
 def _pdf_normalize(value):
-    # PDF line wrapping can split a Korean word, but no visible characters
-    # (including punctuation, digits and negations) may be discarded.
     return re.sub(r'\s+', '', unicodedata.normalize('NFC', value or ''))
 
 
+# 전체 문서의 부분 문자열 대신 기능별 완료 기준 셀 전체를 대조한다.
 def _assert_criteria_tables(tables, features):
-    """Compare entire criterion cells per feature, not substrings of all pages.
-
-    A blank ID at the first data row of the immediately following page is
-    the continuation of a split table row. Table headers are never content.
-    """
     expected = {
         f['id']: _pdf_normalize(''.join(f['done_criteria'])) for f in features
     }
@@ -223,8 +205,6 @@ def _assert_criteria_tables(tables, features):
 
 
 def assert_pdf_criteria(pdf, doc):
-    # Geometry-aware extraction is required for this integration test. A
-    # missing reader must not silently count as a successful content check.
     try:
         import pymupdf
     except ImportError:
@@ -262,13 +242,11 @@ def assert_documents(path, doc):
 def test_final07_final_receipts_and_real_documents(recorded,tmp_path):
     run = run_final(recorded,'success')
     assert_verified(recorded,run)
-    # An unsigned or invalid technology decision must not unblock the document.
     confirm_deferral(recorded,run,approved=False)
     state = confirm_deferral(recorded,run)
     doc = recorded.t.export(state)
     path = tmp_path/'FINAL07_SIM_requirements.json'
     path.write_text(json.dumps(doc,ensure_ascii=False),encoding='utf8')
-    # No graph shim: this tests the actual handoff check and document service.
     assert handoff_status(recorded.t,state)['status'] == 'ready'
     generate_document(path)
     assert_documents(path,doc)
@@ -298,8 +276,6 @@ def test_final07_actual_document_graph_when_installed(recorded,tmp_path):
     assert not any(p.exists() for p in document_paths(path))
     invoke_document_graph(run.processor,state,path)
     assert_documents(path,doc)
-    # Independently confirm graph blocks a verified-looking JSON when state
-    # actually failed final review, and leaves the existing document intact.
     before = [p.read_bytes() for p in document_paths(path)]
     blocked=run_final(recorded,'review_failure')
     with pytest.raises(ValueError):

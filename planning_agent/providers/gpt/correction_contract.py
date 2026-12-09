@@ -1,9 +1,4 @@
-"""Request-scoped GPT semantic patch contract; common evidence checks still run.
-
-Use the existing object patch wire format.  Only authorized (path, row, action)
-combinations are representable.  Repeated slots are rejected locally, even in
-schema-guided mode.  This does not decide which value belongs to a source fact.
-"""
+# 이미 허용된 경로·행·작업 조합만 GPT 교정 응답에 담도록 제약하고 공통 근거 검사를 유지한다.
 from functools import lru_cache
 from typing import ClassVar, Literal, Union
 
@@ -22,12 +17,11 @@ class _UniqueSlotsPatch(ObjectPatch):
     section_groups: ClassVar[frozenset[str]] = frozenset()
     row_groups: ClassVar[frozenset[str]] = frozenset()
 
+    # 기존 응답 계약이 허용하는 비어 있는 그룹을 정리한다.
     @model_validator(mode='before')
     @classmethod
     def omit_empty_groups(cls, data):
-        # Older valid GPT responses sometimes contain empty, known object groups.
-        # They never represented a change in to_draft. Preserve that compatibility
-        # without accepting any unauthorized fact or unknown group.
+        # 기존 GPT 응답의 알려진 빈 그룹은 변경을 뜻하지 않으므로 허용한다. 알 수 없는 그룹과 권한 밖의 값은 제한한다.
         if not isinstance(data, dict) or not isinstance(data.get('upsert'), dict):
             return data
         upsert = data['upsert']
@@ -48,6 +42,7 @@ class _UniqueSlotsPatch(ObjectPatch):
             cleaned[name] = [item for item in items if not empty_known(item)]
         return dict(data, upsert=cleaned)
 
+    # 실제 교정 작업에 같은 슬롯이 중복 지정됐는지 확인한다.
     @model_validator(mode='after')
     def unique_slots(self):
         seen = set()
@@ -66,8 +61,7 @@ class _UniqueSlotsPatch(ObjectPatch):
                 if slot in removed:
                     raise PydanticCustomError('duplicate_semantic_remove_target', 'Repeated semantic removal target')
                 removed.add(slot)
-        # A common, explicitly authorized null-clear may be represented by
-        # removal or upsert. Existing canonicalization owns their interaction.
+        # 승인된 널 초기화는 삭제 또는 값 반영으로 표현할 수 있다. 충돌은 기존 표준화 규칙으로 조정한다.
         return self
 
 
@@ -111,8 +105,7 @@ def _contract(fields, identities, targets):
 
     draft = create_model('ScopedSemanticDraft', __base__=ObjectDraft,
         sections=array(sections, Section), rows=array(rows, Record))
-    # Keep the existing contract name so transport, guidance and diagnostics
-    # continue to use their existing semantic patch paths.
+    # 전송·지침·진단이 기존 의미 교정 경로를 사용하도록 계약 이름을 유지한다.
     result = create_model('InitialTypedPatch', __base__=_UniqueSlotsPatch,
         upsert=(draft, ...), remove=array(removals, Removal))
     groups = {path.rpartition('.')[0] for path in kinds}
@@ -121,8 +114,8 @@ def _contract(fields, identities, targets):
     return result
 
 
+# 공통 교정 계획이 실제로 허용한 범위에서 전송용 응답 스키마를 만든다.
 def scoped_patch_contract(payload):
-    """Build from the actual common permission plan, not labels or public IDs."""
     fields, identities = payload['fields'], payload['identities']
     kinds = {p: info['type'] if isinstance(info, dict) else info for p, info in fields.items()
              if p not in SYSTEM_OWNED_PATHS}

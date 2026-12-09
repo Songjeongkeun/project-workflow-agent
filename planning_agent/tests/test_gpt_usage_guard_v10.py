@@ -1,4 +1,4 @@
-"""Opt-in GPT spending guard: real wire/runtime/validation, controlled HTTP only."""
+# 사용량 제한 동작을 검증한다.
 import json
 from copy import deepcopy
 from types import SimpleNamespace as NS
@@ -171,7 +171,6 @@ def test_two_pending_reservations_count_toward_limit():
     assert error_kind(lambda:g.reserve(c))==BUDGET_ERROR
     g.settle(a,{'total_tokens':10});g.settle(b,{'total_tokens':20})
     assert g.snapshot()['accounted_tokens']==30
-    # Even after available headroom returns, a blocked runtime stays blocked.
     assert error_kind(lambda:g.reserve(c))==BUDGET_ERROR
 
 
@@ -268,7 +267,6 @@ def test_candidate_validation_retry_counts_both_responses():
 
 def test_output_length_recovery_reserves_larger_request_before_http():
     c=Client(response(status='incomplete',reason='max_output_tokens'),response());r,g=guarded(c,max_total_tokens=50000)
-    # First request fits; recovery's expanded output allowance does not.
     assert error_kind(lambda:run(r))==BUDGET_ERROR
     assert len(c.calls)==1 and g.snapshot()['reported_total_tokens']==150
     assert g.snapshot()['blocked_reason']=='estimated_token_limit'
@@ -311,8 +309,6 @@ def test_resume_replays_do_not_count_as_new_requests(tmp_path):
 
 
 def test_initial_project_stops_and_reopens_without_losing_state(tmp_path,monkeypatch):
-    # Real registration, ingestion, verification, commit and replay. The
-    # graph invocation boundary and HTTP are controlled, as in v1's resume test.
     validated=[];fake_graph(monkeypatch,validated=validated)
     doc=upload(tmp_path,filled());root=tmp_path/'project'
     c=Client(response(model_draft().model_dump_json()));p=project_at(root,c)
@@ -352,7 +348,6 @@ def test_turn_budget_stop_preserves_existing_requirements():
     assert result.state.model_dump(mode='json')==original and state.model_dump(mode='json')==original
     assert result.state.cells[key].value==criteria and len(client.calls)==2
     assert g.snapshot()['blocked_reason']=='http_attempt_limit'
-    # A fresh, explicitly authorized execution can complete the same request.
     runtime,g=guarded(client,max_http_attempts=20)
     retry=process_turn(processor,ProjectState.model_validate(original),texts['addition'],budget=RecoveryBudget(5),request_plan_verified=True)
     assert retry.request_verified and not retry.input_rejected, retry.reviews

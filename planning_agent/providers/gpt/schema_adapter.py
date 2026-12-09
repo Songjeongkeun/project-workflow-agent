@@ -1,12 +1,4 @@
-"""Conservative Responses API structured-output adapter.
-
-Strict native output requires a closed object and all of its keys required.
-Small nested optional objects can be represented exactly by a union of closed
-objects. Larger or root-level optional objects use the full original schema
-in JSON-object mode. No optional value is silently changed to null or required.
-The completion review has a separately audited wire-only explicit empty list
-requirement; the original business model and local parsing remain unchanged.
-"""
+# 엄격한 구조화 출력이 선택 필드의 존재 의미를 유지할 수 있을 때만 적용하고, 그 밖에는 원본 스키마를 안내한다.
 from dataclasses import dataclass
 from itertools import combinations
 import json
@@ -20,6 +12,7 @@ class SchemaPlan:
     native: dict | None
     reason: str
 
+    # 선택된 GPT 전송 스키마 모드를 반환한다.
     @property
     def mode(self):
         return 'native_json_schema' if self.native is not None else 'schema_guided_json'
@@ -29,6 +22,7 @@ class UnsupportedSchema(ValueError):
     pass
 
 
+# 스키마를 전송 지침에 넣을 JSON 문자열로 변환한다.
 def schema_json(value):
     return json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(',', ':'))
 
@@ -39,7 +33,7 @@ _SUPPORTED = frozenset({'type', 'properties', 'required', 'additionalProperties'
     'exclusiveMaximum', 'multipleOf', 'minItems', 'maxItems', 'pattern', 'format'})
 _TYPES = frozenset({'object', 'array', 'string', 'integer', 'number', 'boolean', 'null'})
 _FORMATS = frozenset({'date-time', 'time', 'date', 'duration', 'email', 'hostname', 'ipv4', 'ipv6', 'uuid'})
-# Local conservative limits, not advertised service limits.
+# 공급자 공시 한도와 별도로 보수적인 로컬 상한을 둔다.
 _MAX_BYTES = 65536
 _MAX_NODES = 6000
 _MAX_OBJECT_DEPTH = 10
@@ -53,7 +47,7 @@ def _convert(node, *, root=False):
     out = {}
     for key, value in node.items():
         if key in ('title', 'default'):
-            # The original local parser still owns defaults and omission semantics.
+            # 기본값과 필드 생략 여부는 기존 로컬 파서에서 처리한다.
             continue
         if key == '$defs':
             if not root or not isinstance(value, dict):
@@ -92,7 +86,7 @@ def _convert(node, *, root=False):
         else:
             out[key] = value
     if '$ref' in out:
-        # Avoid unsupported reference siblings, while preserving field guidance.
+        # 필드 설명은 보존하면서 참조와 나란히 둘 수 없는 속성을 피한다.
         if set(out) == {'$ref', 'description'}:
             return {'anyOf': [{'$ref': out['$ref']}], 'description': out['description']}
         if set(out) != {'$ref'}:
@@ -111,8 +105,7 @@ def _convert(node, *, root=False):
         if optional:
             if root or len(optional) > _MAX_OPTIONALS or set(out) - {'type','properties','required','additionalProperties','description'}:
                 raise UnsupportedSchema('optional_presence_preserved_by_guided_mode')
-            # Each branch has exactly its original set of present properties.
-            # This preserves omitted vs null vs empty, and model_fields_set.
+            # 분기마다 실제 존재하는 원래 속성 집합을 유지해 생략, 널, 빈 값의 차이를 보존한다.
             variants = []
             for count in range(len(optional) + 1):
                 for subset in combinations(optional, count):
@@ -164,11 +157,12 @@ def _check_graph(root):
         if 'items' in node:
             walk(node['items'], depth, ancestors)
     walk(root, 0, set())
-    # Also inspect unused definitions; the server compiles the whole schema.
+    # 서버는 정의 전체를 검사하므로 현재 사용하지 않는 정의도 확인한다.
     for key, child in refs.items():
         walk(child, 0, {key})
 
 
+# 공급자가 지원하는 엄격한 스키마 또는 안내 형식을 선택한다.
 def prepare_schema(schema, mode='auto'):
     original = compact_schema(schema)
     if mode == 'guided':
@@ -183,13 +177,8 @@ def prepare_schema(schema, mode='auto'):
         return SchemaPlan(original, None, str(exc))
 
 
+# 공통 검증기가 허용한 오류 ID와 판정 범위를 전송 스키마에 적용한다.
 def _issue_audit_plan(schema, payload, mode):
-    """Constrain only a rule the common assessment validator already enforces.
-
-    Native branches are disjoint by issue_id and decision. An unsupported
-    server schema still falls back to the original Pydantic schema and guided
-    instructions; no local business rule or parser is relaxed.
-    """
     from copy import deepcopy
     from providers.gpt.contract_guidance import eligible_evidence_ids
     issues = payload.get('proposed_issues')
@@ -228,13 +217,8 @@ def _issue_audit_plan(schema, payload, mode):
     return SchemaPlan(compact_schema(schema), plan.native, 'issue_audit_current_evidence_scope')
 
 
+# 현재 정확성 검토에 허용된 필드와 누락 확인 범위를 전송 스키마에 반영한다.
 def _accuracy_plan(schema, payload, mode):
-    """Expose the existing accuracy validator's exact missing-check and field scope.
-
-    Only the wire schema is narrowed. Keep the original common parser and all
-    local validators. Native mode requires the audit object only when the
-    current request already requires it; otherwise keep optional presence.
-    """
     from copy import deepcopy
     from providers.gpt.contract_guidance import final_accuracy_missing_ids, receipt_issue_ids
     ids = final_accuracy_missing_ids(payload)
@@ -265,12 +249,11 @@ def _accuracy_plan(schema, payload, mode):
         audit = wire['properties']['field_audit']
         if audit.get('anyOf') != [{'$ref': '#/$defs/FieldAudit'}, {'type': 'null'}]:
             return None
-        # field_audit_errors already rejects null or absent in this case.
+        # 이 경우 공통 필드 검사에서도 비어 있거나 누락된 응답을 거절한다.
         wire['properties']['field_audit'] = {'$ref': '#/$defs/FieldAudit'}
         wire['required'].append('field_audit')
         if indexed:
-            # Mirror the existing local index validator, not a new semantic rule.
-            # Missing or duplicate indices still fail the original full audit.
+            # 전송 스키마에 기존 인덱스 검증 규칙을 반영한다. 누락과 중복은 공통 검사에서도 차단한다.
             defs = wire['$defs']
             indices = [defs['FieldAudit']['properties']['supported']['items'],
                        defs['FieldProblemReceipt']['properties']['field_index'],
@@ -283,12 +266,8 @@ def _accuracy_plan(schema, payload, mode):
     return SchemaPlan(plan.original, plan.native, reason if plan.native is not None else plan.reason)
 
 
+# 각 결과의 허용 ID와 개수를 제한한다. 중복, 근거, 상태와 실제 변경은 공통 검증기에서 확인한다.
 def _scope_issue_receipts(wire, field, definition, ids):
-    """Mirror a common validator's exact receipt count and allowed ID scope.
-
-    JSON Schema cannot guarantee distinct object IDs; the common validator still
-    checks uniqueness, evidence, status, and every actual change.
-    """
     checks = wire.get('properties', {}).get(field, {})
     iid = wire.get('$defs', {}).get(definition, {}).get('properties', {}).get('issue_id', {})
     if (checks.get('type') != 'array' or checks.get('items') != {'$ref': '#/$defs/' + definition}
@@ -315,13 +294,8 @@ def _recheck_plan(schema, payload, mode):
     return SchemaPlan(plan.original, plan.native, 'recheck_issue_scope' if plan.native is not None else plan.reason)
 
 
+# 기존 선택 필드 의미와 파서를 유지하면서 요청 범위에 맞는 GPT 스키마를 만든다.
 def prepare_contract_schema(contract, mode='auto', *, payload=None):
-    """Apply narrowly scoped GPT wire constraints for existing contracts.
-
-    The common model deliberately defaults that list to empty; no business code
-    distinguishes its absence from an empty list. Other optional fields retain
-    their original presence semantics. The original local parser is unchanged.
-    """
     schema = contract.model_json_schema()
     if contract.__name__ == 'RecheckVerdict':
         from extraction.structured_contracts import RecheckVerdict

@@ -1,4 +1,4 @@
-"""Acceptance-role coverage: source evidence, many-to-many and safe repairs."""
+# 완료 기준 반영 여부 동작을 검증한다.
 from copy import deepcopy
 from pathlib import Path
 from types import SimpleNamespace

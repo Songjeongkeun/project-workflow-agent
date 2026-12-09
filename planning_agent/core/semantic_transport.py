@@ -27,6 +27,7 @@ def supports_semantic_transport(payload, contract, *, review):
             and isinstance(payload.get('previous_draft'), dict))
 
 
+# 전송 중 공유한 값을 원래 입력 위치에 복원한다.
 def expand_semantic_payload(wire):
     if wire.get('transport_format') != FORMAT:
         return deepcopy(wire)
@@ -67,8 +68,8 @@ SOURCE_INSTRUCTION = (
 )
 
 
+# 전송 형식에서 원문과 기존 의미 검토용 값 참조를 정확하게 복원한다.
 def expand_recheck_source(wire):
-    """Restore the exact source and the existing semantic value references."""
     restored = expand_shared_values(wire['payload'], wire['shared_values']) if wire['shared_values'] else deepcopy(wire['payload'])
     gaps = wire['source_gaps']
     segments = restored['source_segments']
@@ -76,8 +77,8 @@ def expand_recheck_source(wire):
     return restored
 
 
+# 번호가 붙은 원문 구간이 완전할 때 중복 전송을 줄인다.
 def compact_recheck_source(payload, wire, instruction):
-    """Avoid sending two copies of the source when numbered spans are complete."""
     from core.planning_logic import review_segments
 
     source = payload.get('source_text')
@@ -105,7 +106,7 @@ def compact_recheck_source(payload, wire, instruction):
     del body['source_text']
     compact = {'transport_format': SOURCE_FORMAT, 'payload': body, 'source_gaps': gaps,
                'shared_values': wire['shared_values'] if shared else []}
-    # Existing semantic instructions apply to the reconstructed payload and its value table.
+    # 복원한 입력과 값 참조 표에 기존 의미 검토 지침을 적용한다.
     shared_guidance = instruction.removeprefix('입력 전송 형식 semantic_values_v1: ')
     guidance = SOURCE_INSTRUCTION + ('\n' + shared_guidance if shared else '')
     old_bytes = len(_key(wire).encode('utf-8')) + (len(instruction.encode('utf-8')) if wire is not payload else 0)

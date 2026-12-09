@@ -1,4 +1,4 @@
-"""Chat question visibility, clarification, and answer acknowledgements."""
+# 대화 질문 처리 흐름 동작을 검증한다.
 
 import pytest
 from unittest.mock import patch

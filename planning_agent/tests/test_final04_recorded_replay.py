@@ -1,11 +1,4 @@
-"""FINAL04 decoded recording replay and isolated historical candidate checks.
-
-The old run uses 20 responses, with merged extraction and reconstructed
-completion inventory. New requests cannot consume a mismatched response.
-A full historical accuracy response on the new partial-retry request is
-explicitly a counterfactual, permitted by the new full-response fallback.
-No real API calls. Not a test of the historical provider wire payloads.
-"""
+# 기록된 재생 동작을 검증한다.
 import hashlib
 import json
 from copy import deepcopy
@@ -38,7 +31,7 @@ def case():
 
 
 class NewRequest(BaseException):
-    """Stop outside the production recovery loop: no matching recorded reply."""
+    """기록에 일치하는 응답이 없을 때 재생 전용 테스트의 실행을 멈춘다."""
 
 
 class Replay:
@@ -182,9 +175,6 @@ def test_final04_last_candidate_preserves_all_original_criteria(case, final_cand
     assert [len(f['done_criteria']) for f in after] == [10,5,8,7,6]
     assert all(new['done_criteria'][:len(old['done_criteria'])] == old['done_criteria'] for old,new in zip(before,after,strict=True))
     assert after[0]['done_criteria'][-1] == '직원은 등록된 장비 목록에서 장비 코드를 선택한다.'
-    # The remaining historical gap and only its matching receipt. Filtering
-    # the three already-adjudicated findings is an explicit hypothetical reply,
-    # not a new recorded review or proof of a final successful full review.
     issue = SemanticIssue.model_validate(case.f['prior_final_issues'][-1])
     raw = review_reply(case, 185, RecheckVerdict)
     resolved = [x for x in raw.issue_checks if x.status == 'resolved']

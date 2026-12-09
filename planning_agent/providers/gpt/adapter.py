@@ -11,6 +11,7 @@ class GPTExtractor(IndependentReviewExtractor):
     def __init__(self, settings=None):
         self._settings = settings
 
+    # GPT 요청 실행기를 필요할 때 생성한다.
     @cached_property
     def runtime(self):
         return GPTRuntime(self._settings)
