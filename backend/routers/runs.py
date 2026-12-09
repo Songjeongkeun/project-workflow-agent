@@ -1,5 +1,6 @@
 """3.5 실행: 상태, 범위 확인, 다시 시도, 목록, 기록, 재배포."""
 
+import threading
 from pathlib import Path
 from typing import Literal
 
@@ -10,7 +11,7 @@ from pydantic import BaseModel
 import config
 from agents import AGENTS
 from db import fetch_all, fetch_one, get_connection, update
-from services import agent_screen, artifacts, controller, jobs, members, publish, sessions, views
+from services import agent_screen, artifacts, controller, jobs, members, planning, publish, sessions, views
 
 
 router = APIRouter(prefix="/api", tags=["runs"])
@@ -36,13 +37,24 @@ def run_status(pid: int, request: Request):
 # ── 에이전트 화면 ─────────────────────────────────────────
 
 
+MAX_SAY = 1000  # A03 요청·A04 질문 한 번의 글자 수. 둘 다 그대로 모델 입력에 들어가 비용이 된다
+
+
 class SayRequest(BaseModel):
     body: str
 
     def text(self) -> str:
-        if not self.body.strip():
+        text = self.body.strip()
+        if not text:
             raise HTTPException(status_code=400, detail="내용을 입력해 주세요.")
-        return self.body.strip()
+        if len(text) > MAX_SAY:
+            raise HTTPException(status_code=400, detail=f"{MAX_SAY:,}자 이내로 써 주세요.")
+        return text
+
+
+# 답을 기다리는 A04 질문이 있는 프로젝트. 한 프로젝트에서는 한 번에 하나만 묻는다 (중복 클릭, 동시 질문)
+_asking: set[int] = set()
+_asking_lock = threading.Lock()
 
 
 def _latest_run(conn, pid: int) -> dict:
@@ -77,17 +89,29 @@ def ask_developer(pid: int, body: SayRequest, request: Request):
 
 @router.post("/projects/{pid}/agents/A04/messages")
 def ask_tester(pid: int, body: SayRequest, request: Request):
-    """검사 결과에 대한 질문. A04가 검사 기록을 보고 답한다."""
+    """검사 결과에 대한 질문. A04가 검사 기록을 보고 답한다 (유료 모델 호출).
+
+    개발·배포 담당만 묻는다 ("다시 검사"와 같은 기준). 다른 역할은 화면과 지난 대화를 보기만 한다.
+    """
     text = body.text()
     with get_connection() as conn:
         user = sessions.get_login_user(conn, request)
-        project, _ = members.project_access(conn, pid, user)
+        project, roles = members.project_access(conn, pid, user)
+        if not {"developer", "deployer"} & set(roles):
+            raise HTTPException(status_code=403, detail="개발이나 배포 담당만 질문할 수 있습니다.")
         run = _latest_run(conn, pid)
         report = agent_screen.test_report(conn, project, run)
+    with _asking_lock:
+        if pid in _asking:
+            raise HTTPException(status_code=409, detail="앞 질문에 답하는 중입니다. 답이 온 뒤에 물어봐 주세요.")
+        _asking.add(pid)
     try:
         answer = AGENTS["answer"](text, report)  # 에이전트는 DB 연결 밖에서 부른다
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"답을 받지 못했습니다. {e}") from None
+    finally:
+        with _asking_lock:
+            _asking.discard(pid)
     with get_connection() as conn:
         agent_screen.say(conn, pid, run["id"], "A04", user["id"], text)
         agent_screen.say(conn, pid, run["id"], "A04", None, answer)
@@ -114,7 +138,7 @@ class OverrideRequest(BaseModel):
 
 @router.post("/projects/{pid}/agents/A04/override")
 def override_test(pid: int, body: OverrideRequest, request: Request):
-    """실패한 완료 조건을 개발 담당이 직접 확인하고 통과로 본다. 필수 조건이 모두 통과가 되면 실행을 이어 간다."""
+    """실패한 완료 조건을 개발 담당이 직접 확인하고 통과로 본다. 실행은 멈춘 그대로이고, ready면 확정할 수 있다."""
     reason = body.reason.strip()[:500]
     if not reason:
         raise HTTPException(status_code=400, detail="확인한 내용을 적어 주세요.")
@@ -122,12 +146,23 @@ def override_test(pid: int, body: OverrideRequest, request: Request):
         user = sessions.get_login_user(conn, request)
         members.project_access(conn, pid, user)
         run = _latest_run(conn, pid)
-        resumed = controller.override_test(conn, run, user["id"], body.ac_id, reason)
+        ready = controller.override_test(conn, run, user["id"], body.ac_id, reason)
         agent_screen.say(conn, pid, run["id"], "A04", user["id"], f"{body.ac_id}을 직접 확인하고 통과로 바꿨습니다. {reason}")
-    if resumed:
-        publish.publish(pid, "A04", run["id"])  # 검사한 커밋을 A04 브랜치에 올린다
-        jobs.submit_run(run["id"])
-    return {"resumed": resumed}
+    return {"ready": ready}
+
+
+@router.post("/projects/{pid}/agents/A04/confirm")
+def confirm_tests(pid: int, request: Request):
+    """사람이 직접 확인한 것까지 쳐서 필수 완료 조건이 모두 통과면 검사 결과를 확정하고 실행을 이어 간다."""
+    with get_connection() as conn:
+        user = sessions.get_login_user(conn, request)
+        members.project_access(conn, pid, user)
+        run = _latest_run(conn, pid)
+        controller.confirm_tests(conn, run, user["id"])
+        agent_screen.say(conn, pid, run["id"], "A04", user["id"], "검사 결과를 확정했습니다.")
+    publish.publish(pid, "A04", run["id"])  # 검사한 커밋을 A04 브랜치에 올린다
+    jobs.submit_run(run["id"])
+    return {"resumed": True}
 
 
 @router.post("/projects/{pid}/remind", status_code=202)
@@ -321,5 +356,6 @@ def redeploy(rid: int, request: Request):
     with get_connection() as conn:
         user = sessions.get_login_user(conn, request)
         run = _run_for_member(conn, rid, user)
+        planning.require_no_change(conn, run["project_id"], "다시 배포할")
         new_run_id, approval_id = controller.redeploy(conn, run, user["id"])
         return {"run_id": new_run_id, "approval_id": approval_id}

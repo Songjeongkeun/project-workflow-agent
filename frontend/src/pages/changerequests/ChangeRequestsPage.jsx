@@ -50,6 +50,8 @@ export default function ChangeRequestsPage() {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState("");
+  // 변경 요청은 기획서를 바꾸는 일이라 기획 담당만 등록한다 (서버도 같은 검사를 한다)
+  const canRegister = project.roles.includes("planner");
 
   const closeDialog = () => {
     setWriting(false);
@@ -81,11 +83,15 @@ export default function ChangeRequestsPage() {
       <PageTitle
         title="변경 요청"
         sub="기획 변경의 차이와 다시 확인할 범위를 검토합니다."
-        actions={<Button onClick={() => setWriting(true)} className={styles.register}>변경 요청 등록</Button>}
+        actions={canRegister && <Button onClick={() => setWriting(true)} className={styles.register}>변경 요청 등록</Button>}
       />
       {!list && (listError ? <ErrorBox error={listError} /> : <Loading />)}
       {list && list.change_requests.length === 0 && (
-        <Empty picture={<Scene thing="changes" />} title="변경 요청이 없습니다" description="확정한 기획을 바꾸려면 [변경 요청 등록]을 누르세요." />
+        <Empty
+          picture={<Scene thing="changes" />}
+          title="변경 요청이 없습니다"
+          description={canRegister ? "확정한 기획을 바꾸려면 [변경 요청 등록]을 누르세요." : "확정한 기획을 바꾸려면 기획 담당에게 변경 요청을 부탁하세요."}
+        />
       )}
       {list && list.change_requests.length > 0 && (
         <>

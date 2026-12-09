@@ -228,12 +228,22 @@ def test_override_failed_criteria_resumes_run(client, monkeypatch):
     assert ok(client.get(f"/api/projects/{pid}/run", headers=park))["status"] == "failed"
 
     path = f"/api/projects/{pid}/agents/A04/override"
+    confirm = f"/api/projects/{pid}/agents/A04/confirm"
     failed = _override_checks(client, pid, rid, kim, park)
-    # 하나씩 바꾼다. 마지막 것을 바꾸면 실행이 G4로 넘어간다
+    # 하나씩 바꾼다. 다 바꿔도 실행은 멈춘 그대로이고, 확정해야 G4로 넘어간다
     for ac in failed[:-1]:
-        assert ok(client.post(path, json={"ac_id": ac, "reason": "화면에서 확인"}, headers=park)) == {"resumed": False}
+        assert ok(client.post(path, json={"ac_id": ac, "reason": "화면에서 확인"}, headers=park)) == {"ready": False}
         err(client.post(path, json={"ac_id": ac, "reason": "또"}, headers=park), 409, "이미 통과로")
-    assert ok(client.post(path, json={"ac_id": failed[-1], "reason": "화면에서 확인"}, headers=park)) == {"resumed": True}
+        assert ok(client.get(f"/api/projects/{pid}/agents/A04", headers=park))["ready"] is False
+        err(client.post(confirm, headers=park), 409, "아직 통과하지 않은")
+    assert ok(client.post(path, json={"ac_id": failed[-1], "reason": "화면에서 확인"}, headers=park)) == {"ready": True}
+    assert ok(client.get(f"/api/projects/{pid}/run", headers=park))["status"] == "failed"
+    assert ok(client.get(f"/api/projects/{pid}/agents/A04", headers=park))["ready"] is True
+
+    err(client.post(confirm, headers=kim), 403)  # 개발 담당만 확정한다
+    ok(client.post(confirm, headers=park))
+    err(client.post(confirm, headers=park), 409, "멈춘 실행에서만")
+    assert ok(client.get(f"/api/projects/{pid}/agents/A04", headers=park))["ready"] is False
 
     st = ok(client.get(f"/api/projects/{pid}/run", headers=park))
     assert st["status"] == "waiting_approval" and st["ask"]["kind"] == "G4" and st["failure"] is None
@@ -244,6 +254,42 @@ def test_override_failed_criteria_resumes_run(client, monkeypatch):
         detail = fetch_one(conn, "select detail from approval_requests where run_id = ? and gate = 'G4'", (rid,))["detail"]
     assert sorted(r["ac_id"] for r in detail["results"] if r.get("confirmed")) == sorted(failed)
     err(client.post(path, json={"ac_id": failed[0], "reason": "또"}, headers=park), 409, "멈춘 실행에서만")
+
+
+def test_redevelop_skips_criteria_confirmed_by_hand(client, monkeypatch):
+    """일부를 직접 확인해 통과로 바꾸고 다시 개발하면, A03에는 남은 실패만 고칠 것으로 넘긴다."""
+
+    def all_fail(ctx, phase, sha, url=None):
+        return {"sha": sha, "results": [{"ac_id": c["id"], "result": "fail"} for c in ctx["criteria"]], "summary": "실패"}
+
+    monkeypatch.setitem(AGENTS, "test", all_fail)
+    seen = []
+
+    def develop(ctx):
+        seen.append(ctx.get("feedback") or [])
+        return stubs.develop(ctx)
+
+    monkeypatch.setitem(AGENTS, "develop", develop)
+    kim, park = login(client, "kim"), login(client, "park")
+    pid = ok(client.post("/api/projects", json={"name": "p"}, headers=kim), 201)["id"]
+    ok(client.post(f"/api/projects/{pid}/members", json={"login_id": "park", "roles": ["developer"]}, headers=kim), 201)
+    ok(client.post(f"/api/projects/{pid}/messages", json={"kind": "description", "body": "메모장"}, headers=kim), 202)
+    q = next(q for q in ok(client.get(f"/api/projects/{pid}/messages", headers=kim))["questions"] if q["status"] == "open")
+    ok(client.post(f"/api/projects/{pid}/messages", json={"kind": "answer", "body": "나", "answers": [{"question_id": q["id"]}]}, headers=kim), 202)
+    plan = ok(client.get(f"/api/projects/{pid}/planning", headers=kim))
+    with get_connection() as conn:
+        update(conn, "projects", pid, has_ui=0)
+    rid = ok(client.post(f"/api/projects/{pid}/planning/confirm", json={"version": plan["version"], "hash": plan["hash"]}, headers=kim))["run_id"]
+
+    last = ok(client.get(f"/api/projects/{pid}/agents/A04", headers=park))["rounds"][-1]
+    failed = sorted(ac for ac, r in last["results"].items() if r == "fail")
+    assert len(failed) >= 2
+    ok(client.post(f"/api/projects/{pid}/agents/A04/override", json={"ac_id": failed[0], "reason": "화면에서 확인"}, headers=park))
+    ok(client.post(f"/api/runs/{rid}/retry", headers=park))
+
+    feedback = seen[-1]
+    assert not any(f.startswith(f"{failed[0]} ") for f in feedback)  # 사람이 통과로 본 조건은 넘기지 않는다
+    assert all(any(f.startswith(f"{ac} 실패") for f in feedback) for ac in failed[1:])
 
 
 def test_fix_loop_limit_and_retry(client, monkeypatch):
@@ -437,17 +483,25 @@ def test_g4_shows_real_target_and_a05_is_checked(client, monkeypatch):
     assert st["status"] == "failed" and "배포 주소" in st["failure"]["reason"]
 
 
-def test_a05_needs_push_record_when_workspace_is_used(client, monkeypatch):
+def test_a05_needs_push_record_when_real_deployer_is_used(client, monkeypatch):
     pid, rid, kim, choi = _to_g4(client, monkeypatch)
-    monkeypatch.setattr(config, "USE_WORKSPACE", True)  # 실제 에이전트 모드: git_push 기록을 확인한다
-    _approve_g4(client, rid, choi)                       # 임시 A05는 push하지 않는다
+    monkeypatch.setattr(config, "A05_AGENT", "deployer")  # 실제 배포 모드: git_push 기록을 확인한다
+    _approve_g4(client, rid, choi)                         # 테스트의 A05는 임시라 push하지 않는다
     st = ok(client.get(f"/api/projects/{pid}/run", headers=kim))
     assert st["status"] == "failed" and "git_push" in st["failure"]["reason"]
 
 
+def test_stub_a05_skips_push_record_check(client, monkeypatch):
+    pid, rid, kim, choi = _to_g4(client, monkeypatch)
+    monkeypatch.setattr(config, "A05_AGENT", "stub")
+    monkeypatch.setattr(config, "USE_WORKSPACE", True)  # workspace 설정과 상관없이 임시 A05는 검사하지 않는다
+    _approve_g4(client, rid, choi)
+    assert ok(client.get(f"/api/projects/{pid}/run", headers=kim))["status"] == "done"
+
+
 def test_g4_cannot_be_approved_without_valid_repository(client, monkeypatch):
     pid, rid, kim, choi = _to_g4(client, monkeypatch)
-    monkeypatch.setattr(config, "USE_WORKSPACE", True)  # 실제 에이전트 모드에서만 push를 하므로 검사한다
+    monkeypatch.setattr(config, "A05_AGENT", "deployer")  # 실제 배포 모드에서만 push를 하므로 검사한다
     # 저장소 설정이 빈 서버에서 만든 G4 요청
     with get_connection() as conn:
         conn.execute(
@@ -480,7 +534,7 @@ def test_redeploy_tells_a05_to_skip_push(client, monkeypatch):
         return stubs.deploy(ctx, sha)
 
     monkeypatch.setitem(AGENTS, "deploy", deploy)
-    monkeypatch.setattr(config, "USE_WORKSPACE", True)  # 재배포는 push 기록이 없어도 된다 (deploy_local 기록은 필요)
+    monkeypatch.setattr(config, "A05_AGENT", "deployer")  # 재배포는 push 기록이 없어도 된다 (deploy_local 기록은 필요)
     new_rid = ok(client.post(f"/api/runs/{rid}/redeploy", headers=choi), 201)["run_id"]
     _approve_g4(client, new_rid, choi)
     assert seen["redeploy"] is True
@@ -641,23 +695,25 @@ def test_github_collaborator_invites(client, monkeypatch):
     assert rows["UKIM"]["event"] == "project_created" and "invitations" in rows["UKIM"]["payload"] and "기획" in rows["UKIM"]["payload"]
     assert rows["ULEE"]["event"] == "member_joined" and "디자인" in rows["ULEE"]["payload"] and "invitations" not in rows["ULEE"]["payload"]
 
-    # 멤버 화면에서 아이디를 고치면 다시 초대한다. 같은 값이면 다시 보내지 않는다
+    # 멤버 화면에서는 Slack·GitHub 아이디를 바꿀 수 없다 (계정에 하나라 다른 프로젝트 알림까지 바뀌므로)
     members_view = ok(client.get(f"/api/projects/{pid}/members", headers=kim))
     lee_id = next(m["user_id"] for m in members_view["members"] if m["login_id"] == "lee")
     assert members_view["repository"] == "Songjeongkeun/room"
-    assert ok(client.patch(f"/api/projects/{pid}/members/{lee_id}", json={"github_login": "lee-gh"}, headers=kim))["github_failures"] == []
-    ok(client.patch(f"/api/projects/{pid}/members/{lee_id}", json={"github_login": "lee-gh"}, headers=kim))
-    assert sent[-1] == ("Songjeongkeun/room", "lee-gh") and len(sent) == 2
-    with get_connection() as conn:  # 아이디를 고쳐 다시 초대하면 GitHub 안내만 따로 간다
-        assert [r["recipient"] for r in conn.execute("select recipient from notifications where event = 'github_invited'")] == ["ULEE"]
-    err(client.patch(f"/api/projects/{pid}/members/{lee_id}", json={"github_login": "bad id!"}, headers=kim), 400, "GitHub 아이디")
+    ok(client.patch(f"/api/projects/{pid}/members/{lee_id}", json={"github_login": "kim-gh", "slack_user_id": "UKIM"}, headers=kim))
+    with get_connection() as conn:
+        lee = fetch_one(conn, "select slack_user_id, github_login from users where id = ?", (lee_id,))
+    assert (lee["slack_user_id"], lee["github_login"]) == ("ULEE", "typo-user") and len(sent) == 1
 
-    # 나중에 초대하는 멤버도 GitHub 아이디를 함께 넣으면 협력자로 초대된다
-    ok(client.post(f"/api/projects/{pid}/members", json={"login_id": "choi", "roles": ["deployer"], "github_login": "choi-gh", "slack_user_id": "UCHOI"}, headers=kim), 201)
+    # 나중에 초대하는 멤버도 계정에 등록된 GitHub 아이디로 협력자 초대된다. 요청에 넣은 값은 쓰지 않는다
+    with get_connection() as conn:
+        update(conn, "users", fetch_one(conn, "select id from users where login_id = 'choi'")["id"], github_login="choi-gh", slack_user_id="UCHOI")
+    ok(client.post(f"/api/projects/{pid}/members", json={"login_id": "choi", "roles": ["deployer"], "github_login": "kim-gh", "slack_user_id": "UKIM"}, headers=kim), 201)
     assert sent[-1] == ("Songjeongkeun/room", "choi-gh")
     with get_connection() as conn:  # 초대 알림 하나에 역할과 GitHub 수락 링크가 같이 들어간다
         rows = conn.execute("select event, payload from notifications where recipient = 'UCHOI'").fetchall()
+        choi = fetch_one(conn, "select slack_user_id, github_login from users where login_id = 'choi'")
     assert [r["event"] for r in rows] == ["member_joined"] and "배포" in rows[0]["payload"] and "invitations" in rows[0]["payload"]
+    assert (choi["slack_user_id"], choi["github_login"]) == ("UCHOI", "choi-gh")
 
 
 # ── A06 QA ────────────────────────────────────────────────
@@ -796,3 +852,151 @@ def test_member_candidates_fill_slack_and_github(client):
     assert ok(client.get(url, params={"q": "lee"}, headers=kim))["users"] == []  # 초대한 사람은 빠진다
     err(client.get(url, params={"q": "ch"}, headers=lee), 403, "만든 사람만")  # 멤버여도 생성자가 아니면 못 찾는다
     err(client.get(url, params={"q": "ch"}, headers=login(client, "out")), 403)
+
+
+# ── 변경 요청과 진행 중인 실행 ────────────────────────────
+
+
+def _same_plan(inp):
+    """변경 요청 문구를 반영하지 않는 A01: 기획서가 그대로라 다시 할 단계가 없다."""
+    return stubs.plan({**inp, "messages": [m for m in inp["messages"] if m["kind"] != "revision"]})
+
+
+def test_change_request_without_rerun_keeps_run(client, monkeypatch):
+    """바뀌는 것이 없는 변경 요청은 진행 중인 실행을 무효로 하지 않는다. 처리 중에는 승인만 막는다."""
+    pid, rid, kim, choi = _to_g4(client, monkeypatch)
+    err(client.post(f"/api/projects/{pid}/change-requests", json={"text": "문구만 다듬어 줘"}, headers=choi), 403, "기획 담당만")
+
+    monkeypatch.setitem(AGENTS, "plan", _same_plan)
+    cid = ok(client.post(f"/api/projects/{pid}/change-requests", json={"text": "문구만 다듬어 줘"}, headers=kim), 201)["id"]
+    assert ok(client.get(f"/api/change-requests/{cid}", headers=kim))["status"] == "awaiting_approval"
+    run = ok(client.get(f"/api/projects/{pid}/run", headers=kim))
+    assert run["status"] == "waiting_approval" and run["waiting"]["gate"] == "G4"  # 무효가 되지 않았다
+
+    # 처리 중에는 G4 승인과 재배포를 막는다
+    with get_connection() as conn:
+        req = fetch_one(conn, "select * from approval_requests where run_id = ? and gate = 'G4' and status = 'pending'", (rid,))
+    err(client.post(f"/api/approvals/{req['id']}/approve", json={"target_hash": req["target_hash"]}, headers=choi), 409, "변경 요청")
+
+    # G1을 다시 확정하면 다시 할 단계가 없으니 새 실행 없이 끝나고, 멈춰 있던 승인을 할 수 있다
+    plan = ok(client.get(f"/api/projects/{pid}/planning", headers=kim))
+    assert ok(client.post(f"/api/projects/{pid}/planning/confirm", json={"version": plan["version"], "hash": plan["hash"]}, headers=kim))["run_id"] is None
+    assert ok(client.get(f"/api/change-requests/{cid}", headers=kim))["status"] == "done"
+    _approve_g4(client, rid, choi)
+    assert ok(client.get(f"/api/projects/{pid}/run", headers=kim))["status"] == "done"
+
+
+def test_change_request_with_rerun_voids_run_on_confirm(client, monkeypatch):
+    """다시 할 단계가 있으면 G1 재확정 때 진행 중이던 실행을 무효로 하고 새 실행을 시작한다."""
+    pid, rid, kim, choi = _to_g4(client, monkeypatch)
+    cid = ok(client.post(f"/api/projects/{pid}/change-requests", json={"text": "예약은 2시간까지"}, headers=kim), 201)["id"]
+    with get_connection() as conn:
+        assert controller.get_run(conn, rid)["status"] == "waiting_approval"
+    plan = ok(client.get(f"/api/projects/{pid}/planning", headers=kim))
+    new = ok(client.post(f"/api/projects/{pid}/planning/confirm", json={"version": plan["version"], "hash": plan["hash"]}, headers=kim))["run_id"]
+    with get_connection() as conn:
+        assert controller.get_run(conn, rid)["status"] == "void"
+        assert controller.get_run(conn, new)["change_request_id"] == cid
+
+
+# ── A05 결과 확인 실패 뒤 다시 시도 ───────────────────────
+
+
+def test_deploy_check_retry_asks_g4_again(client, monkeypatch):
+    """승인 기록과 맞지 않아 멈춘 배포는 다시 시도해도 바로 배포하지 않고 G4 승인을 다시 받는다."""
+    pid, rid, kim, choi = _to_g4(client, monkeypatch)
+    monkeypatch.setattr(config, "A05_AGENT", "deployer")
+    with get_connection() as conn:
+        sha = controller.get_run(conn, rid)["tested_sha"]
+    for tool in ("git_push", "deploy_local"):  # 승인 전의 성공 기록 (지난 시도)은 이번 배포의 증거가 아니다
+        record(rid, "A05", tool, sha, True)
+    _approve_g4(client, rid, choi)
+    st = ok(client.get(f"/api/projects/{pid}/run", headers=kim))
+    assert st["status"] == "failed" and "git_push" in st["failure"]["reason"]
+
+    calls = []
+    monkeypatch.setitem(AGENTS, "deploy", lambda ctx, sha: calls.append(sha) or stubs.deploy(ctx, sha))
+    ok(client.post(f"/api/runs/{rid}/retry", headers=choi))
+    st = ok(client.get(f"/api/projects/{pid}/run", headers=kim))
+    assert st["status"] == "waiting_approval" and st["waiting"]["gate"] == "G4" and calls == []
+
+
+# ── 프로젝트 작업 공간 잠금 ───────────────────────────────
+
+
+def test_workspace_lock_is_per_project():
+    import threading
+
+    done = threading.Event()
+
+    def other_run():
+        with controller._workspace_lock(1, "A04"):
+            done.set()
+
+    with controller._workspace_lock(1, "A03"):
+        t = threading.Thread(target=other_run)
+        t.start()
+        assert not done.wait(0.2)  # 같은 프로젝트의 다른 실행은 기다린다
+        with controller._workspace_lock(2, "A03"), controller._workspace_lock(1, "A02"):
+            pass  # 다른 프로젝트, 작업 공간을 쓰지 않는 단계는 기다리지 않는다
+    assert done.wait(2)
+    t.join()
+
+
+def test_voided_run_commit_is_reset(client, monkeypatch):
+    """A03이 도는 사이 실행이 무효가 되면, 그 A03이 남긴 커밋을 되돌려 새 실행이 이어받지 않게 한다."""
+    from workspace_server import gitops
+
+    pid, rid, kim, choi = _to_g4(client, monkeypatch)
+    root = guards.workspace_dir(pid)
+    gitops.ensure_repo(root)
+    (root / "a.txt").write_text("a")
+    gitops.git(root, "add", "-A")
+    gitops.git(root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base")
+    base = gitops.git(root, "rev-parse", "HEAD")
+
+    def develop_then_voided(ctx):
+        (root / "old.txt").write_text("무효가 된 실행의 코드")
+        gitops.git(root, "add", "-A")
+        gitops.git(root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "old")
+        with get_connection() as conn:
+            controller.void_active_run(conn, pid)
+        return stubs.develop(ctx)
+
+    monkeypatch.setitem(AGENTS, "develop", develop_then_voided)
+    with get_connection() as conn:
+        update(conn, "runs", rid, status="running", current_step="A03")
+    controller.advance(rid)
+    assert gitops.git(root, "rev-parse", "HEAD") == base and not (root / "old.txt").exists()
+
+
+def test_feedback_skips_test_failures_already_fixed(client, monkeypatch):
+    """A03이 검사 실패를 고친 뒤 G3 반려로 다시 개발하면, 그 전 검사의 실패는 다시 넘기지 않는다."""
+    pid, rid, kim, park = _failed_run(client, monkeypatch)
+    with get_connection() as conn:
+        run = {**controller.get_run(conn, rid), "current_step": "A03"}
+        assert any("실패" in f for f in controller._feedback(conn, run))  # 검사 뒤 처음 다시 개발: 실패를 넘긴다
+
+        # A03이 고쳐 새 후보를 만들었다 (그 뒤 G3 반려로 다시 A03)
+        controller._add_step(conn, run, "A03", "completed", "수정")
+        assert not any("실패" in f for f in controller._feedback(conn, run))
+
+
+def test_redeploy_keeps_criteria_confirmed_by_hand(client, monkeypatch):
+    """직접 확인해 통과로 본 조건은 재배포 G4에서도 '직접 확인'으로 보이고, 재배포 실행은 화면에 재배포로 알린다."""
+    pid, rid, kim, choi = _to_g4(client, monkeypatch)
+    assert ok(client.get(f"/api/projects/{pid}/run", headers=choi))["redeploy"] is False
+    _approve_g4(client, rid, choi)
+    with get_connection() as conn:  # 원래 실행: 한 조건이 실패였고 개발 담당이 직접 확인해 통과로 봤다
+        run = controller.get_run(conn, rid)
+        row = fetch_one(conn, "select * from test_results where run_id = ? and phase = 'pre' order by id limit 1", (rid,))
+        update(conn, "test_results", row["id"], result="fail")
+        conn.execute(
+            "insert into test_overrides (run_id, ac_id, sha, user_id, reason, created_at) values (?, ?, ?, ?, ?, ?)",
+            (rid, row["ac_id"], run["tested_sha"], _user_id("kim"), "화면에서 확인", "2026-12-01T00:00:00"),
+        )
+
+    re = ok(client.post(f"/api/runs/{rid}/redeploy", headers=choi), 201)
+    g4 = ok(client.get(f"/api/approvals/{re['approval_id']}", headers=choi))["g4"]
+    assert [r["ac_id"] for r in g4["results"] if r.get("confirmed")] == [row["ac_id"]]
+    assert ok(client.get(f"/api/projects/{pid}/run", headers=choi))["redeploy"] is True

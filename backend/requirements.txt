@@ -22,5 +22,8 @@ python-docx>=1,<2
 # A06 qa_agent (QA 보고서 PDF)
 reportlab>=4,<5
 
+# A04 test agent를 Gemini로 쓸 때 (ORBIT_A04_PROVIDER=google_genai)
+google-genai>=3,<4
+
 # A03 code_agent
 pypdf>=4,<6

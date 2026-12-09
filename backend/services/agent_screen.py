@@ -305,6 +305,7 @@ def agent_view(conn, project: dict, run: dict | None, agent: str) -> dict:
         out["repository_url"] = publish.branch_url(project, "A03") if run and run["candidate_sha"] else None
     elif agent == "A04":
         out["rounds"] = _rounds(conn, run)
+        out["ready"] = controller.ready_to_confirm(conn, run)  # 검사 결과 확정 버튼을 켤지
     elif agent == "A06":
         out["qa"] = _qa(run)
     else:
@@ -369,5 +370,13 @@ def test_report(conn, project: dict, run: dict) -> dict:
         "features": _features(conn, project["id"]),
         "rounds": rounds,
         "evidence": path.read_text(encoding="utf-8")[:60_000] if path and path.is_file() else "",
-        "history": [f"{m['author'] or 'A04'}: {m['body']}" for m in _messages(conn, project["id"], "A04")][-12:],
+        # 최근 12개, 하나당 HISTORY_CHARS자까지 (긴 답변이나 예전 글이 질문마다 비용을 늘리지 않게)
+        "history": [f"{m['author'] or 'A04'}: {_clip(m['body'])}" for m in _messages(conn, project["id"], "A04")][-12:],
     }
+
+
+HISTORY_CHARS = 500
+
+
+def _clip(text: str) -> str:
+    return text if len(text) <= HISTORY_CHARS else text[:HISTORY_CHARS] + "…(생략)"

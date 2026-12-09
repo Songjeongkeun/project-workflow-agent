@@ -119,7 +119,7 @@ def create_project(body: ProjectRequest, request: Request):
         for m in body.members:
             if m.login_id.strip() == user["login_id"]:
                 continue  # 만든 사람은 이미 멤버
-            invited.append(members.invite(conn, project, user, m.login_id, m.roles, None))
+            invited.append(members.invite(conn, project, user, m.login_id, m.roles))
 
         # 저장소는 맨 마지막에 만든다: 위 검사(이름, 초대)가 모두 통과한 뒤에만 GitHub에 무언가 생긴다.
         # 만들기가 실패하면 오류가 나서 프로젝트와 초대도 되돌려진다
@@ -247,14 +247,11 @@ def post_message_file(pid: int, request: Request, file: UploadFile = File(...), 
 class InviteRequest(BaseModel):
     login_id: str
     roles: list[str] = Field(default_factory=list)
-    slack_user_id: str | None = None
-    github_login: str | None = None  # 넣으면 계정의 GitHub 아이디를 바꾸고, 저장소가 있으면 협력자로 초대한다
+    # Slack·GitHub 아이디는 받지 않는다. 계정을 만들 때 넣은 값을 쓴다 (members.invite)
 
 
 class MemberUpdateRequest(BaseModel):
     roles: list[str] | None = None
-    slack_user_id: str | None = None
-    github_login: str | None = None
 
 
 @router.get("/{pid}/members")
@@ -299,7 +296,7 @@ def invite_member(pid: int, body: InviteRequest, request: Request):
     with get_connection() as conn:
         user = sessions.get_login_user(conn, request)
         project, _ = members.project_access(conn, pid, user)
-        uid = members.invite(conn, project, user, body.login_id, body.roles, body.slack_user_id, body.github_login)
+        uid = members.invite(conn, project, user, body.login_id, body.roles)
         failures, invites = _github_invite(conn, project, [uid], announce=False)
         _announce_joined(conn, project, user, [uid], invites)
         return {"user_id": uid, "github_failures": failures}
@@ -310,11 +307,5 @@ def update_member(pid: int, uid: int, body: MemberUpdateRequest, request: Reques
     with get_connection() as conn:
         user = sessions.get_login_user(conn, request)
         project, _ = members.project_access(conn, pid, user)
-        before = fetch_one(conn, "select github_login from users where id = ?", (uid,))
-        members.update_member(conn, project, user, uid, body.roles, body.slack_user_id, body.github_login)
-        after = fetch_one(conn, "select github_login from users where id = ?", (uid,))
-        # GitHub 아이디를 새로 넣거나 바꿨으면 그 아이디로 협력자 초대 (같은 값이면 다시 보내지 않는다)
-        failures = []
-        if after and after["github_login"] and after["github_login"] != (before or {}).get("github_login"):
-            failures, _ = _github_invite(conn, project, [uid])
-        return {"ok": True, "github_failures": failures}
+        members.update_member(conn, project, user, uid, body.roles)
+        return {"ok": True}

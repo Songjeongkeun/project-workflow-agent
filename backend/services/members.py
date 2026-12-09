@@ -136,8 +136,12 @@ def search_users(conn, project: dict, by: dict, q: str, limit: int = 10) -> list
     )
 
 
-def invite(conn, project: dict, by: dict, login_id: str, roles: list[str], slack_user_id: str | None,
-           github_login: str | None = None) -> int:
+def invite(conn, project: dict, by: dict, login_id: str, roles: list[str]) -> int:
+    """사내 계정을 멤버로 추가한다. Slack·GitHub 아이디는 계정을 만들 때 넣은 값을 그대로 쓴다.
+
+    이 값은 프로젝트가 아니라 사용자 한 명에 하나라서, 프로젝트 소유자가 바꾸면 그 사람의 모든 프로젝트 알림이
+    다른 곳으로 갈 수 있다. 그래서 멤버 화면에서는 바꾸지 않고 운영 담당자가 계정에서 관리한다.
+    """
     _require_owner(project, by, "멤버를 초대할")
     user = fetch_one(conn, "select * from users where login_id = ?", (login_id.strip(),))
     if user is None:
@@ -148,15 +152,10 @@ def invite(conn, project: dict, by: dict, login_id: str, roles: list[str], slack
     member_id = insert(conn, "project_members", project_id=project["id"], user_id=user["id"], invited_by=by["id"])
     for role in _check_roles(roles):
         insert(conn, "member_roles", member_id=member_id, role=role, assigned_by=by["id"])
-    if slack_user_id is not None:
-        update(conn, "users", user["id"], slack_user_id=slack_user_id.strip() or None)
-    if github_login is not None:
-        update(conn, "users", user["id"], github_login=_github_login(github_login))
     return user["id"]
 
 
-def update_member(conn, project: dict, by: dict, user_id: int, roles: list[str] | None, slack_user_id: str | None,
-                  github_login: str | None = None) -> None:
+def update_member(conn, project: dict, by: dict, user_id: int, roles: list[str] | None) -> None:
     _require_owner(project, by, "역할을 바꿀")
     member = get_member(conn, project["id"], user_id)
     if member is None:
@@ -170,20 +169,6 @@ def update_member(conn, project: dict, by: dict, user_id: int, roles: list[str] 
                 update(conn, "member_roles", row["id"], revoked_at=now())  # 지우지 않고 거둔 시각을 남긴다
         for role in wanted - {row["role"] for row in current}:
             insert(conn, "member_roles", member_id=member["id"], role=role, assigned_by=by["id"])
-    if slack_user_id is not None:
-        update(conn, "users", user_id, slack_user_id=slack_user_id.strip() or None)
-    if github_login is not None:
-        update(conn, "users", user_id, github_login=_github_login(github_login))
-
-
-def _github_login(value: str) -> str | None:
-    """GitHub 아이디 확인. 빈 값이면 None(지움), 모양이 틀리면 400."""
-    from integrations.github import GITHUB_LOGIN
-
-    value = value.strip().lstrip("@")
-    if value and not GITHUB_LOGIN.fullmatch(value):
-        raise HTTPException(status_code=400, detail="GitHub 아이디는 영문, 숫자, 하이픈(-)만 쓸 수 있습니다 (39자까지).")
-    return value or None
 
 
 def gates_without_owner(conn, project_id: int) -> list[str]:

@@ -80,7 +80,6 @@ def _contract(planning: dict, feedback: list[str]) -> str:
     parts = [ORBIT_CONTRACT]
     if contract:
         parts.append("기획서의 실행 방법:\n" + (json.dumps(contract, ensure_ascii=False) if isinstance(contract, (dict, list)) else str(contract)))
-    # parts = [json.dumps(contract, ensure_ascii=False) if isinstance(contract, (dict, list)) else contract]
     if feedback:
         parts.append("이번에 고쳐야 할 것 (승인 반려 의견, 실패한 완료 조건):\n" + "\n".join(f"- {f}" for f in feedback))
     return "\n\n".join(parts)
@@ -151,7 +150,6 @@ def _revise(ctx: dict, root: Path, previous: dict, planning: dict, feedback: lis
 def develop(ctx: dict) -> dict:
     pid, run_id = ctx["project_id"], ctx["run_id"]
     planning = _with_release_flag(ctx["planning"])
-    # planning = ctx["planning"]
     criteria = _criteria(ctx)
     stack = _stack(planning)
     contract = _contract(planning, ctx.get("feedback") or [])

@@ -12,6 +12,8 @@
 
 import json
 import logging
+import threading
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TypedDict
 
@@ -188,14 +190,19 @@ def _feedback(conn, run: dict) -> list[str]:
             (run["id"], since),
         )
         out += [f"개발 담당 요청: {m['body']}" for m in asked]
-        last = fetch_one(conn, "select sha from test_results where run_id = ? and phase = 'pre' order by id desc limit 1", (run["id"],))
-        if last:
-            fails = fetch_all(
-                conn,
-                "select ac_id from test_results where run_id = ? and sha = ? and result = 'fail'",
-                (run["id"], last["sha"]),
-            )
-            out += [f"{row['ac_id']} 실패" for row in fails]
+        sha, results = _last_pre_results(conn, run)
+        # 마지막 검사가 A03이 마지막으로 끝나기 전이면, 그 실패는 이미 고친 것이다
+        # (예: 검사 실패 → A03 수정 → 계획 밖 변경으로 G3 반려 → 다시 A03)
+        tested = fetch_one(conn, "select max(created_at) as t from test_results where run_id = ? and phase = 'pre' and sha = ?",
+                           (run["id"], sha))
+        if not tested or not tested["t"] or tested["t"] <= since:
+            results = []
+        # 사람이 직접 확인해 통과로 바꾼 조건은 고칠 것이 아니다. 필수가 아닌 조건은 표시해 필수부터 고치게 한다
+        confirmed = confirmed_ids(conn, run["id"], sha)
+        required = _required_ids(conn, run) if results else set()
+        for r in results:
+            if r["result"] == "fail" and r["ac_id"] not in confirmed:
+                out.append(f"{r['ac_id']} 실패" + ("" if r["ac_id"] in required else " (선택 조건)"))
     return out
 
 
@@ -247,9 +254,11 @@ def _add_step(conn, run: dict, agent: str, status: str, summary: str, out: dict 
     )
 
 
-def _fail(conn, run: dict, step: str, reason: str) -> None:
+def _fail(conn, run: dict, step: str, reason: str, kind: str | None = None) -> None:
     agent = STEP_AGENT.get(step, step)
     failure = {"step": agent, "reason": reason, "role": STEP_ROLE.get(agent, "developer"), "can_retry": True}
+    if kind:
+        failure["kind"] = kind
     update(conn, "runs", run["id"], status="failed", failure=failure)
     _add_step(conn, run, agent, "failed", f"{agent} 실패", error=reason)
     notify.failed(conn, run, failure)  # 그 단계의 담당에게 Slack 알림
@@ -277,13 +286,17 @@ def confirmed_ids(conn, run_id: int, sha: str) -> set[str]:
     return {r["ac_id"] for r in rows}
 
 
-def _all_required_pass(conn, run: dict, out: dict) -> bool:
-    """필수 완료 조건(미정이 아닌 것)이 모두 통과했는지."""
+def _required_ids(conn, run: dict) -> set[str]:
+    """필수 완료 조건(미정이 아닌 것)의 ID"""
     plan = get_plan(conn, run["plan_id"])
     criteria = artifacts.planning_bundle(artifacts.get_version(conn, plan["input_versions"]["planning"]["id"]))["criteria"]
-    required = {c["id"] for c in criteria if c.get("required") and c.get("origin") != "미정"}
+    return {c["id"] for c in criteria if c.get("required") and c.get("origin") != "미정"}
+
+
+def _all_required_pass(conn, run: dict, out: dict) -> bool:
+    """필수 완료 조건(미정이 아닌 것)이 모두 통과했는지."""
     passed = {r["ac_id"] for r in out["results"] if r["result"] == "pass"}
-    return required <= passed
+    return _required_ids(conn, run) <= passed
 
 
 def _deploy_problem(conn, run: dict, out: dict) -> str | None:
@@ -306,17 +319,20 @@ def _deploy_problem(conn, run: dict, out: dict) -> str | None:
     if target.get("url") and (out.get("deployment_url") or "").rstrip("/") != target["url"].rstrip("/"):
         return f"배포 주소가 승인한 테스트 환경({target['url']})과 다릅니다."
 
-    # 4. 실제로 workspace 서버로 올리고(git_push) 띄웠는가(deploy_local). 재배포는 올리지 않는다
-    if config.USE_WORKSPACE:
-        if not run["redeploy_of_run_id"] and not _tool_succeeded(conn, run, "git_push"):
-            return "workspace 서버로 게시(git_push)한 기록이 없습니다."
-        if not _tool_succeeded(conn, run, "deploy_local"):
-            return "workspace 서버로 배포(deploy_local)한 기록이 없습니다."
+    # 4. 실제로 올리고(git_push) 띄웠는가(deploy_local). 재배포는 올리지 않는다. 임시 A05는 둘 다 하지 않는다
+    #    이번 G4 승인 뒤의 기록만 본다 (지난 시도에서 성공한 기록으로 통과하지 않게)
+    if config.A05_AGENT == "deployer":
+        decision = approvals.decision_of(conn, req["id"])
+        since = decision["created_at"] if decision else req["created_at"]
+        if not run["redeploy_of_run_id"] and not _tool_succeeded(conn, run, "git_push", since):
+            return "게시(git_push)한 기록이 없습니다."
+        if not _tool_succeeded(conn, run, "deploy_local", since):
+            return "배포(deploy_local)한 기록이 없습니다."
     return None
 
 
-def _tool_succeeded(conn, run: dict, tool: str) -> bool:
-    """A05가 검사한 커밋으로 그 도구를 성공적으로 불렀는지 (tool_calls 기록).
+def _tool_succeeded(conn, run: dict, tool: str, since: str = "") -> bool:
+    """A05가 검사한 커밋으로 그 도구를 성공적으로 불렀는지 (since 이후의 tool_calls 기록).
 
     record()는 실행 중 오류도 allowed=1로 남기고 reason에 이유를 적으므로, reason이 없는 것만 성공이다.
     target 칸은 db.JSON_COLUMNS에 들어 있어 '"sha"'처럼 JSON 문자열로 저장되므로 같은 모양으로 비교한다.
@@ -324,8 +340,8 @@ def _tool_succeeded(conn, run: dict, tool: str) -> bool:
     row = fetch_one(
         conn,
         "select id from tool_calls where run_id = ? and agent = 'A05' and tool = ? "
-        "and target = ? and allowed = 1 and reason is null",
-        (run["id"], tool, json.dumps(run["tested_sha"], ensure_ascii=False)),
+        "and target = ? and allowed = 1 and reason is null and created_at >= ?",
+        (run["id"], tool, json.dumps(run["tested_sha"], ensure_ascii=False), since),
     )
     return row is not None
 
@@ -394,7 +410,8 @@ def _apply(conn, run: dict, step: str, out: dict) -> None:
     elif step == "A05":
         problem = _deploy_problem(conn, run, out)
         if problem:
-            _fail(conn, run, step, problem)
+            # 승인 기록과 맞지 않는 배포: 다시 시도하면 A05가 아니라 G4 승인부터 다시 한다 (retry)
+            _fail(conn, run, step, problem, kind=DEPLOY_CHECK)
             return
         # A05가 띄운 서비스의 응답과 커밋까지 확인했으므로(실패면 예외로 멈춤) 여기서 실행이 끝난다
         _add_step(conn, run, "A05", "completed", out["summary"], out, [{"label": "배포 주소", "url": out["deployment_url"]}])
@@ -417,7 +434,6 @@ def _open_gate(conn, run: dict, gate: str) -> None:
         ts = artifacts.latest(conn, pid, "tech_spec")
         # 1. A03이 만든 기술 명세에서 "바꿀 예정인 파일 폴더 목록을 꺼낸다"
         spec = artifacts.read_json(ts, "tech_spec.json") if ts else {}
-        # planned = artifacts.read_json(ts, "tech_spec.json").get("planned_paths", []) if ts else []
         planned = spec.get("planned_paths", [])
 
         if config.USE_WORKSPACE:
@@ -546,6 +562,52 @@ def _fail_on_error(run_id: int, step: str, e: Exception, what: str) -> dict:
     return {"stop": "failed"}
 
 
+# 프로젝트 작업 공간(git 저장소)을 쓰는 단계. 한 프로젝트에서는 한 번에 하나만 돈다
+WORKSPACE_STEPS = ("A03", "A04", "A06", "A05")
+_ws_locks: dict[int, threading.Lock] = {}
+_ws_locks_guard = threading.Lock()
+
+
+@contextmanager
+def _workspace_lock(project_id: int, step: str):
+    """같은 프로젝트의 작업 공간을 두 실행이 동시에 쓰지 않게 한다.
+
+    변경 요청으로 실행이 무효가 돼도 이미 돌고 있는 에이전트는 멈출 수 없다. 그사이 새 실행이 시작되면
+    같은 폴더에서 파일을 쓰고 커밋하는 일이 겹치므로, 앞 에이전트가 끝날 때까지 기다리게 한다.
+    """
+    if step not in WORKSPACE_STEPS:
+        yield
+        return
+    with _ws_locks_guard:
+        lock = _ws_locks.setdefault(project_id, threading.Lock())
+    with lock:
+        yield
+
+
+def _head(project_id: int) -> str | None:
+    """작업 공간의 지금 커밋. 작업 공간이 없거나(임시 에이전트) 커밋이 없으면 None."""
+    root = workspace_dir(project_id)
+    if not (root / ".git").exists():
+        return None
+    try:
+        return gitops.git(root, "rev-parse", "--verify", "HEAD")
+    except RuntimeError:
+        return None
+
+
+def _voided(run_id: int) -> bool:
+    """실행이 무효가 됐는지 (변경 요청으로 새 실행이 시작됨)."""
+    with get_connection() as conn:
+        run = get_run(conn, run_id)
+    return run is not None and run["status"] == "void"
+
+
+def _reset_workspace(project_id: int, sha: str) -> None:
+    root = workspace_dir(project_id)
+    gitops.git(root, "reset", "--hard", sha)
+    gitops.git(root, "clean", "-fd")
+
+
 def make_agent_node(step: str):
     def node(state: RunState) -> dict:
         run_id = state["run_id"]
@@ -558,10 +620,21 @@ def make_agent_node(step: str):
         except Exception as e:  # 앞 단계 산출물을 읽지 못함
             return _fail_on_error(run_id, step, e, "입력 준비")
 
-        if step == "A03":
-            publish.prepare_workspace(run["project_id"])  # 기준 커밋을 정하기 전에 작업 공간을 GitHub 기본 브랜치와 잇는다
         try:
-            out = _call_agent(step, ctx, run)  # 에이전트는 DB 연결 밖에서 부른다
+            with _workspace_lock(run["project_id"], step):
+                if step in WORKSPACE_STEPS:
+                    # 기다리는 동안 이 실행이 무효가 됐을 수 있다 (변경 요청으로 새 실행이 시작됨)
+                    with get_connection() as conn:
+                        if not _still_here(get_run(conn, run_id), step):
+                            return {"stop": "moved"}
+                if step == "A03":
+                    publish.prepare_workspace(run["project_id"])  # 기준 커밋을 정하기 전에 작업 공간을 GitHub 기본 브랜치와 잇는다
+                before = _head(run["project_id"]) if step in ("A03", "A04") else None
+                out = _call_agent(step, ctx, run)  # 에이전트는 DB 연결 밖에서 부른다
+                if before and _voided(run_id):
+                    # 도는 사이 무효가 된 실행의 커밋을 새 실행이 이어받지 않게, 잠금을 풀기 전에 되돌린다
+                    _reset_workspace(run["project_id"], before)
+                    return {"stop": "moved"}
         except Exception as e:  # 에이전트 오류는 실행 실패로 기록한다
             return _fail_on_error(run_id, step, e, "에이전트")
 
@@ -693,6 +766,8 @@ def redo(conn, run: dict, step: str) -> None:
 
 # 검사 결과가 실패라서 멈춘 실행의 failure.kind (test_failed: 실패할 때마다, fix_limit: 수정 반복 한도에 닿음)
 TEST_FAILED = ("test_failed", "fix_limit")
+# A05 결과가 승인 기록과 맞지 않아 멈춘 실행의 failure.kind
+DEPLOY_CHECK = "deploy_check"
 
 
 def retry(conn, run: dict, user_id: int) -> None:
@@ -708,43 +783,71 @@ def retry(conn, run: dict, user_id: int) -> None:
         if run["failure"]["kind"] == "fix_limit":
             retry_count = 0  # 한도에 닿아 멈춘 수정 반복을 처음부터 다시 센다
         step = "A03"
+    elif run["failure"].get("kind") == DEPLOY_CHECK:
+        # "새 승인이 필요합니다": 같은 승인으로 다시 배포하지 않고 G4 승인 요청부터 다시 연다
+        step = "G4"
     # 그 밖의 실패(에이전트 오류 등)는 실패한 단계부터 다시 한다
     if not update_if(conn, "runs", run["id"], {"status": "failed"},
                      status="running", failure=None, current_step=step, retry_count=retry_count):
         raise HTTPException(status_code=409, detail="이미 다시 시도했거나 무효가 된 실행입니다.")
 
 
+def _stopped_by_tests(run: dict) -> bool:
+    """검사 실패로 멈춘 실행인지 (A04가 오류로 멈춘 실행은 검사 결과가 없어 사람이 바꿀 수 없다)."""
+    return run["status"] == "failed" and run["current_step"] == "A04" and (run["failure"] or {}).get("kind") in TEST_FAILED
+
+
+def _last_pre_results(conn, run: dict) -> tuple[str, list[dict]]:
+    """마지막 배포 전 검사의 커밋과 결과"""
+    last = fetch_one(conn, "select sha from test_results where run_id = ? and phase = 'pre' order by id desc limit 1", (run["id"],))
+    sha = last["sha"] if last else ""
+    return sha, fetch_all(conn, "select ac_id, result from test_results where run_id = ? and phase = 'pre' and sha = ?", (run["id"], sha))
+
+
+def ready_to_confirm(conn, run: dict | None) -> bool:
+    """검사 실패로 멈췄지만, 사람이 직접 확인한 것까지 치면 필수 완료 조건이 모두 통과인지 (검사 결과 확정 버튼)."""
+    if run is None or not _stopped_by_tests(run):
+        return False
+    sha, results = _last_pre_results(conn, run)
+    confirmed = confirmed_ids(conn, run["id"], sha)
+    seen = [{**r, "result": "pass"} if r["ac_id"] in confirmed else r for r in results]
+    return bool(results) and _all_required_pass(conn, run, {"results": seen})
+
+
 def override_test(conn, run: dict, user_id: int, ac_id: str, reason: str) -> bool:
     """마지막 검사에서 실패한 완료 조건을 사람이 직접 확인하고 통과로 본다.
 
-    검사 실패로 멈춘 실행에서만 할 수 있다 (A04가 오류로 멈춘 실행은 검사 결과가 없다).
-    필수 완료 조건이 모두 통과가 되면 실행을 다음 단계(G4)로 이어 가고 True를 돌려준다.
+    검사 실패로 멈춘 실행에서만 할 수 있다. 실행은 멈춘 그대로이고, 필수 완료 조건이 모두 통과가 되면
+    True를 돌려준다. 다음 단계로는 개발 담당이 검사 결과를 확정해야(confirm_tests) 넘어간다.
     """
     members.require_role(conn, run["project_id"], user_id, "developer")
     write_lock(conn)
     run = get_run(conn, run["id"])
-    if run["status"] != "failed" or run["current_step"] != "A04" or (run["failure"] or {}).get("kind") not in TEST_FAILED:
+    if not _stopped_by_tests(run):
         raise HTTPException(status_code=409, detail="검사 실패로 멈춘 실행에서만 바꿀 수 있습니다.")
-    last = fetch_one(conn, "select sha from test_results where run_id = ? and phase = 'pre' order by id desc limit 1", (run["id"],))
-    results = fetch_all(
-        conn, "select ac_id, result from test_results where run_id = ? and phase = 'pre' and sha = ?",
-        (run["id"], last["sha"] if last else ""),
-    )
+    sha, results = _last_pre_results(conn, run)
     if not any(r["ac_id"] == ac_id and r["result"] == "fail" for r in results):
         raise HTTPException(status_code=409, detail="마지막 검사에서 실패한 완료 조건이 아닙니다.")
-    sha = last["sha"]
     if ac_id in confirmed_ids(conn, run["id"], sha):
         raise HTTPException(status_code=409, detail="이미 통과로 바꾼 완료 조건입니다.")
     insert(conn, "test_overrides", run_id=run["id"], ac_id=ac_id, sha=sha, user_id=user_id, reason=reason)
+    return ready_to_confirm(conn, run)
 
+
+def confirm_tests(conn, run: dict, user_id: int) -> None:
+    """사람이 직접 확인한 것까지 쳐서 필수 완료 조건이 모두 통과면, 검사 결과를 확정하고 다음 단계로 이어 간다."""
+    members.require_role(conn, run["project_id"], user_id, "developer")
+    write_lock(conn)
+    run = get_run(conn, run["id"])
+    if not _stopped_by_tests(run):
+        raise HTTPException(status_code=409, detail="검사 실패로 멈춘 실행에서만 확정할 수 있습니다.")
+    if not ready_to_confirm(conn, run):
+        raise HTTPException(status_code=409, detail="아직 통과하지 않은 필수 완료 조건이 있습니다.")
+    sha, _ = _last_pre_results(conn, run)
     confirmed = confirmed_ids(conn, run["id"], sha)
-    seen = [{**r, "result": "pass"} if r["ac_id"] in confirmed else r for r in results]
-    if not _all_required_pass(conn, run, {"results": seen}):
-        return False  # 아직 실패한 필수 조건이 남았다
     step = next_step(get_plan(conn, run["plan_id"]), "A04")
     update(conn, "runs", run["id"], status="running", failure=None, tested_sha=sha, current_step=step)
     _add_step(conn, run, "A04", "completed", f"사람이 직접 확인한 {len(confirmed)}개를 포함해 필수 완료 조건이 모두 통과했습니다.")
-    return True
 
 
 def redeploy(conn, source: dict, user_id: int) -> tuple[int, int]:
@@ -770,6 +873,11 @@ def redeploy(conn, source: dict, user_id: int) -> tuple[int, int]:
     )
     for r in rows:
         insert(conn, "test_results", run_id=run_id, ac_id=r["ac_id"], result=r["result"], sha=r["sha"], phase="pre", evidence_path=r["evidence_path"])
+    # 사람이 직접 확인한 기록도 옮긴다. 없으면 재배포 G4와 검사 화면에 그 조건이 그냥 "실패"로 보인다
+    overrides = fetch_all(conn, "select * from test_overrides where run_id = ? and sha = ? order by id", (source["id"], source["tested_sha"]))
+    for o in overrides:
+        insert(conn, "test_overrides", run_id=run_id, ac_id=o["ac_id"], sha=o["sha"], user_id=o["user_id"],
+               reason=o["reason"], created_at=o["created_at"])
 
     _open_gate(conn, get_run(conn, run_id), "G4")
     req = approvals.pending(conn, source["project_id"], "G4", run_id)[0]

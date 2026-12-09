@@ -11,7 +11,6 @@ A03, A04, A05가 요청한 파일 작업과 명령 실행을 검사한 뒤 대�
 """
 
 import base64
-import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -172,7 +171,7 @@ def _push_env() -> dict:
         raise RuntimeError(".env에 GITHUB_TOKEN이 없습니다.")
     basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
     return {
-        **os.environ,
+        **gitops.safe_env(),  # 다른 토큰·키는 빼고 이 push에 필요한 인증만 준다
         "GIT_TERMINAL_PROMPT": "0",  # 인증 실패 시 입력을 기다리며 멈추지 않게
         "GIT_CONFIG_COUNT": "1",
         "GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
@@ -205,7 +204,7 @@ COMPOSE_ENV = {"PATH": "/usr/local/bin:/usr/bin:/bin"}
 def _compose_up(folder: Path, project: str, env: dict) -> None:
     """folder의 docker-compose.yml로 서비스를 (다시) 띄운다. 테스트에서는 이 함수를 바꿔 끼운다."""
     r = subprocess.run(
-        ["docker", "compose", "-p", project, "up", "-d", "--build", "--remove-orphans"],
+        ["docker", "compose", *sandbox.COMPOSE_FILE, "-p", project, "up", "-d", "--build", "--remove-orphans"],
         cwd=folder, env={**COMPOSE_ENV, **env}, capture_output=True, text=True,
         encoding="utf-8", errors="replace", timeout=config.COMMAND_TIMEOUT,
     )

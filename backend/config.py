@@ -64,8 +64,10 @@ A02_AGENT = os.getenv("ORBIT_A02_AGENT", "stub")
 A03_AGENT = os.getenv("ORBIT_A03_AGENT", "stub")
 A03_DEFAULT_STACK = os.getenv("ORBIT_A03_STACK", "화면: React (Vite)\n서버: FastAPI (Python)\n데이터: SQLite")
 
-# A04 테스트 에이전트: "stub"(임시, 기본) 또는 "test_agent"(저장소의 A04, ANTHROPIC_API_KEY 사용). 배포 전 검사만 실제로 한다
+# A04 테스트 에이전트: "stub"(임시, 기본) 또는 "test_agent"(저장소의 A04). 배포 전 검사만 실제로 한다
 A04_AGENT = os.getenv("ORBIT_A04_AGENT", "stub")
+# A04가 쓰는 모델 제공자: "anthropic"(Claude, ANTHROPIC_API_KEY) 또는 "google_genai"(Gemini, GOOGLE_API_KEY)
+A04_PROVIDER = os.getenv("ORBIT_A04_PROVIDER", "anthropic").strip().lower()
 A04_USE_CONTAINER = os.getenv("ORBIT_A04_USE_CONTAINER", "false") == "true"
 
 # A05 배포 에이전트: "stub"(임시, 기본) 또는 "deployer"(실제 GitHub 게시 + 테스트 환경 배포)

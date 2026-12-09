@@ -75,6 +75,10 @@
 .override label b { display: block; margin-bottom: 4px; color: var(--text); font-size: 15px; }
 .override input { height: 40px; padding: 0 12px; }
 .override div { display: flex; justify-content: flex-end; gap: 8px; }
+.confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin: 21px 22px 4px; padding: 17px 19px; border-left: 3px solid var(--ok); border-radius: 8px; background: var(--ok-weak); }
+.confirm p { flex: 1 1 260px; min-width: 0; line-height: 1.6; }
+.confirm p b { display: block; color: var(--ok); font-size: 15px; }
+.confirm p small { color: var(--muted); font-size: 13px; }
 
 /* 배포 */
 .deployTitle { margin-block: 23px 16px; /* 좌우 여백은 옆 패널(.side > *)이 준다 */ font-size: 20px; line-height: 1.35; letter-spacing: -0.045em; }

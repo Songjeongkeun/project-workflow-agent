@@ -254,8 +254,11 @@ def confirm(conn, project: dict, user: dict, version_number: int, expected_hash:
     else:
         steps = (cr["impact"] or {}).get("rerun_steps", [])
         if not steps:
+            # 다시 할 단계가 없다: 진행 중이던 실행은 그대로 이어 간다 (멈춰 있던 승인도 이제 할 수 있다)
             update(conn, "change_requests", cr["id"], status="done")
             return {"approval_id": approval_id, "run_id": None}
+        # 다시 할 단계가 있을 때만 진행 중이던 실행을 무효로 하고 새로 시작한다 (C01)
+        controller.void_active_run(conn, project["id"])
         update(conn, "change_requests", cr["id"], status="rerunning")
         run_id = controller.start_run(conn, project, version, steps=steps, change_request_id=cr["id"])
         _carry_over(conn, cr, run_id)
@@ -271,7 +274,27 @@ def reject_g1(conn, req: dict, user: dict, comment: str) -> None:
 # ── 변경 요청 (C01~C04) ───────────────────────────────────
 
 
+def change_pending(conn, project_id: int) -> bool:
+    """분석 중이거나 G1 재승인을 기다리는 변경 요청이 있는지.
+
+    이 동안 진행 중이던 실행은 무효로 하지 않고 두되, 승인(G2~G4)과 재배포는 막는다.
+    바뀐 기획서로 다시 할 단계가 있으면 G1 확정 때 무효가 되고, 없으면 그대로 이어 간다.
+    """
+    return fetch_one(
+        conn,
+        "select id from change_requests where project_id = ? and status in ('analyzing', 'awaiting_approval')",
+        (project_id,),
+    ) is not None
+
+
+def require_no_change(conn, project_id: int, what: str) -> None:
+    if change_pending(conn, project_id):
+        raise HTTPException(status_code=409, detail=f"변경 요청을 처리하는 중이라 {what} 수 없습니다. 기획서 재확정 뒤에 해 주세요.")
+
+
 def register_change(conn, project: dict, user: dict, text: str) -> int:
+    # 변경 요청은 기획서를 바꾸는 일이라 G1을 확정하는 기획 담당만 한다
+    members.require_role(conn, project["id"], user["id"], "planner")
     text = text.strip()
     if not text:
         raise HTTPException(status_code=400, detail="바꿀 내용을 입력해 주세요.")
@@ -280,12 +303,7 @@ def register_change(conn, project: dict, user: dict, text: str) -> int:
     latest = artifacts.latest(conn, project["id"], "planning")
     if confirmed is None or latest is None or latest["id"] != confirmed["id"]:
         raise HTTPException(status_code=409, detail="확정한 기획서가 없습니다. 확정 전에는 대화로 수정해 주세요.")
-    busy = fetch_one(
-        conn,
-        "select id from change_requests where project_id = ? and status in ('analyzing', 'awaiting_approval')",
-        (project["id"],),
-    )
-    if busy is not None:
+    if change_pending(conn, project["id"]):
         raise HTTPException(status_code=409, detail="처리 중인 변경 요청이 있습니다. 먼저 끝내 주세요.")
 
     message_id = insert(conn, "messages", project_id=project["id"], sender="user", user_id=user["id"], kind="revision", body=text)
@@ -294,7 +312,6 @@ def register_change(conn, project: dict, user: dict, text: str) -> int:
         project_id=project["id"], requested_by=user["id"], request_text=text,
         from_version_id=confirmed["id"], source_message_id=message_id, status="analyzing",
     )
-    controller.void_active_run(conn, project["id"])
     return cr_id
 
 

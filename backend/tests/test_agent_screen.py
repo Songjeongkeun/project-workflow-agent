@@ -81,6 +81,21 @@ def test_screens_code_request_and_test_question(client):  # noqa: F811
     ok(client.post(f"/api/projects/{pid}/agents/A04/messages", json={"body": "다 통과했어?"}, headers=park))
     assert ok(client.get(f"/api/projects/{pid}/agents/A04", headers=park))["messages"][-1]["body"].startswith("마지막 검사")
 
+    # 질문은 개발·배포 담당만, 1,000자까지, 한 프로젝트에 한 번에 하나만 (유료 모델 호출)
+    ask = f"/api/projects/{pid}/agents/A04/messages"
+    assert client.post(ask, json={"body": "통과했어?"}, headers=lee).status_code == 403
+    r = client.post(ask, json={"body": "가" * 1001}, headers=park)
+    assert r.status_code == 400 and "1,000자" in r.json()["detail"]
+    assert client.post(path, json={"body": "가" * 1001}, headers=park).status_code == 400  # A03 요청도 같은 제한
+    from routers import runs
+    runs._asking.add(pid)
+    try:
+        r = client.post(ask, json={"body": "통과했어?"}, headers=choi)
+        assert r.status_code == 409 and "앞 질문" in r.json()["detail"]
+    finally:
+        runs._asking.discard(pid)
+    ok(client.post(ask, json={"body": "통과했어?"}, headers=choi))  # 배포 담당도 묻는다
+
     approve(client, pid, choi)
     a05 = ok(client.get(f"/api/projects/{pid}/agents/A05", headers=lee))
     assert a05["approval"]["name"] == "최배포" and a05["check"] == "배포 확인 생략 (임시)" and a05["target"]["url"]
@@ -155,3 +170,17 @@ def test_code_diff(client, monkeypatch):  # noqa: F811
     assert [(x["kind"], x["no"], x["text"]) for x in lines] == [("", 1, "a"), ("del", 2, "b"), ("add", 2, "B"), ("", 3, "c")]
     assert ok(client.get(f"/api/projects/{pid}/code", params={"path": "same.py"}, headers=park))["lines"][0]["text"] == "x = 1"
     assert client.get(f"/api/projects/{pid}/code", params={"path": "../orbit.db"}, headers=park).status_code == 404
+
+
+def test_question_history_is_clipped(client):  # noqa: F811
+    """A04에 함께 보내는 지난 대화는 최근 12개, 하나당 500자까지 (긴 글이 질문마다 비용을 늘리지 않게)."""
+    pid, kim, lee, park, choi = start(client)
+    approve(client, pid, lee)
+    with get_connection() as conn:
+        project = {"id": pid}
+        run = fetch_all(conn, "select * from runs where project_id = ? order by id desc limit 1", (pid,))[0]
+        for i in range(15):
+            agent_screen.say(conn, pid, run["id"], "A04", None, f"{i}" + "나" * 2000)
+        report = agent_screen.test_report(conn, project, run)
+    assert len(report["history"]) == 12
+    assert all(len(h) < 600 for h in report["history"]) and report["history"][-1].startswith("A04: 14")

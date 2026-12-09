@@ -7,7 +7,10 @@ A04 순서 (배포 전 검사만): 테스트 계획(T01) -> 테스트 코드 작
 - pytest는 ORBIT_A04_USE_CONTAINER=true면 컨테이너(orbit-runner)에서 실행한다 (설치만 네트워크, 테스트는 네트워크 없이).
   false면 A04 코드대로 이 서버에서 직접 실행한다 (후보 커밋을 임시 폴더에 풀고 Orbit 백엔드의 Python으로 실행).
 - 배포 뒤에는 다시 검사하지 않는다. A05가 띄운 서비스의 응답과 커밋을 확인한다.
-- 모델은 ANTHROPIC_API_KEY로 Claude를 쓴다. 모델 이름: ORBIT_A04_MODEL > ANTHROPIC_MODEL > claude-opus-5-5
+- 모델은 ORBIT_A04_PROVIDER로 고른다.
+  anthropic(기본): ANTHROPIC_API_KEY로 Claude. 모델 이름: ORBIT_A04_MODEL > ANTHROPIC_MODEL > claude-opus-5-5
+  google_genai: GOOGLE_API_KEY로 Gemini. 모델 이름: ORBIT_A04_MODEL > GOOGLE_MODEL (기본값 없음, 꼭 정한다)
+  A04 폴더의 MODEL_PROVIDER와 create_configured_model_call은 A04를 혼자 돌릴 때 쓰는 것이라 여기서는 쓰지 않는다.
 """
 
 import asyncio
@@ -30,7 +33,8 @@ from agents.A04.planning import build_test_plan, extract_tech_spec  # noqa: E402
 from agents.A04.schemas import parse_acceptance_criteria  # noqa: E402
 
 DEFAULT_MODEL = "claude-opus-5-5"
-MAX_TOKENS = 32000           # 테스트 파일 전체를 다시 쓰는 병합 응답이 길 수 있다 (스트리밍으로 받는다)
+MAX_TOKENS = 32000           # 테스트 파일 전체를 다시 쓰는 병합 응답이 길 수 있다 (Claude는 스트리밍으로 받는다)
+GEMINI_TIMEOUT_MS = 600_000  # Gemini 한 번 호출의 최대 대기 시간
 CONTEXT_LIMIT = 120_000      # 테스트 작성에 참고로 넘길 소스 글자 수 상한
 SOURCE_SUFFIXES = {".py", ".js", ".jsx", ".ts", ".tsx", ".json", ".toml", ".cfg", ".ini", ".md", ".txt", ".yml", ".yaml", ".sql", ".html", ".css"}
 
@@ -40,13 +44,32 @@ class _Model:
     """A04가 쓰는 call_model(prompt) -> str. 토큰 사용량을 모아 Orbit에 넘긴다."""
 
     def __init__(self):
-        import anthropic
-
-        self.client = anthropic.Anthropic()
-        self.model = os.getenv("ORBIT_A04_MODEL", "").strip() or os.getenv("ANTHROPIC_MODEL", "").strip() or DEFAULT_MODEL
+        self.provider = config.A04_PROVIDER
         self.usage = {"input_tokens": 0, "output_tokens": 0}
+        if self.provider == "anthropic":
+            import anthropic
+
+            self.client = anthropic.Anthropic()
+            self.model = os.getenv("ORBIT_A04_MODEL", "").strip() or os.getenv("ANTHROPIC_MODEL", "").strip() or DEFAULT_MODEL
+        elif self.provider == "google_genai":
+            from google import genai
+            from google.genai import types
+
+            self.model = os.getenv("ORBIT_A04_MODEL", "").strip() or os.getenv("GOOGLE_MODEL", "").strip()
+            missing = [k for k, v in (("GOOGLE_API_KEY", os.getenv("GOOGLE_API_KEY", "").strip()), ("ORBIT_A04_MODEL 또는 GOOGLE_MODEL", self.model)) if not v]
+            if missing:
+                raise Exception(f"A04를 Gemini로 쓰려면 .env에 값을 넣어야 합니다: {', '.join(missing)}")
+            # 테스트 파일 전체를 다시 쓰는 응답은 몇 분 걸릴 수 있다 (timeout 단위: 밀리초)
+            self.client = genai.Client(http_options=types.HttpOptions(timeout=GEMINI_TIMEOUT_MS))
+            self.config = types.GenerateContentConfig(max_output_tokens=MAX_TOKENS)
+        else:
+            raise Exception(f"ORBIT_A04_PROVIDER는 anthropic 또는 google_genai여야 합니다: {self.provider}")
 
     def __call__(self, prompt: str) -> str:
+        text = self._claude(prompt) if self.provider == "anthropic" else self._gemini(prompt)
+        return _unwrap(text, self.model)
+
+    def _claude(self, prompt: str) -> str:
         with self.client.messages.stream(
             model=self.model, max_tokens=MAX_TOKENS, messages=[{"role": "user", "content": prompt}],
         ) as stream:
@@ -57,15 +80,35 @@ class _Model:
             raise Exception(f"A04 모델 응답이 길이 한도({MAX_TOKENS})에서 잘렸습니다.")
         if msg.stop_reason == "refusal":
             raise Exception("A04 모델이 요청을 거절했습니다.")
+        return "".join(b.text for b in msg.content if b.type == "text")
 
-        text = "".join(b.text for b in msg.content if b.type == "text").strip()
-        # A04 create_model_call과 같이, 응답 전체를 감싼 코드 블록은 벗긴다
-        lines = text.splitlines()
-        if len(lines) >= 2 and lines[0].startswith("```") and lines[-1] == "```":
-            text = "\n".join(lines[1:-1]).strip()
-        if not text:
-            raise Exception(f"A04 모델({self.model})의 응답이 비어 있습니다.")
-        return text
+    def _gemini(self, prompt: str) -> str:
+        resp = self.client.models.generate_content(model=self.model, contents=prompt, config=self.config)
+        u = resp.usage_metadata
+        if u:
+            self.usage["input_tokens"] += u.prompt_token_count or 0
+            # 생각(thinking) 토큰도 출력으로 과금된다
+            self.usage["output_tokens"] += (u.candidates_token_count or 0) + (u.thoughts_token_count or 0)
+        if not resp.candidates:
+            reason = resp.prompt_feedback.block_reason if resp.prompt_feedback else None
+            raise Exception(f"A04 모델이 요청을 거절했습니다. ({reason})")
+        finish = resp.candidates[0].finish_reason
+        if finish and finish.name == "MAX_TOKENS":
+            raise Exception(f"A04 모델 응답이 길이 한도({MAX_TOKENS})에서 잘렸습니다.")
+        if finish and finish.name not in ("STOP", "FINISH_REASON_UNSPECIFIED"):
+            raise Exception(f"A04 모델 응답이 중간에 멈췄습니다. ({finish.name})")
+        return resp.text or ""
+
+
+def _unwrap(text: str, model: str) -> str:
+    text = text.strip()
+    # A04 create_model_call과 같이, 응답 전체를 감싼 코드 블록은 벗긴다
+    lines = text.splitlines()
+    if len(lines) >= 2 and lines[0].startswith("```") and lines[-1] == "```":
+        text = "\n".join(lines[1:-1]).strip()
+    if not text:
+        raise Exception(f"A04 모델({model})의 응답이 비어 있습니다.")
+    return text
 
 
 # ── workspace 도구 (A04가 기대하는 모양으로 답한다) ─────────────────────
@@ -127,7 +170,7 @@ class _Workspace:
 
     def _git_commit(self, message: str, feature_ids: list[str], paths: list[str]) -> dict:
         # Orbit 커밋 규칙: run-<실행ID>와 기능 ID(FEAT-001)가 들어가야 한다 (guards.check_commit_message)
-        msg = f"run-{self.run_id} {' '.join(feature_ids)} A04 완료 조건 테스트 추가"
+        msg = f"run-{self.run_id} {' '.join(feature_ids)} {A04_COMMIT}"
         for p in paths:
             self._path(p)
         # 지난 회차와 같은 테스트를 다시 쓴 경우: 바뀐 것이 없으면 커밋하지 않고 지금 커밋을 쓴다
@@ -276,12 +319,35 @@ def answer(question: str, report: dict) -> str:
 test.__test__ = False  # pytest가 테스트 함수로 보지 않게
 
 
+A04_COMMIT = "A04 완료 조건 테스트 추가"  # _git_commit 메시지 끝. 지난 시도가 남긴 커밋을 알아보는 데 쓴다
+
+
+def _back_to_candidate(root: Path, sha: str) -> None:
+    """작업 공간을 검사할 후보 커밋으로 맞춘다.
+
+    A04가 테스트를 커밋한 뒤(예: 실패 분석 중 모델 오류) 멈췄다가 다시 시도하면,
+    HEAD가 후보 위에 쌓인 A04 커밋에 있고 쓰다 만 파일이 남아 있을 수 있다. 그 경우만 되돌린다.
+    A04가 만든 것이 아닌 커밋이 있으면 누가 작업 공간을 바꾼 것이므로 멈춘다.
+    """
+    head = gitops.git(root, "rev-parse", "HEAD")
+    if head != sha:
+        try:
+            gitops.git(root, "merge-base", "--is-ancestor", sha, head)
+            subjects = gitops.git(root, "log", "--format=%s", f"{sha}..{head}").splitlines()
+        except RuntimeError:
+            subjects = []
+        if not subjects or not all(s.endswith(A04_COMMIT) for s in subjects):
+            raise Exception(f"작업 공간이 검사할 후보 커밋({sha[:12]})에 있지 않습니다.")
+    if head != sha or gitops.git(root, "status", "--porcelain"):
+        gitops.git(root, "reset", "--hard", sha)
+        gitops.git(root, "clean", "-fd")  # .orbit/ 같은 무시 파일은 남긴다
+
+
 def _pre(ctx: dict, sha: str) -> dict:
     pid, run_id = ctx["project_id"], ctx["run_id"]
     root = workspace_dir(pid)
     sha = gitops.git(root, "rev-parse", sha)  # A04는 전체 SHA만 받는다
-    if gitops.git(root, "rev-parse", "HEAD") != sha:
-        raise Exception(f"작업 공간이 검사할 후보 커밋({sha[:12]})에 있지 않습니다.")
+    _back_to_candidate(root, sha)
 
     planning = ctx["planning"]
     included = _included(planning)
