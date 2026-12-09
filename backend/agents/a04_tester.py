@@ -35,6 +35,10 @@ from agents.A04.schemas import parse_acceptance_criteria  # noqa: E402
 DEFAULT_MODEL = "claude-opus-5-5"
 MAX_TOKENS = 32000           # 테스트 파일 전체를 다시 쓰는 병합 응답이 길 수 있다 (Claude는 스트리밍으로 받는다)
 GEMINI_TIMEOUT_MS = 600_000  # Gemini 한 번 호출의 최대 대기 시간
+# Gemini가 붐빌 때(503) 등 잠깐 뒤 다시 하면 되는 오류는 자동으로 다시 보낸다.
+# A04는 오류 한 번에 실행 전체를 실패로 끝내므로, 여기서 넘긴다 (2초부터 두 배씩, 최대 30초 간격, 처음 포함 6번)
+GEMINI_RETRY = dict(attempts=6, initial_delay=2.0, max_delay=30.0, exp_base=2.0, jitter=1.0,
+                    http_status_codes=[429, 500, 502, 503])
 CONTEXT_LIMIT = 120_000      # 테스트 작성에 참고로 넘길 소스 글자 수 상한
 SOURCE_SUFFIXES = {".py", ".js", ".jsx", ".ts", ".tsx", ".json", ".toml", ".cfg", ".ini", ".md", ".txt", ".yml", ".yaml", ".sql", ".html", ".css"}
 
@@ -60,7 +64,8 @@ class _Model:
             if missing:
                 raise Exception(f"A04를 Gemini로 쓰려면 .env에 값을 넣어야 합니다: {', '.join(missing)}")
             # 테스트 파일 전체를 다시 쓰는 응답은 몇 분 걸릴 수 있다 (timeout 단위: 밀리초)
-            self.client = genai.Client(http_options=types.HttpOptions(timeout=GEMINI_TIMEOUT_MS))
+            self.client = genai.Client(http_options=types.HttpOptions(
+                timeout=GEMINI_TIMEOUT_MS, retry_options=types.HttpRetryOptions(**GEMINI_RETRY)))
             self.config = types.GenerateContentConfig(max_output_tokens=MAX_TOKENS)
         else:
             raise Exception(f"ORBIT_A04_PROVIDER는 anthropic 또는 google_genai여야 합니다: {self.provider}")
