@@ -105,15 +105,22 @@ def receive_message(conn, project: dict, user: dict, kind: str, body: str, answe
 
 
 def _source_messages(conn, project_id: int) -> list[dict]:
-    """A01에 넘길 대화 전체. 답변 메시지에는 어떤 질문에 대한 답인지 붙인다."""
+    """A01에 넘길 대화 전체. 답변 메시지에는 어떤 질문에 대한 답인지 붙인다.
+
+    change_request: 변경 요청을 등록할 때 함께 남긴 메시지인지. 그 글은 A01에 변경 요청으로 따로 넘기므로
+    A01(a01_planner)은 메시지로는 다시 넘기지 않는다 (반려된 변경 요청도 다시 넘어가지 않는다).
+    """
     answered = {}
     for q in list_questions(conn, project_id):
         if q["answer_message_id"]:
             answered.setdefault(q["answer_message_id"], []).append(q["body"])
+    from_cr = {r["source_message_id"] for r in fetch_all(
+        conn, "select source_message_id from change_requests where project_id = ?", (project_id,))}
     return [
         {
             "id": m["id"], "sender": m["sender"], "kind": m["kind"], "body": m["body"],
             "answers_question": " / ".join(answered[m["id"]]) if m["id"] in answered else None,
+            "change_request": m["id"] in from_cr,
         }
         for m in list_messages(conn, project_id)
     ]

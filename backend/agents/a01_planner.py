@@ -67,7 +67,9 @@ def plan(inp: dict) -> dict:
     # 지난번까지 넘긴 메시지 다음 것만 넘긴다
     cursor = STATE_ROOT / "projects" / f"p{pid}.orbit.json"
     last = json.loads(cursor.read_text(encoding="utf-8"))["last"] if cursor.exists() else 0
-    new = [m for m in inp["messages"] if m["sender"] == "user" and m["id"] > last]
+    # 변경 요청으로 남긴 메시지는 건너뛴다. 지금 처리할 변경 요청 글은 아래에서 change_request로 한 번만 넘긴다
+    # (메시지로도 넘기면 같은 글이 두 번 들어가고, 실패해 반려된 변경 요청이 다음 변경 요청 때 다시 넘어가 또 실패한다)
+    new = [m for m in inp["messages"] if m["sender"] == "user" and m["id"] > last and not m.get("change_request")]
     if not new and not inp.get("change_request"):
         raise Exception("새로 반영할 메시지가 없습니다.")
 

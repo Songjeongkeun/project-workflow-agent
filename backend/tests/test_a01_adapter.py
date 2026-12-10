@@ -90,3 +90,30 @@ def test_only_latest_spec_is_sent_when_reuploaded(tmp_path, monkeypatch):
     with pytest.raises(Exception):
         a01_planner.plan({"project_id": 4, "messages": msgs})
     assert seen == ["고친 명세서"]
+
+
+def test_change_request_messages_are_sent_once_as_change_request(tmp_path, monkeypatch):
+    """변경 요청 메시지는 메시지로 넘기지 않고 변경 요청으로 한 번만 넘긴다.
+    앞 변경 요청이 실패해 커서가 그 앞에 멈춰 있어도, 다음 변경 요청 때 앞 것을 다시 넘기지 않는다."""
+    monkeypatch.setattr(a01_planner, "STATE_ROOT", tmp_path)
+    (tmp_path / "projects").mkdir(parents=True)
+    (tmp_path / "projects" / "p5.orbit.json").write_text('{"last": 1}', encoding="utf-8")  # 명세서(1)까지 반영함
+    seen = []
+
+    def turn(self, text, *args, **kwargs):
+        seen.append(text)
+        raise Exception("반영하지 못함")
+
+    monkeypatch.setattr(a01_planner.agent.Project, "turn", turn)
+    msgs = [{"id": 1, "sender": "user", "kind": "description", "body": "명세서"},
+            {"id": 2, "sender": "user", "kind": "revision", "body": "로그인 추가 (길게)", "change_request": True}]
+    with pytest.raises(Exception):
+        a01_planner.plan({"project_id": 5, "messages": msgs, "change_request": "로그인 추가 (길게)"})
+    assert seen == ["로그인 추가 (길게)"]  # 두 번이 아니라 한 번
+
+    msgs += [{"id": 3, "sender": "user", "kind": "revision", "body": "G1 반려 의견", "change_request": False},
+             {"id": 4, "sender": "user", "kind": "revision", "body": "로그인 화면", "change_request": True}]
+    seen.clear()
+    with pytest.raises(Exception):
+        a01_planner.plan({"project_id": 5, "messages": msgs, "change_request": "로그인 화면"})
+    assert seen == ["G1 반려 의견"]  # 변경 요청이 아닌 수정 요청 메시지는 그대로 넘긴다 (실패한 앞 변경 요청은 넘기지 않는다)

@@ -909,6 +909,28 @@ def test_change_request_without_rerun_keeps_run(client, monkeypatch):
     assert ok(client.get(f"/api/projects/{pid}/run", headers=kim))["status"] == "done"
 
 
+def test_rejected_change_request_is_not_sent_again(client, monkeypatch):
+    """변경 요청 글은 메시지로 남지만 A01에는 변경 요청으로만 넘긴다. 실패해 반려된 변경 요청은 다음 변경 요청 때 다시 넘어가지 않는다."""
+    pid, rid, kim, choi = _to_g4(client, monkeypatch)
+    seen = []
+
+    def failing(inp):
+        seen.append(inp)
+        raise Exception("반영하지 못함")
+
+    monkeypatch.setitem(AGENTS, "plan", failing)
+    first = ok(client.post(f"/api/projects/{pid}/change-requests", json={"text": "로그인 화면을 추가해 주세요"}, headers=kim), 201)["id"]
+    assert ok(client.get(f"/api/change-requests/{first}", headers=kim))["status"] == "rejected"
+
+    monkeypatch.setitem(AGENTS, "plan", lambda inp: (seen.append(inp), _same_plan(inp))[1])
+    second = ok(client.post(f"/api/projects/{pid}/change-requests", json={"text": "로그인 화면을 만들고 싶어"}, headers=kim), 201)["id"]
+    assert ok(client.get(f"/api/change-requests/{second}", headers=kim))["status"] == "awaiting_approval"
+
+    assert [inp["change_request"] for inp in seen] == ["로그인 화면을 추가해 주세요", "로그인 화면을 만들고 싶어"]
+    marked = {m["body"]: m["change_request"] for m in seen[1]["messages"] if m["kind"] == "revision"}
+    assert marked == {"로그인 화면을 추가해 주세요": True, "로그인 화면을 만들고 싶어": True}
+
+
 def test_change_request_with_rerun_voids_run_on_confirm(client, monkeypatch):
     """다시 할 단계가 있으면 G1 재확정 때 진행 중이던 실행을 무효로 하고 새 실행을 시작한다."""
     pid, rid, kim, choi = _to_g4(client, monkeypatch)
