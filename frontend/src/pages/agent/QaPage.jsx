@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import { getBlob } from "../../api/client";
 import useApi, { POLL_MS } from "../../hooks/useApi";
@@ -6,6 +7,7 @@ import Button from "../../components/button/Button";
 import ErrorBox from "../../components/errorbox/ErrorBox";
 import Icon from "../../components/icon/Icon";
 import Loading from "../../components/loading/Loading";
+import Tabs from "../../components/tabs/Tabs";
 import { shortSha } from "../../utils/labels";
 import styles from "./AgentPages.module.css";
 
@@ -23,6 +25,8 @@ export default function QaPage() {
   const { project, run } = useOutletContext();
   const [, error, data] = useApi(`/projects/${project.id}/agents/A06`, POLL_MS);
   const [busy, actionError, act] = useAction(() => {});
+  const [phase, setPhase] = useState(null); // 고른 단계 탭 (null이면 첫 단계)
+  const [status, setStatus] = useState(null); // 고른 판정 탭 (null이면 실패가 있을 때 실패, 없으면 통과)
 
   if (!data) return <div className={styles.message}>{error ? <ErrorBox error={error} /> : <Loading />}</div>;
 
@@ -89,41 +93,80 @@ export default function QaPage() {
     );
   }
 
+  // 모든 판정. 예전 결과(checks 없음)는 실패만 있다. 보안 결함은 checks에 없어 결함 목록에서 가져온다
+  const checks = [
+    ...(qa.checks ?? []),
+    ...qa.defects.filter((d) => !qa.checks || d.phase === "보안").map((d) => ({ ...d, status: "FAIL" })),
+  ];
+  const issueOf = (c) => qa.defects.find((d) => d.phase === c.phase && d.id === c.id && d.name === c.name)?.issue_url;
+  const phases = [...new Set([...Object.keys(qa.counts), ...checks.map((c) => c.phase)])];
+  const nowPhase = phases.includes(phase) ? phase : phases[0];
+  const inPhase = checks.filter((c) => c.phase === nowPhase);
+  const statusTabs = STATUS.map(([value, label]) => ({ value, label, count: inPhase.filter((c) => c.status === value).length }));
+  const nowStatus = status ?? (inPhase.some((c) => c.status === "FAIL") ? "FAIL" : "PASS");
+  const shown = inPhase.filter((c) => c.status === nowStatus);
+  const nowLabel = STATUS.find(([k]) => k === nowStatus)[1];
+
   return (
     <AgentLayout side={side} title="QA">
       <ArtHead title="QA 결과" sub={qa.defect_count ? `결함 ${qa.defect_count}건` : "결함 없음"} />
       <Sheet>
-        {Object.entries(qa.counts).map(([phase, counts]) => (
-          <div key={phase} className={styles.numbers} aria-label={`${phase} 결과`}>
-            <strong>{phase}</strong>
-            {STATUS.filter(([k]) => counts[k]).map(([k, label]) => (
-              <span key={k} className={k === "PASS" ? styles.pass : k === "FAIL" ? styles.fail : ""}>
-                {label} {counts[k]}
-              </span>
-            ))}
+        {phases.length > 0 && (
+          <div className={styles.qaTabs}>
+            <Tabs
+              items={phases.map((p) => ({ value: p, label: p, count: checks.filter((c) => c.phase === p).length }))}
+              value={nowPhase}
+              onChange={(p) => {
+                setPhase(p);
+                setStatus(null);
+              }}
+            />
+            <Tabs items={statusTabs} value={nowStatus} onChange={setStatus} />
           </div>
-        ))}
-        {qa.defects.length === 0 && <Nothing>찾은 결함이 없습니다.</Nothing>}
-        {qa.defects.map((d) => (
-          <section key={`${d.phase}-${d.id}-${d.name}`} className={styles.failure}>
-            <h3>
-              <Icon name="fail" size={17} />
-              {d.name}
-            </h3>
-            {d.note && <p>{d.note}</p>}
-            <small>
-              {d.phase} · {d.id}
-              {" · "}
-              {d.issue_url ? (
-                <a href={d.issue_url} target="_blank" rel="noreferrer">
-                  GitHub 이슈 #{d.issue_url.split("/").pop()}
-                </a>
-              ) : (
-                "이슈를 남기지 못함"
-              )}
-            </small>
-          </section>
-        ))}
+        )}
+        {!qa.checks && <p className={styles.oldNote}>예전 QA 결과라 실패 항목만 볼 수 있습니다.</p>}
+        {phases.length === 0 && <Nothing>찾은 결함이 없습니다.</Nothing>}
+        {phases.length > 0 && shown.length === 0 && <p className={styles.oldNote}>{nowPhase}에서 {nowLabel} 판정을 받은 항목이 없습니다.</p>}
+        {shown.map((c) => {
+          const issue = issueOf(c);
+          return (
+            <section key={`${c.phase}-${c.id}-${c.name}`} className={`${styles.check} ${styles[`check_${c.status}`] ?? ""}`}>
+              <h3>
+                {c.status === "FAIL" && <Icon name="fail" size={17} />}
+                {c.name}
+              </h3>
+              <dl>
+                {[
+                  ["입력과 행동", c.input_action],
+                  ["기대 결과", c.expected_result],
+                  ["실제 결과", c.actual_result],
+                  ["비고", c.note],
+                ]
+                  .filter(([, v]) => v)
+                  .map(([k, v]) => (
+                    <div key={k}>
+                      <dt>{k}</dt>
+                      <dd>{v}</dd>
+                    </div>
+                  ))}
+              </dl>
+              <small>
+                {c.id}
+                {c.status === "FAIL" &&
+                  (issue ? (
+                    <>
+                      {" · "}
+                      <a href={issue} target="_blank" rel="noreferrer">
+                        GitHub 이슈 #{issue.split("/").pop()}
+                      </a>
+                    </>
+                  ) : (
+                    " · 이슈를 남기지 못함"
+                  ))}
+              </small>
+            </section>
+          );
+        })}
       </Sheet>
     </AgentLayout>
   );

@@ -16,11 +16,16 @@ def test_defects_are_fail_results_of_both_phases(tmp_path):
         _result("NOT_TESTED", "EXP-03-01", "로그인"),
     ]}), encoding="utf-8")
     (tmp_path / "requirement_result.json").write_text(json.dumps({"results": [_result("FAIL", "REQ-01-03", "중복 예약")]}), encoding="utf-8")
-    defects, counts, passed = a06_qa._defects(tmp_path)
+    defects, counts, checks = a06_qa._defects(tmp_path)
     assert [(d["id"], d["phase"]) for d in defects] == [("EXP-02-01", "1차 탐색"), ("REQ-01-03", "2차 요구사항")]
     assert counts == {"1차 탐색": {"PASS": 1, "FAIL": 1, "NOT_TESTED": 1}, "2차 요구사항": {"FAIL": 1}}
     assert "실제 결과: 저장됐다" in defects[0]["body"]
-    assert passed == {"EXP-01-01"}  # NOT_TESTED는 통과가 아니다
+    # QA 화면의 탭: 통과·못 함까지 모든 판정이 단계와 함께 남는다
+    assert [(c["phase"], c["id"], c["status"]) for c in checks] == [
+        ("1차 탐색", "EXP-01-01", "PASS"), ("1차 탐색", "EXP-02-01", "FAIL"),
+        ("1차 탐색", "EXP-03-01", "NOT_TESTED"), ("2차 요구사항", "REQ-01-03", "FAIL"),
+    ]
+    assert checks[0]["actual_result"] == "저장됐다" and checks[0]["input_action"] == "빈 값으로 저장"
 
 
 class FakeIssues:

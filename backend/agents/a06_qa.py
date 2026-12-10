@@ -150,16 +150,19 @@ def _report_pdf(out: Path, stdout_log: Path) -> Path | None:
 # ── 결함과 이슈 ───────────────────────────────────────────
 
 
-def _defects(run_dir: Path) -> tuple[list[dict], dict, set[str]]:
-    """FAIL 판정을 결함으로 모은다. 단계별 판정 수와, PASS 판정을 받은 검사 ID도 돌려준다 (고쳐진 결함의 이슈를 닫는 데 쓴다)."""
-    defects, counts, passed = [], {}, set()
+def _defects(run_dir: Path) -> tuple[list[dict], dict, list[dict]]:
+    """FAIL 판정을 결함으로 모은다. 단계별 판정 수와, QA 화면에 보일 모든 판정(checks)도 돌려준다."""
+    defects, counts, checks = [], {}, []
     for phase, file in PHASES:
         path = run_dir / file
         results = json.loads(path.read_text(encoding="utf-8"))["results"] if path.exists() else []
         counts[phase] = dict(Counter(r["status"] for r in results))
         for r in results:
-            if r["status"] == "PASS":
-                passed.add(r["id"])
+            checks.append({
+                "id": r["id"], "name": r["test_name"], "phase": phase, "status": r["status"],
+                "input_action": r.get("input_action", ""), "expected_result": r.get("expected_result", ""),
+                "actual_result": r.get("actual_result", ""), "note": r.get("note", ""),
+            })
             if r["status"] == "FAIL":
                 defects.append({
                     "id": r["id"], "name": r["test_name"], "phase": phase, "note": r.get("note", ""),
@@ -171,7 +174,7 @@ def _defects(run_dir: Path) -> tuple[list[dict], dict, set[str]]:
                         f"- 비고: {r.get('note', '-')}",
                     ]),
                 })
-    return defects, counts, passed
+    return defects, counts, checks
 
 
 def _load_qa_security():
@@ -321,7 +324,8 @@ def qa(ctx: dict, sha: str) -> dict:
         context = _write_context(ctx, out / "context")
         name = (ctx["planning"].get("overview") or {}).get("project_name") or f"p{pid}"
         run_dir = _run_qa(name, url, folder, context, out)
-        defects, counts, passed = _defects(run_dir)
+        defects, counts, checks = _defects(run_dir)
+        passed = {c["id"] for c in checks if c["status"] == "PASS"}  # 고쳐진 결함의 이슈를 닫는 데 쓴다
         security, sec_defects, scanned = _security(folder, sha)
         defects += sec_defects
     finally:
@@ -345,6 +349,6 @@ def qa(ctx: dict, sha: str) -> dict:
     return {
         "sha": sha, "url": url, "defect_count": len(defects),
         "defects": [{k: d.get(k) for k in ("id", "name", "phase", "note", "issue_url")} for d in defects],
-        "issue_urls": issue_urls, "closed_issue_urls": closed, "security_status": security, "counts": counts,
+        "issue_urls": issue_urls, "closed_issue_urls": closed, "security_status": security, "counts": counts, "checks": checks,
         "report_path": str(pdf) if pdf else None, "summary": summary,
     }

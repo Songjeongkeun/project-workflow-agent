@@ -70,6 +70,23 @@
 .failure h3 { display: flex; align-items: center; gap: 7px; color: var(--bad); font-size: 15px; }
 .failure p { margin-top: 6px; line-height: 1.6; }
 .failure small { display: block; margin-top: 5px; color: var(--muted); font-size: 11px; letter-spacing: 0; }
+
+/* QA: 단계 탭 + 판정 탭, 판정 카드 */
+.qaTabs { padding: 4px 22px 0; border-bottom: 1px solid var(--line); background: var(--wash); }
+.qaTabs > div + div { border-bottom: none; }
+.qaTabs > div { flex-wrap: wrap; column-gap: 18px; row-gap: 0; }
+.oldNote { margin: 14px 22px 0; color: var(--muted); font-size: 13px; }
+.check { margin: 16px 22px 4px; padding: 15px 18px; border-left: 3px solid var(--line); border-radius: 8px; background: var(--wash); }
+.check:last-child { margin-bottom: 20px; }
+.check h3 { display: flex; align-items: center; gap: 7px; font-size: 15px; }
+.check dl { display: grid; gap: 4px; margin-top: 8px; font-size: 13px; line-height: 1.6; }
+.check dl > div { display: grid; grid-template-columns: 6.5em minmax(0, 1fr); gap: 10px; }
+.check dt { color: var(--muted); }
+.check dd { min-width: 0; overflow-wrap: anywhere; }
+.check small { display: block; margin-top: 6px; color: var(--muted); font-size: 11px; letter-spacing: 0; }
+.check_FAIL { border-left-color: var(--bad); background: var(--bad-weak); }
+.check_FAIL h3 { color: var(--bad); }
+.check_PASS { border-left-color: var(--ok); background: var(--ok-weak); }
 .override { display: grid; gap: 12px; margin-top: 16px; padding: 18px 22px; border: 1px solid var(--edge); border-radius: 12px; background: var(--primary-weak); }
 .override label { color: var(--muted); font-size: 13px; }
 .override label b { display: block; margin-bottom: 4px; color: var(--text); font-size: 15px; }

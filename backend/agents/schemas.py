@@ -148,6 +148,7 @@ class QAOutput(TypedDict, total=False):
     closed_issue_urls: list[str]  # 다시 검사해 통과해서 이번에 닫은 결함 이슈
     security_status: Literal["pass", "fail", "not_run", "error"]
     counts: dict             # {"1차 탐색": {"PASS": n, "FAIL": n, ...}, "2차 요구사항": {...}}
+    checks: list[dict]       # 모든 판정 {id, name, phase, status, input_action, expected_result, actual_result, note} (QA 화면의 탭)
     report_path: str | None  # QA 보고서 PDF (서버 안의 경로)
     summary: str
     usage: Usage
