@@ -101,6 +101,9 @@ def _run_with_repository(client, monkeypatch, tmp_path, opened: list | None = No
     pid = ok(client.post("/api/projects", json={"name": "회의실 예약"}, headers=kim), 201)["id"]
     with get_connection() as conn:
         update(conn, "projects", pid, repository="team/room")
+    pdf = config.DATA_DIR / "planning_agent" / "outputs" / f"p{pid}_planning.pdf"  # A01이 만드는 기획서 PDF (Notion에도 붙는다)
+    pdf.parent.mkdir(parents=True, exist_ok=True)
+    pdf.write_bytes(b"%PDF-1.4 plan")
     for who, role in (("lee", "designer"), ("park", "developer"), ("choi", "deployer")):
         ok(client.post(f"/api/projects/{pid}/members", json={"login_id": who, "roles": [role]}, headers=kim), 201)
     ok(client.post(f"/api/projects/{pid}/messages", json={"kind": "description", "body": "회의실 예약"}, headers=kim), 202)
@@ -139,8 +142,10 @@ def test_branches_build_on_main_and_get_pull_requests(client, monkeypatch, tmp_p
     # 모든 브랜치가 main에서 이어진다
     for b in ("A01/planning_agent", "A02/design_agent", "A03/code_agent", "A04/test_agent", "A05/deployer"):
         assert gitops.git(remote, "merge-base", "main", b) == main_sha, b
-    files = lambda b: gitops.git(remote, "ls-tree", "-r", "--name-only", b).split()  # noqa: E731
-    assert files("A01/planning_agent") == ["README.md", "docs/planning/acceptance_criteria.json", "docs/planning/brief.md", "docs/planning/planning.json"]
+    files = lambda b: gitops.git(remote, "-c", "core.quotepath=false", "ls-tree", "-r", "--name-only", b).split()  # noqa: E731
+    assert files("A01/planning_agent") == ["README.md", "docs/planning/acceptance_criteria.json", "docs/planning/brief.md",
+                                           "docs/planning/planning.json", "docs/planning/기획서.pdf"]
+    assert gitops.git(remote, "show", "A01/planning_agent:docs/planning/기획서.pdf") == "%PDF-1.4 plan"
     assert files("A02/design_agent") == ["README.md", "docs/screen_plan/screen_plan.json", "docs/screen_plan/screens.json"]
     assert gitops.git(remote, "show", "A03/code_agent:README.md") == "# orbit"  # 겹친 파일은 작업 공간 쪽
 

@@ -26,7 +26,13 @@ def workspace(tmp_path, monkeypatch):
 
     for name in ("write_code", "plan_work", "generate_tech_spec"):
         monkeypatch.setattr(a03_developer, name, forbidden)
+    # LibreOffice를 부르지 않게 PDF 만들기를 바꾼다. 받은 명세를 기억한다
+    monkeypatch.setattr(a03_developer.api_spec_doc, "render_pdf", lambda spec: (PDF_SPECS.append(spec), b"%PDF-fake")[1])
+    PDF_SPECS.clear()
     return root
+
+
+PDF_SPECS: list[dict] = []
 
 
 def ctx(feedback):
@@ -55,6 +61,26 @@ def test_rework_revises_existing_code(workspace, monkeypatch):
     assert out["summary"].startswith("파일 1개 수정") and "고칠 곳만 수정" in out["summary"]
     assert out["tech_spec"]["work_plan"] == PLAN and out["tech_spec"]["base_sha"] == "b" * 40
     assert (workspace / "docker-compose.yml").is_file()
+    # API 명세서 PDF가 코드와 같은 커밋에 들어가고, Notion에 붙일 최신 PDF도 남는다
+    assert PDF_SPECS == [SPEC]
+    assert gitops.git(workspace, "show", f"{out['candidate_sha']}:docs/API_명세서.pdf") == "%PDF-fake"
+    assert a03_developer.api_pdf_path(1).read_bytes() == b"%PDF-fake"
+
+
+def test_api_pdf_failure_does_not_stop_a03(workspace, monkeypatch):
+    def fake_revise(request, spec, plan, root, **kw):
+        (workspace / "app.py").write_text("print('v2')\n", encoding="utf-8")
+        return {"summary": "고쳤다", "unresolved": []}, {"changed_files": ["app.py"], "scope_violations": [], "entry_warnings": [], "tests": None}
+
+    def broken(spec):
+        raise RuntimeError("LibreOffice를 설치하세요")
+
+    monkeypatch.setattr(a03_developer, "revise_code", fake_revise)
+    monkeypatch.setattr(a03_developer.api_spec_doc, "render_pdf", broken)
+    out = a03_developer.develop(ctx(["G4 반려: 고쳐 주세요"]))
+    assert "API 명세서 PDF를 만들지 못함: LibreOffice를 설치하세요" in out["summary"]
+    assert out["candidate_sha"] == gitops.git(workspace, "rev-parse", "HEAD")
+    assert not (workspace / "docs" / "API_명세서.pdf").exists()
 
 
 def test_rework_without_changes_fails(workspace, monkeypatch):

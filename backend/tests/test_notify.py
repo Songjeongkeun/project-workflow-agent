@@ -203,6 +203,9 @@ def test_notion_pages_follow_the_run(client, monkeypatch):
     pdf = config.DATA_DIR / "planning_agent" / "outputs" / f"p{pid}_planning.pdf"  # A01이 만든 기획서 PDF
     pdf.parent.mkdir(parents=True, exist_ok=True)
     pdf.write_bytes(b"%PDF-")
+    api_pdf = config.DATA_DIR / "code_agent" / "outputs" / f"p{pid}_api_spec.pdf"  # A03이 만든 API 명세서 PDF
+    api_pdf.parent.mkdir(parents=True, exist_ok=True)
+    api_pdf.write_bytes(b"%PDF-")
     fake = FakeNotion()
     fake.fail_next = "rate_limited for ntn_secret-token"       # 처음 실제로 게시하는 것(확정 기획서)은 실패한다
     # Slack 9(초대 3 포함) + Notion 3 (초안 v1·v2는 더 새 확정본이 있어 건너뛰고, 확정본은 실패)
@@ -220,6 +223,7 @@ def test_notion_pages_follow_the_run(client, monkeypatch):
     assert fake.titled("회의실 예약")["parent"] == "parent"
     assert sorted(p["title"] for p in fake.pages.values() if p["parent"] == "page1") == ["검사 결과", "기술 명세", "기획서와 완료 조건", "배포 기록"]
     assert "배포 확인: 배포 확인 생략 (임시)" in fake.titled("배포 기록")["markdown"]
+    assert fake.titled("기술 명세")["pdf"] == "API_명세서.pdf" and "pdf" not in fake.titled("검사 결과")
     assert fake.titled("기획서와 완료 조건")["markdown"] is None
 
     # 시각이 지나면 다시 게시한다. 이미 만든 페이지에 쓰므로 페이지가 늘지 않는다

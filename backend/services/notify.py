@@ -412,15 +412,17 @@ def _publish_notion(row: dict, notion) -> None:
         project = make("project", notion.page_id_of(config.NOTION_PARENT_PAGE), name, notion_docs.NOTICE)
     page = page_of(kind) or make(kind, project["page_id"], notion_docs.TITLES.get(kind, kind))
 
-    pdf = None
-    pdf_path = config.DATA_DIR / "planning_agent" / "outputs" / f"p{pid}_planning.pdf"
-    if kind == "planning" and pdf_path.exists():  # A01이 만든 기획서 PDF (임시 A01은 만들지 않는다)
-        pdf = pdf_path.read_bytes()
+    # 페이지 내용을 통째로 바꾼 뒤 붙이므로 늘 최신 PDF 하나만 남는다
+    pdf_name, pdf_path = {
+        "planning": ("기획서.pdf", config.DATA_DIR / "planning_agent" / "outputs" / f"p{pid}_planning.pdf"),  # A01 (임시 A01은 만들지 않는다)
+        "tech_spec": ("API_명세서.pdf", config.DATA_DIR / "code_agent" / "outputs" / f"p{pid}_api_spec.pdf"),  # A03 (a03_developer.api_pdf_path)
+    }.get(kind, (None, None))
+    pdf = pdf_path.read_bytes() if pdf_path and pdf_path.exists() else None
 
     try:
         notion.replace_markdown(page["page_id"], row["payload"]["markdown"])
         if pdf:
-            notion.add_pdf(page["page_id"], "기획서.pdf", pdf)
+            notion.add_pdf(page["page_id"], pdf_name, pdf)
     except Exception as e:
         if notion.is_missing(e):  # Notion에서 페이지를 지웠다 → 기록을 지워 다음 시도 때 새로 만든다
             with get_connection() as conn:

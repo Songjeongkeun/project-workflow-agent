@@ -41,15 +41,30 @@ def _push(root: Path, sha: str, repository: str, branch: str) -> None:
 
     gitops.git(root, "push", "--force", _remote(repository), f"{sha}:refs/heads/{branch}", timeout=120, env=_push_env())
 
-def _commit_folder(source: Path, repo: Path, message: str) -> str:
-    """source 폴더의 파일을 repo에 옮겨 커밋하고 그 SHA를 돌려준다.""" 
+def _extra_files(project_id: int, agent: str) -> dict[str, Path]:
+    """산출물 폴더 밖에 있어 문서와 같이 올릴 파일 {올릴 이름: 원본}. 원본이 없으면 뺀다.
+    A01: Notion에 붙이는 기획서 PDF (늘 같은 이름으로 덮어써 최신 것 하나만 보인다)."""
+    files = {}
+    if agent == "A01":
+        files["기획서.pdf"] = config.DATA_DIR / "planning_agent" / "outputs" / f"p{project_id}_planning.pdf"
+    return {name: path for name, path in files.items() if path.is_file()}
+
+
+def _copy_into(source: Path, target: Path, extra: dict[str, Path] | None) -> None:
+    for f in source.iterdir():
+        if f.is_file():
+            shutil.copy(f, target / f.name)
+    for name, path in (extra or {}).items():
+        shutil.copy(path, target / name)
+
+
+def _commit_folder(source: Path, repo: Path, message: str, extra: dict[str, Path] | None = None) -> str:
+    """source 폴더의 파일(과 extra)을 repo에 옮겨 커밋하고 그 SHA를 돌려준다."""
     gitops.ensure_repo(repo)
     for old in repo.iterdir():
         if old.is_file():
             old.unlink()
-    for f in source.iterdir():
-        if f.is_file():
-            shutil.copy(f, repo / f.name)
+    _copy_into(source, repo, extra)
     gitops.git(repo, "add", "-A")
     if gitops.git(repo, "status", "--porcelain"):
         gitops.git(repo, "-c", "user.name=Orbit", "-c", "user.email=orbit@orbit.local", "commit", "-m", message)
@@ -91,11 +106,12 @@ def publish(project_id: int, agent: str, run_id: int | None = None) -> None:
             root = config.DATA_DIR / "publish" / f"p{project_id}" / agent
             source = config.DATA_DIR / version["content_path"]
             message = f"{agent} {version['kind']} v{version['version']}"
+            extra = _extra_files(project_id, agent)
             if project["repository"]:
                 # 프로젝트 저장소면 기본 브랜치 위에 docs/ 폴더로 올려 PR을 열 수 있게 한다
-                sha = _commit_docs(source, root, repository, DOC_FOLDER[agent], message)
+                sha = _commit_docs(source, root, repository, DOC_FOLDER[agent], message, extra)
             else:
-                sha = _commit_folder(source, root, message)
+                sha = _commit_folder(source, root, message, extra)
         else:
             root, sha = workspace_dir(project_id), run and run[SHA[agent]]
             if not sha:
@@ -162,8 +178,9 @@ def prepare_workspace(project_id: int) -> None:
         log.exception("기본 브랜치와 잇기 실패: project=%s", project_id)
 
 
-def _commit_docs(source: Path, repo: Path, repository: str, folder: str, message: str) -> str:
-    """기본 브랜치를 받아 그 위에 source 폴더의 파일을 folder 아래로 커밋하고 SHA를 돌려준다."""
+def _commit_docs(source: Path, repo: Path, repository: str, folder: str, message: str,
+                 extra: dict[str, Path] | None = None) -> str:
+    """기본 브랜치를 받아 그 위에 source 폴더의 파일(과 extra)을 folder 아래로 커밋하고 SHA를 돌려준다."""
     gitops.ensure_repo(repo)
     _fetch_base(repo, repository)
     gitops.git(repo, "checkout", "-f", "-B", "docs", "FETCH_HEAD")  # 매번 최신 기본 브랜치에서 시작
@@ -171,9 +188,7 @@ def _commit_docs(source: Path, repo: Path, repository: str, folder: str, message
     target = repo / folder
     shutil.rmtree(target, ignore_errors=True)
     target.mkdir(parents=True)
-    for f in source.iterdir():
-        if f.is_file():
-            shutil.copy(f, target / f.name)
+    _copy_into(source, target, extra)
     gitops.git(repo, "add", "-A")
     if gitops.git(repo, "status", "--porcelain"):
         gitops.git(repo, "-c", "user.name=Orbit", "-c", "user.email=orbit@orbit.local", "commit", "-m", message)
