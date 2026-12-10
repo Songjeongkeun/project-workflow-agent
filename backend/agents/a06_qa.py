@@ -150,14 +150,16 @@ def _report_pdf(out: Path, stdout_log: Path) -> Path | None:
 # ── 결함과 이슈 ───────────────────────────────────────────
 
 
-def _defects(run_dir: Path) -> tuple[list[dict], dict]:
-    """FAIL 판정을 결함으로 모은다. 단계별 판정 수도 센다."""
-    defects, counts = [], {}
+def _defects(run_dir: Path) -> tuple[list[dict], dict, set[str]]:
+    """FAIL 판정을 결함으로 모은다. 단계별 판정 수와, PASS 판정을 받은 검사 ID도 돌려준다 (고쳐진 결함의 이슈를 닫는 데 쓴다)."""
+    defects, counts, passed = [], {}, set()
     for phase, file in PHASES:
         path = run_dir / file
         results = json.loads(path.read_text(encoding="utf-8"))["results"] if path.exists() else []
         counts[phase] = dict(Counter(r["status"] for r in results))
         for r in results:
+            if r["status"] == "PASS":
+                passed.add(r["id"])
             if r["status"] == "FAIL":
                 defects.append({
                     "id": r["id"], "name": r["test_name"], "phase": phase, "note": r.get("note", ""),
@@ -169,7 +171,7 @@ def _defects(run_dir: Path) -> tuple[list[dict], dict]:
                         f"- 비고: {r.get('note', '-')}",
                     ]),
                 })
-    return defects, counts
+    return defects, counts, passed
 
 
 def _load_qa_security():
@@ -191,43 +193,104 @@ def _load_qa_security():
         sys.modules.update(saved)
 
 
-def _security(folder: Path, sha: str) -> tuple[str, list[dict]]:
-    """osv-scanner로 잠금 파일을 검사한다. 상태와 결함(취약 의존성) 목록."""
+def _security(folder: Path, sha: str) -> tuple[str, list[dict], list[str]]:
+    """osv-scanner로 잠금 파일을 검사한다. 상태, 결함(취약 의존성) 목록, 검사를 끝까지 한(pass·fail) 잠금 파일."""
     if not shutil.which("osv-scanner"):
-        return "not_run", []
+        return "not_run", [], []
     build_osv_issue_drafts, run_osv_scan = _load_qa_security()
 
-    statuses, defects = [], []
+    statuses, defects, scanned = [], [], []
     for lockfile in [p for p in LOCKFILES if (folder / p).is_file()]:
         scan = run_osv_scan(folder, lockfile, timeout_seconds=300)
         statuses.append(scan["status"])
+        if scan["status"] in ("pass", "fail"):
+            scanned.append(lockfile)
         for d in build_osv_issue_drafts(scan, tested_sha=sha, lockfile=lockfile):
             defects.append({"id": "OSV", "name": d["title"], "phase": "보안", "note": lockfile, "body": d["body"], "title": d["title"]})
     if "error" in statuses:
-        return "error", defects
+        return "error", defects, scanned
     if "fail" in statuses:
-        return "fail", defects
-    return ("pass" if "pass" in statuses else "not_run"), defects
+        return "fail", defects, scanned
+    return ("pass" if "pass" in statuses else "not_run"), defects, scanned
 
 
-def _publish(repository: str | None, project_id: int, sha: str, defects: list[dict]) -> int:
-    """결함마다 이슈를 남긴다. 이미 같은 기록 ID의 이슈가 있으면 그 주소를 쓴다. 실패한 수를 돌려준다."""
-    failed = 0
+CHECKLIST_ID = re.compile(r"(EXP|REQ)-\d{2}-\d{2}")  # 고정 체크리스트의 검사 ID (REQ-ADD-…는 QA가 그때그때 더한 항목)
+
+
+def _marker_prefix(project_id: int) -> str:
+    return f"orbit-qa:p{project_id}:"
+
+
+def _marker(project_id: int, d: dict) -> str:
+    """이슈 본문 끝에 남기는 표시. 커밋이 바뀌어도 같은 결함이면 같은 표시가 되어 같은 이슈를 쓴다."""
+    if d["id"] == "OSV":
+        return f"{_marker_prefix(project_id)}OSV:{d['note']}:{d['name'][:60]}"
+    if CHECKLIST_ID.fullmatch(d["id"]):
+        return f"{_marker_prefix(project_id)}{d['id']}"
+    return f"{_marker_prefix(project_id)}{d['id']}:{d['name'][:60]}"
+
+
+def _fixed(key: str, passed: set[str], scanned: list[str]) -> bool:
+    """이번 결함에 없는 이슈가 고쳐졌다고 볼 수 있는가. key는 표시에서 프로젝트 부분을 뺀 것.
+
+    체크리스트 항목은 이번에 다시 검사해 PASS일 때, 보안 결함은 그 잠금 파일을 끝까지 검사했을 때만 고쳐진 것으로 본다.
+    QA가 그때그때 더한 항목(REQ-ADD)과 예전 형식의 표시(커밋 번호가 든 것)는 다시 검사했는지 알 수 없어 두지 않는다.
+    """
+    if CHECKLIST_ID.fullmatch(key):
+        return key in passed
+    if key.startswith("OSV:"):
+        return key.split(":")[1] in scanned
+    return False
+
+
+def _sync_issues(repository: str | None, project_id: int, sha: str, defects: list[dict],
+                 passed: set[str], scanned: list[str]) -> tuple[int, list[str]]:
+    """결함과 GitHub 이슈를 맞춘다. (이슈를 남기지 못한 결함 수, 이번에 닫은 이슈 주소)
+
+    - 이번 결함: 열린 이슈가 있으면 재현됐다는 댓글, 닫힌 이슈가 있으면 다시 열기, 없으면 새로 만든다
+    - 열린 이슈인데 이번엔 결함이 아니고 다시 검사해 통과했으면: 댓글을 달고 닫는다
+    """
     for d in defects:
         d["issue_url"] = None
-        if not repository:
-            failed += 1
+    if not repository:
+        return len(defects), []
+    try:
+        issues = github.qa_issues(repository, _marker_prefix(project_id))
+    except Exception:
+        return len(defects), []  # 있는 이슈를 모르면 같은 결함을 또 올리게 되므로 아무것도 하지 않는다
+
+    short, failed, current = sha[:12], 0, {}
+    for d in defects:
+        marker = _marker(project_id, d)
+        if marker in current:  # 이번 검사에서 같은 표시의 결함이 또 나왔다: 앞 결함의 이슈를 같이 쓴다
+            d["issue_url"] = current[marker]
             continue
-        marker = f"orbit-qa:p{project_id}:{sha[:12]}:{d['id']}:{d['name'][:60]}"
-        title = d.get("title") or f"[QA] {d['id']} {d['name']}"
-        body = (
-            f"Orbit QA(A06)가 커밋 `{sha[:12]}`을 검사하다 찾은 결함입니다.\n\n{d['body']}\n\n<!-- {marker} -->"
-        )
+        current[marker] = None
+        issue = issues.get(marker)
         try:
-            d["issue_url"] = github.find_issue(repository, marker) or github.create_issue(repository, title, body)
+            if issue and issue["state"] == "open":
+                github.comment_issue(repository, issue["number"], f"커밋 `{short}`에서도 재현됩니다.")
+            elif issue:
+                github.set_issue_state(repository, issue["number"], "open", f"커밋 `{short}`에서 다시 나타나 이슈를 다시 엽니다.")
+            else:
+                title = d.get("title") or f"[QA] {d['id']} {d['name']}"
+                body = f"Orbit QA(A06)가 커밋 `{short}`을 검사하다 찾은 결함입니다.\n\n{d['body']}\n\n<!-- {marker} -->"
+                issue = {"url": github.create_issue(repository, title, body)}
+            d["issue_url"] = current[marker] = issue["url"]
         except Exception:
             failed += 1
-    return failed
+
+    closed = []
+    prefix = _marker_prefix(project_id)
+    for marker, issue in issues.items():
+        if issue["state"] != "open" or marker in current or not _fixed(marker[len(prefix):], passed, scanned):
+            continue
+        try:
+            github.set_issue_state(repository, issue["number"], "closed", f"커밋 `{short}`에서 다시 검사해 통과했습니다. Orbit QA(A06)가 닫습니다.")
+            closed.append(issue["url"])
+        except Exception:
+            pass  # 닫지 못한 이슈는 다음 QA에서 다시 시도한다
+    return failed, closed
 
 
 # ── A06 ───────────────────────────────────────────────────
@@ -258,8 +321,8 @@ def qa(ctx: dict, sha: str) -> dict:
         context = _write_context(ctx, out / "context")
         name = (ctx["planning"].get("overview") or {}).get("project_name") or f"p{pid}"
         run_dir = _run_qa(name, url, folder, context, out)
-        defects, counts = _defects(run_dir)
-        security, sec_defects = _security(folder, sha)
+        defects, counts, passed = _defects(run_dir)
+        security, sec_defects, scanned = _security(folder, sha)
         defects += sec_defects
     finally:
         try:
@@ -267,7 +330,7 @@ def qa(ctx: dict, sha: str) -> dict:
         except Exception:
             pass
 
-    failed = _publish(ctx["target"].get("repository"), pid, sha, defects)
+    failed, closed = _sync_issues(ctx["target"].get("repository"), pid, sha, defects, passed, scanned)
     pdf = _report_pdf(out, out / "qa_stdout.log")
     issue_urls = [d["issue_url"] for d in defects if d.get("issue_url")]
 
@@ -276,10 +339,12 @@ def qa(ctx: dict, sha: str) -> dict:
         summary += f", 이슈 {len(issue_urls)}건 등록"
         if failed:
             summary += f" ({failed}건은 등록하지 못함)"
+    if closed:
+        summary += f", 고쳐진 결함 이슈 {len(closed)}건 닫음"
     summary += f" · 보안 검사 {SECURITY_TEXT.get(security, security)}"
     return {
         "sha": sha, "url": url, "defect_count": len(defects),
         "defects": [{k: d.get(k) for k in ("id", "name", "phase", "note", "issue_url")} for d in defects],
-        "issue_urls": issue_urls, "security_status": security, "counts": counts,
+        "issue_urls": issue_urls, "closed_issue_urls": closed, "security_status": security, "counts": counts,
         "report_path": str(pdf) if pdf else None, "summary": summary,
     }

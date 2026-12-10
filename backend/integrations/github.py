@@ -108,8 +108,15 @@ def _issue_headers() -> dict:
     return {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"}
 
 
-def find_issue(repository: str, marker: str) -> str | None:
-    """본문에 marker가 들어 있는 이슈(열림·닫힘 모두)의 주소. 없으면 None. QA 결함을 두 번 올리지 않으려고 쓴다."""
+MARKER = re.compile(r"<!-- (.+?) -->")  # 이슈 본문 끝의 표시 (결함 이름에 빈칸이 있을 수 있다)
+
+
+def qa_issues(repository: str, prefix: str) -> dict[str, dict]:
+    """본문에 '<!-- {prefix}... -->' 표시가 있는 이슈(열림·닫힘 모두). {표시: {"number", "url", "state"}}
+
+    QA가 이슈를 두 번 올리지 않고, 고쳐진 결함의 이슈를 닫으려고 쓴다. 목록은 한 번에 읽는다 (최대 1000개).
+    """
+    found = {}
     for page in range(1, 11):
         r = httpx.get(
             f"https://api.github.com/repos/{repository}/issues",
@@ -119,11 +126,41 @@ def find_issue(repository: str, marker: str) -> str | None:
             raise McpError(f"이슈 목록을 읽지 못했습니다: {r.status_code} {r.text[:200]}")
         items = r.json()
         for it in items:
-            if "pull_request" not in it and marker in (it.get("body") or ""):
-                return it["html_url"]
+            if "pull_request" in it:
+                continue
+            for marker in MARKER.findall(it.get("body") or ""):
+                if marker.startswith(prefix) and marker not in found:
+                    found[marker] = {"number": it["number"], "url": it["html_url"], "state": it["state"]}
         if len(items) < 100:
-            return None
-    return None
+            break
+    return found
+
+
+def comment_issue(repository: str, number: int, body: str) -> None:
+    try:
+        r = httpx.post(
+            f"https://api.github.com/repos/{repository}/issues/{number}/comments",
+            headers=_issue_headers(), json={"body": body}, timeout=20,
+        )
+    except httpx.HTTPError as e:
+        raise McpError(f"이슈 #{number}에 댓글을 달지 못했습니다: GitHub에 연결하지 못했습니다 ({type(e).__name__})") from e
+    if r.status_code != 201:
+        raise McpError(f"이슈 #{number}에 댓글을 달지 못했습니다: {r.status_code} {r.text[:200]}")
+
+
+def set_issue_state(repository: str, number: int, state: str, comment: str | None = None) -> None:
+    """이슈를 닫거나("closed") 다시 연다("open"). comment가 있으면 먼저 댓글을 단다."""
+    if comment:
+        comment_issue(repository, number, comment)
+    body = {"state": state} | ({"state_reason": "completed"} if state == "closed" else {})
+    try:
+        r = httpx.patch(
+            f"https://api.github.com/repos/{repository}/issues/{number}", headers=_issue_headers(), json=body, timeout=20,
+        )
+    except httpx.HTTPError as e:
+        raise McpError(f"이슈 #{number} 상태를 바꾸지 못했습니다: GitHub에 연결하지 못했습니다 ({type(e).__name__})") from e
+    if r.status_code != 200:
+        raise McpError(f"이슈 #{number} 상태를 바꾸지 못했습니다: {r.status_code} {r.text[:200]}")
 
 
 def create_issue(repository: str, title: str, body: str) -> str:

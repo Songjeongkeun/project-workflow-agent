@@ -16,38 +16,132 @@ def test_defects_are_fail_results_of_both_phases(tmp_path):
         _result("NOT_TESTED", "EXP-03-01", "로그인"),
     ]}), encoding="utf-8")
     (tmp_path / "requirement_result.json").write_text(json.dumps({"results": [_result("FAIL", "REQ-01-03", "중복 예약")]}), encoding="utf-8")
-    defects, counts = a06_qa._defects(tmp_path)
+    defects, counts, passed = a06_qa._defects(tmp_path)
     assert [(d["id"], d["phase"]) for d in defects] == [("EXP-02-01", "1차 탐색"), ("REQ-01-03", "2차 요구사항")]
     assert counts == {"1차 탐색": {"PASS": 1, "FAIL": 1, "NOT_TESTED": 1}, "2차 요구사항": {"FAIL": 1}}
     assert "실제 결과: 저장됐다" in defects[0]["body"]
+    assert passed == {"EXP-01-01"}  # NOT_TESTED는 통과가 아니다
 
 
-def test_publish_reuses_existing_issue_and_counts_failures(monkeypatch):
-    made, existing = [], {}
+class FakeIssues:
+    """GitHub 이슈 흉내. 이슈 번호 → {title, body, state, comments}"""
 
-    def find(repo, marker):
-        return existing.get(marker)
+    def __init__(self, monkeypatch, repo="team/demo"):
+        self.repo, self.items, self.fail_titles = repo, {}, set()
+        monkeypatch.setattr(a06_qa.github, "qa_issues", self.qa_issues)
+        monkeypatch.setattr(a06_qa.github, "create_issue", self.create)
+        monkeypatch.setattr(a06_qa.github, "comment_issue", self.comment)
+        monkeypatch.setattr(a06_qa.github, "set_issue_state", self.set_state)
 
-    def create(repo, title, body):
-        if "실패" in title:
+    def url(self, n):
+        return f"https://github.com/{self.repo}/issues/{n}"
+
+    def add(self, marker, state="open"):
+        n = len(self.items) + 1
+        self.items[n] = {"title": "옛 이슈", "body": f"-\n\n<!-- {marker} -->", "state": state, "comments": []}
+        return n
+
+    def qa_issues(self, repo, prefix):
+        out = {}
+        for n, it in self.items.items():
+            marker = it["body"].split("<!-- ")[1].split(" -->")[0]
+            if marker.startswith(prefix):
+                out.setdefault(marker, {"number": n, "url": self.url(n), "state": it["state"]})
+        return out
+
+    def create(self, repo, title, body):
+        if title in self.fail_titles:
             raise RuntimeError("403")
-        url = f"https://github.com/{repo}/issues/{len(made) + 1}"
-        made.append(title)
-        existing[body.split("<!-- ")[1].split(" -->")[0]] = url
-        return url
+        n = len(self.items) + 1
+        self.items[n] = {"title": title, "body": body, "state": "open", "comments": []}
+        return self.url(n)
 
-    monkeypatch.setattr(a06_qa.github, "find_issue", find)
-    monkeypatch.setattr(a06_qa.github, "create_issue", create)
-    defects = [{"id": "EXP-02-01", "name": "필수 입력", "body": "-"}, {"id": "REQ-9", "name": "실패할 것", "body": "-"}]
-    assert a06_qa._publish("team/demo", 3, "a" * 40, defects) == 1
-    assert defects[0]["issue_url"] == "https://github.com/team/demo/issues/1" and defects[1]["issue_url"] is None
+    def comment(self, repo, number, body):
+        self.items[number]["comments"].append(body)
 
-    again = [{"id": "EXP-02-01", "name": "필수 입력", "body": "-"}]
-    assert a06_qa._publish("team/demo", 3, "a" * 40, again) == 0
-    assert again[0]["issue_url"] == "https://github.com/team/demo/issues/1" and made == ["[QA] EXP-02-01 필수 입력"]
+    def set_state(self, repo, number, state, comment=None):
+        if comment:
+            self.comment(repo, number, comment)
+        self.items[number]["state"] = state
 
-    nowhere = [{"id": "X", "name": "y", "body": "-"}]
-    assert a06_qa._publish(None, 3, "a" * 40, nowhere) == 1 and nowhere[0]["issue_url"] is None
+
+def _d(id_, name="이름", note="-"):
+    return {"id": id_, "name": name, "note": note, "body": "-"}
+
+
+def test_sync_creates_issues_once_across_commits(monkeypatch):
+    """커밋이 바뀌어도 같은 결함이면 새 이슈를 만들지 않고, 열린 이슈에 재현 댓글을 단다. 등록 실패는 센다."""
+    gh = FakeIssues(monkeypatch)
+    gh.fail_titles.add("[QA] REQ-ADD-001 실패할 것")
+    first = [_d("EXP-02-01", "필수 입력"), _d("REQ-ADD-001", "실패할 것")]
+    assert a06_qa._sync_issues("team/demo", 3, "a" * 40, first, set(), []) == (1, [])
+    assert first[0]["issue_url"] == gh.url(1) and first[1]["issue_url"] is None
+    assert gh.items[1]["body"].endswith("<!-- orbit-qa:p3:EXP-02-01 -->")
+
+    again = [_d("EXP-02-01", "필수 입력")]
+    assert a06_qa._sync_issues("team/demo", 3, "b" * 40, again, set(), []) == (0, [])
+    assert again[0]["issue_url"] == gh.url(1) and len(gh.items) == 1
+    assert gh.items[1]["comments"] == ["커밋 `bbbbbbbbbbbb`에서도 재현됩니다."]
+
+    nowhere = [_d("X")]
+    assert a06_qa._sync_issues(None, 3, "a" * 40, nowhere, set(), []) == (1, []) and nowhere[0]["issue_url"] is None
+
+
+def test_sync_closes_fixed_issues_only_when_rechecked(monkeypatch):
+    """다시 검사해 통과한 체크리스트 항목, 끝까지 검사한 잠금 파일의 사라진 취약점만 닫는다."""
+    gh = FakeIssues(monkeypatch)
+    fixed = gh.add("orbit-qa:p3:EXP-02-01")
+    untested = gh.add("orbit-qa:p3:EXP-03-01")                       # 이번에 PASS가 아님 (NOT_TESTED 등)
+    added = gh.add("orbit-qa:p3:REQ-ADD-001:즉석 항목")                 # QA가 그때그때 더한 항목
+    osv_fixed = gh.add("orbit-qa:p3:OSV:requirements.txt:anyio 취약점")
+    osv_error = gh.add("orbit-qa:p3:OSV:frontend/package-lock.json:x 취약점")  # 이 잠금 파일은 검사가 error
+    old = gh.add("orbit-qa:p3:aaaaaaaaaaaa:EXP-02-01:필수 입력")          # 예전 형식 (커밋 번호가 든 표시)
+    other = gh.add("orbit-qa:p31:EXP-02-01")                          # 다른 프로젝트
+
+    failed, closed = a06_qa._sync_issues("team/demo", 3, "c" * 40, [], {"EXP-02-01"}, ["requirements.txt"])
+    assert failed == 0 and closed == [gh.url(fixed), gh.url(osv_fixed)]
+    assert gh.items[fixed]["comments"] == ["커밋 `cccccccccccc`에서 다시 검사해 통과했습니다. Orbit QA(A06)가 닫습니다."]
+    assert [gh.items[n]["state"] for n in (untested, added, osv_error, old, other)] == ["open"] * 5
+
+
+def test_sync_reopens_issue_when_defect_returns(monkeypatch):
+    gh = FakeIssues(monkeypatch)
+    n = gh.add("orbit-qa:p3:EXP-02-01", state="closed")
+    defects = [_d("EXP-02-01"), _d("EXP-02-01")]  # 같은 표시가 한 번에 두 번 나와도 이슈는 하나
+    assert a06_qa._sync_issues("team/demo", 3, "d" * 40, defects, set(), []) == (0, [])
+    assert gh.items[n]["state"] == "open" and gh.items[n]["comments"] == ["커밋 `dddddddddddd`에서 다시 나타나 이슈를 다시 엽니다."]
+    assert [d["issue_url"] for d in defects] == [gh.url(n)] * 2 and len(gh.items) == 1
+
+
+def test_sync_does_nothing_when_issue_list_fails(monkeypatch):
+    """있는 이슈를 모르면 같은 결함을 또 올리게 되므로 만들지도 닫지도 않는다."""
+    gh = FakeIssues(monkeypatch)
+
+    def broken(repo, prefix):
+        raise RuntimeError("401")
+
+    monkeypatch.setattr(a06_qa.github, "qa_issues", broken)
+    defects = [_d("EXP-02-01")]
+    assert a06_qa._sync_issues("team/demo", 3, "a" * 40, defects, {"EXP-01-01"}, []) == (1, [])
+    assert gh.items == {} and defects[0]["issue_url"] is None
+
+
+def test_github_qa_issues_reads_markers_with_spaces(monkeypatch):
+    """이슈 본문 끝의 표시는 빈칸이 들어 있어도 통째로 읽고, PR과 다른 프로젝트 표시는 뺀다."""
+    from integrations import github
+
+    items = [
+        {"number": 2, "html_url": "u2", "state": "open", "body": "x\n\n<!-- orbit-qa:p3:REQ-ADD-001:빈 제목 저장 -->"},
+        {"number": 1, "html_url": "u1", "state": "closed", "body": "<!-- orbit-qa:p3:EXP-02-01 -->"},
+        {"number": 3, "html_url": "u3", "state": "open", "body": "<!-- orbit-qa:p31:EXP-02-01 -->"},
+        {"number": 4, "html_url": "u4", "state": "open", "body": "<!-- orbit-qa:p3:EXP-09-09 -->", "pull_request": {}},
+    ]
+    monkeypatch.setattr(github.config, "GITHUB_TOKEN", "t")
+    monkeypatch.setattr(github.httpx, "get", lambda *a, **k: type("R", (), {"status_code": 200, "json": lambda self: items})())
+    assert github.qa_issues("team/demo", "orbit-qa:p3:") == {
+        "orbit-qa:p3:REQ-ADD-001:빈 제목 저장": {"number": 2, "url": "u2", "state": "open"},
+        "orbit-qa:p3:EXP-02-01": {"number": 1, "url": "u1", "state": "closed"},
+    }
 
 
 def test_qa_process_gets_no_orbit_secrets(monkeypatch):

@@ -187,6 +187,6 @@ def deploy(ctx: RunContext, sha: str) -> DeployOutput:
 def qa(ctx: RunContext, sha: str) -> QAOutput:
     """결함이 없다고 돌려준다. 실제 QA는 agents/a06_qa.py."""
     return {
-        "sha": sha, "url": None, "defect_count": 0, "defects": [], "issue_urls": [],
+        "sha": sha, "url": None, "defect_count": 0, "defects": [], "issue_urls": [], "closed_issue_urls": [],
         "security_status": "not_run", "counts": {}, "report_path": None, "summary": "QA 결함 0건 (임시)",
     }

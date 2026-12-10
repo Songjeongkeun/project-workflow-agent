@@ -145,6 +145,7 @@ class QAOutput(TypedDict, total=False):
     defect_count: int        # 찾은 결함 수. 0이 아니어도 실행은 G4로 넘어간다
     defects: list[QADefect]
     issue_urls: list[str]
+    closed_issue_urls: list[str]  # 다시 검사해 통과해서 이번에 닫은 결함 이슈
     security_status: Literal["pass", "fail", "not_run", "error"]
     counts: dict             # {"1차 탐색": {"PASS": n, "FAIL": n, ...}, "2차 요구사항": {...}}
     report_path: str | None  # QA 보고서 PDF (서버 안의 경로)
