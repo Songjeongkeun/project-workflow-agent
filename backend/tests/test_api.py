@@ -749,6 +749,26 @@ def test_qa_defects_do_not_stop_the_run(client, monkeypatch):
     assert ok(client.get(f"/api/projects/{pid}/run", headers=kim))["status"] == "done"
 
 
+def test_g4_rejection_sends_qa_defects_to_a03(client, monkeypatch):
+    """G4에서 반려하면 반려 의견 뒤에 QA 결함이 모두 A03에 넘어가고, A03이 고친 뒤에는 다시 넘기지 않는다."""
+    monkeypatch.setitem(AGENTS, "qa", _qa_with_defects)
+    pid, rid, kim, choi = _to_g4(client, monkeypatch)
+    got = []
+    monkeypatch.setitem(AGENTS, "develop", lambda ctx: (got.append(list(ctx["feedback"])), stubs.develop(ctx))[1])
+    with get_connection() as conn:
+        req = fetch_one(conn, "select * from approval_requests where run_id = ? and gate = 'G4' and status = 'pending'", (rid,))
+    ok(client.post(f"/api/approvals/{req['id']}/reject", json={"target_hash": req["target_hash"], "comment": "결함을 고쳐 주세요."}, headers=choi))
+    assert got[0] == [
+        "G4 반려: 결함을 고쳐 주세요.",
+        "QA 결함 EXP-02-01 필수 입력 검증: 빈 값이 저장된다",
+        "QA 결함 REQ-01-03 중복 예약: 같은 시간대가 두 번 예약된다",
+    ]
+    with get_connection() as conn:  # A03이 고친 뒤(그 뒤 QA 전) 다시 개발하면 지난 QA 결함은 넘기지 않는다
+        run = {**controller.get_run(conn, rid), "current_step": "A03"}
+        controller._add_step(conn, run, "A03", "completed", "수정")
+        assert not any(f.startswith("QA 결함") for f in controller._feedback(conn, run))
+
+
 def test_qa_report_download(client, monkeypatch, tmp_path):
     pdf = tmp_path / "qa.pdf"
     pdf.write_bytes(b"%PDF-1.4 test")

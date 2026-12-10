@@ -190,6 +190,7 @@ def _feedback(conn, run: dict) -> list[str]:
             (run["id"], since),
         )
         out += [f"개발 담당 요청: {m['body']}" for m in asked]
+        out += _qa_feedback(conn, run, since)
         sha, results = _last_pre_results(conn, run)
         # 마지막 검사가 A03이 마지막으로 끝나기 전이면, 그 실패는 이미 고친 것이다
         # (예: 검사 실패 → A03 수정 → 계획 밖 변경으로 G3 반려 → 다시 A03)
@@ -204,6 +205,28 @@ def _feedback(conn, run: dict) -> list[str]:
             if r["result"] == "fail" and r["ac_id"] not in confirmed:
                 out.append(f"{r['ac_id']} 실패" + ("" if r["ac_id"] in required else " (선택 조건)"))
     return out
+
+
+def _qa_feedback(conn, run: dict, since: str) -> list[str]:
+    """마지막 QA에서 나온 결함 전부. A03이 마지막으로 끝난 뒤에 한 QA일 때만 넘긴다 (이미 고친 결함을 또 넘기지 않게).
+
+    A03은 GitHub 이슈를 읽지 않으므로 개수로 자르지 않는다. 줄이 길어지지 않게 설명만 200자로 자른다.
+    """
+    if "A06" not in get_plan(conn, run["plan_id"])["steps"]:
+        return []
+    done = fetch_one(
+        conn, "select created_at from run_steps where run_id = ? and agent = 'A06' and status = 'completed' order by id desc limit 1",
+        (run["id"],),
+    )
+    if not done or done["created_at"] <= since:
+        return []
+    qa = load_qa(run)
+    if not qa or qa.get("sha") != run["tested_sha"]:  # 지금 코드를 검사한 QA가 아니면 넘기지 않는다
+        return []
+    return [
+        f"QA 결함 {d.get('id')} {d.get('name')}" + (f": {str(d['note'])[:200]}" if d.get("note") else "")
+        for d in qa.get("defects") or []
+    ]
 
 
 def _call_agent(step: str, ctx: dict, run: dict) -> dict:
