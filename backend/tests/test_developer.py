@@ -61,8 +61,13 @@ def test_rework_revises_existing_code(workspace, monkeypatch):
     assert out["summary"].startswith("파일 1개 수정") and "고칠 곳만 수정" in out["summary"]
     assert out["tech_spec"]["work_plan"] == PLAN and out["tech_spec"]["base_sha"] == "b" * 40
     assert (workspace / "docker-compose.yml").is_file()
+    # 명세는 다시 만들지 않고, 이번 수정 기록을 명세에 쌓아 명세서(PDF·Notion)에 보인다
+    [rev] = out["tech_spec"]["revisions"]
+    assert rev["requests"] == ["G3 반려: 취소 버튼이 없다", "실패한 완료 조건: AC-03"]
+    assert rev["changed_files"] == ["app.py"] and rev["summary"] == "고쳤다"
+    assert "revisions" not in got["spec"]  # 수정 기록은 코드 수정 모델에 넘기지 않는다
     # API 명세서 PDF가 코드와 같은 커밋에 들어가고, Notion에 붙일 최신 PDF도 남는다
-    assert PDF_SPECS == [SPEC]
+    assert PDF_SPECS == [{**SPEC, "revisions": [rev]}]
     assert gitops.git(workspace, "show", f"{out['candidate_sha']}:docs/API_명세서.pdf") == "%PDF-fake"
     assert a03_developer.api_pdf_path(1).read_bytes() == b"%PDF-fake"
 
@@ -105,3 +110,15 @@ def test_unresolved_questions_reach_summary(workspace, monkeypatch):
     out = a03_developer.develop(ctx(["개발 담당 요청: 취소 기능"]))
     assert "남은 질문: 취소 기한을 정해 주세요" in out["summary"]
     assert out["out_of_plan"] == [{"path": "new.py", "reason": "지금 있는 파일만 고칠 수 있어 쓰지 않았습니다."}]
+
+
+def test_revisions_pile_up_across_rework(workspace, monkeypatch):
+    def fake_revise(request, spec, plan, root, **kw):
+        (workspace / "app.py").write_text(f"print({len(PDF_SPECS)})\n", encoding="utf-8")
+        return {"summary": "고쳤다", "unresolved": []}, {"changed_files": ["app.py"], "scope_violations": [], "entry_warnings": [], "tests": None}
+
+    monkeypatch.setattr(a03_developer, "revise_code", fake_revise)
+    first = a03_developer.develop(ctx(["G4 반려: 첫 번째"]))
+    again = {**ctx(["QA 결함 EXP-01 빈 제목:\n  - 입력과 행동: 제목 비우기"]), "tech_spec": first["tech_spec"]}
+    second = a03_developer.develop(again)
+    assert [r["requests"] for r in second["tech_spec"]["revisions"]] == [["G4 반려: 첫 번째"], ["QA 결함 EXP-01 빈 제목:"]]

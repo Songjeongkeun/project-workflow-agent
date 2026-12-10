@@ -46,8 +46,8 @@ def _extra_files(project_id: int, agent: str) -> dict[str, Path]:
     A01: Notion에 붙이는 기획서 PDF (늘 같은 이름으로 덮어써 최신 것 하나만 보인다)."""
     files = {}
     if agent == "A01":
-        files["기획서.pdf"] = config.DATA_DIR / "planning_agent" / "outputs" / f"p{project_id}_planning.pdf"
-    return {name: path for name, path in files.items() if path.is_file()}
+        files["기획서.pdf"] = artifacts.planning_pdf(project_id)  # 지금 기획서로 만든 PDF가 아니면 None
+    return {name: path for name, path in files.items() if path and path.is_file()}
 
 
 def _copy_into(source: Path, target: Path, extra: dict[str, Path] | None) -> None:

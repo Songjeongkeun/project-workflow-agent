@@ -77,6 +77,15 @@ def tech_spec(version: dict, spec: dict, sha: str, link: str) -> str:
     lines = [_head(f"v{version['version']} · 후보 버전 {sha[:12]}", link)]
     lines += _section("구성 요소", components) + _section("API", apis) + _section("데이터", entities)
     lines += _section("바꿀 파일 범위", [f"- `{p}`" for p in spec.get("planned_paths") or []])
+    revisions = spec.get("revisions") or []
+    if revisions:  # 반려 뒤 수정은 명세를 다시 만들지 않으므로 무엇을 고쳤는지 따로 보인다
+        rows = ["아래 수정은 위 명세를 다시 만들지 않고 코드에 바로 반영했습니다. API가 바뀌었을 수 있으니 바뀐 파일을 함께 확인하세요.", ""]
+        for i, r in enumerate(revisions, 1):
+            rows.append(f"- **수정 {i}** ({r.get('at', '')}) {_one_line(r.get('summary'))}")
+            rows += [f"\t- 요청: {_one_line(x)}" for x in r.get("requests") or []]
+            if r.get("changed_files"):
+                rows.append("\t- 바뀐 파일: " + ", ".join(f"`{p}`" for p in r["changed_files"]))
+        lines += _section("반려 뒤 수정 내역", rows)
     return "\n".join(lines).rstrip() + "\n"
 
 

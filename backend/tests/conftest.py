@@ -20,3 +20,18 @@ for name in (
     "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GOOGLE_API_KEY", "GEMINI_API_KEY",
 ):
     os.environ[name] = ""
+
+
+def write_planning_pdf(data_dir, pid: int, content: bytes = b"%PDF-1.4 plan") -> None:
+    """A01(planning_agent)이 기획서 PDF를 만들 때처럼 요구사항 JSON, PDF, 지문 기록(review.json)을 함께 둔다."""
+    import hashlib
+    import json
+
+    out = data_dir / "planning_agent" / "outputs"
+    out.mkdir(parents=True, exist_ok=True)
+    req = b'{"overview": {}}'
+    (out / f"p{pid}_requirements.json").write_bytes(req)
+    (out / f"p{pid}_planning.pdf").write_bytes(content)
+    record = {"status": "pending", "requirements_sha256": hashlib.sha256(req).hexdigest(),
+              "pdf_sha256": hashlib.sha256(content).hexdigest()}
+    (out / f"p{pid}_planning.review.json").write_text(json.dumps(record), encoding="utf-8")

@@ -10,7 +10,8 @@ import config
 from agents import AGENTS, stubs
 from db import fetch_all, get_connection, init_db, insert, update
 from main import app
-from services import notify, notion_docs, sessions
+from conftest import write_planning_pdf
+from services import artifacts, notify, notion_docs, sessions
 
 PW = "test-pw"
 SLACK = {"kim": "U_KIM", "lee": "U_LEE", "park": "U_PARK", "choi": "U_CHOI"}
@@ -200,9 +201,7 @@ def test_notion_pages_follow_the_run(client, monkeypatch):
     ]
 
     config.NOTIFY_ENABLED = True
-    pdf = config.DATA_DIR / "planning_agent" / "outputs" / f"p{pid}_planning.pdf"  # A01이 만든 기획서 PDF
-    pdf.parent.mkdir(parents=True, exist_ok=True)
-    pdf.write_bytes(b"%PDF-")
+    write_planning_pdf(config.DATA_DIR, pid)  # A01이 만든 기획서 PDF
     api_pdf = config.DATA_DIR / "code_agent" / "outputs" / f"p{pid}_api_spec.pdf"  # A03이 만든 API 명세서 PDF
     api_pdf.parent.mkdir(parents=True, exist_ok=True)
     api_pdf.write_bytes(b"%PDF-")
@@ -280,3 +279,26 @@ def test_notion_tech_spec_uses_spec_field_names():
     assert "- **Rental** book_id(int, 필수) (FEAT-001)" in doc
     assert "- `app/main.py`" in doc and "(없음)" not in doc
     assert notion_docs.tech_spec({"version": 1}, {}, "b" * 40, "http://orbit/p/1").count("- (없음)") == 4
+
+
+def test_stale_planning_pdf_is_not_used(client):
+    """기획서를 새로 썼는데 PDF 만들기만 실패하면 예전 PDF가 남는다. 그 PDF는 Notion·깃·화면에 내보내지 않는다."""
+    assert artifacts.planning_pdf(7) is None                     # PDF 없음
+    write_planning_pdf(config.DATA_DIR, 7)
+    assert artifacts.planning_pdf(7).read_bytes() == b"%PDF-1.4 plan"
+    out = config.DATA_DIR / "planning_agent" / "outputs"
+    (out / "p7_requirements.json").write_bytes(b'{"overview": {"name": "v2"}}')   # 요구사항만 새것
+    assert artifacts.planning_pdf(7) is None
+    write_planning_pdf(config.DATA_DIR, 7)
+    (out / "p7_planning.pdf").write_bytes(b"%PDF- other")       # PDF가 기록과 다름
+    assert artifacts.planning_pdf(7) is None
+    (out / "p7_planning.review.json").write_text("{", encoding="utf-8")   # 기록을 못 읽음
+    assert artifacts.planning_pdf(7) is None
+
+
+def test_notion_tech_spec_shows_revisions():
+    spec = {"apis": [], "revisions": [{"at": "2026-12-10 15:00", "requests": ["G4 반려: 메시지 수정"], "changed_files": ["app/loans.py"], "summary": "고쳤다"}]}
+    doc = notion_docs.tech_spec({"version": 1}, spec, "a" * 40, "http://orbit/p/1")
+    assert "## 반려 뒤 수정 내역" in doc and "- **수정 1** (2026-12-10 15:00) 고쳤다" in doc
+    assert "\t- 요청: G4 반려: 메시지 수정" in doc and "\t- 바뀐 파일: `app/loans.py`" in doc
+    assert "반려 뒤 수정 내역" not in notion_docs.tech_spec({"version": 1}, {"apis": []}, "a" * 40, "x")

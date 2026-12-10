@@ -101,9 +101,9 @@ def _run_with_repository(client, monkeypatch, tmp_path, opened: list | None = No
     pid = ok(client.post("/api/projects", json={"name": "회의실 예약"}, headers=kim), 201)["id"]
     with get_connection() as conn:
         update(conn, "projects", pid, repository="team/room")
-    pdf = config.DATA_DIR / "planning_agent" / "outputs" / f"p{pid}_planning.pdf"  # A01이 만드는 기획서 PDF (Notion에도 붙는다)
-    pdf.parent.mkdir(parents=True, exist_ok=True)
-    pdf.write_bytes(b"%PDF-1.4 plan")
+    from conftest import write_planning_pdf
+
+    write_planning_pdf(config.DATA_DIR, pid)  # A01이 만드는 기획서 PDF (Notion에도 붙는다)
     for who, role in (("lee", "designer"), ("park", "developer"), ("choi", "deployer")):
         ok(client.post(f"/api/projects/{pid}/members", json={"login_id": who, "roles": [role]}, headers=kim), 201)
     ok(client.post(f"/api/projects/{pid}/messages", json={"kind": "description", "body": "회의실 예약"}, headers=kim), 202)

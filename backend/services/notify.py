@@ -414,7 +414,7 @@ def _publish_notion(row: dict, notion) -> None:
 
     # 페이지 내용을 통째로 바꾼 뒤 붙이므로 늘 최신 PDF 하나만 남는다
     pdf_name, pdf_path = {
-        "planning": ("기획서.pdf", config.DATA_DIR / "planning_agent" / "outputs" / f"p{pid}_planning.pdf"),  # A01 (임시 A01은 만들지 않는다)
+        "planning": ("기획서.pdf", artifacts.planning_pdf(pid)),  # A01. 지금 기획서로 만든 것만 (임시 A01은 만들지 않는다)
         "tech_spec": ("API_명세서.pdf", config.DATA_DIR / "code_agent" / "outputs" / f"p{pid}_api_spec.pdf"),  # A03 (a03_developer.api_pdf_path)
     }.get(kind, (None, None))
     pdf = pdf_path.read_bytes() if pdf_path and pdf_path.exists() else None

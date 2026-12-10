@@ -10,6 +10,7 @@ code_agent 순서: 기술 명세 -> 작업 계획(쓸 수 있는 파일 범위) 
 
 import json
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import config
@@ -133,9 +134,23 @@ def _with_release_flag(planning: dict) -> dict:
              for f in rs.get("features") or []]
     return {**planning, "release_scope": {**rs, "features": feats}}
 
+ORBIT_SPEC_KEYS = ("planned_paths", "work_plan", "spec_problems", "base_sha", "revisions")  # Orbit이 명세에 덧붙이는 값
+
+
 def _spec_only(previous: dict) -> dict:
     """지난 tech_spec에서 Orbit이 덧붙인 값을 뺀 기술 명세"""
-    return {k: v for k, v in previous.items() if k not in ("planned_paths", "work_plan", "spec_problems", "base_sha")}
+    return {k: v for k, v in previous.items() if k not in ORBIT_SPEC_KEYS}
+
+
+def _revision(feedback: list[str], code_result: dict, report: dict) -> dict:
+    """반려 뒤 수정 한 번의 기록. 수정할 때는 명세를 다시 만들지 않으므로, 명세서(Notion·PDF)에 이 기록을 덧붙여
+    명세 본문과 실제 코드가 달라졌을 수 있음을 알린다. 요청은 줄마다 첫 줄만 300자까지 남긴다."""
+    return {
+        "at": datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "requests": [f.splitlines()[0][:300] for f in feedback if f.strip()],
+        "changed_files": report["changed_files"],
+        "summary": code_result.get("summary") or "",
+    }
 
 
 def _revise(ctx: dict, root: Path, previous: dict, planning: dict, feedback: list[str], common: dict, base_sha, notes: list[str]) -> dict:
@@ -155,7 +170,8 @@ def _revise(ctx: dict, root: Path, previous: dict, planning: dict, feedback: lis
     # 배포 설정은 고정 틀로 Orbit이 쓴다 (수정 중에 바뀌었어도 되돌린다)
     (root / "docker-compose.yml").write_text(COMPOSE, encoding="utf-8", newline="\n")
     notes.append("고칠 곳만 수정")
-    _write_api_pdf(root, ctx["project_id"], _spec_only(previous), notes)
+    revisions = [*(previous.get("revisions") or []), _revision(feedback, code_result, report)]
+    _write_api_pdf(root, ctx["project_id"], {**_spec_only(previous), "revisions": revisions}, notes)
     sha = _commit(root, run_id)
 
     out_of_plan = [{"path": p, "reason": "지금 있는 파일만 고칠 수 있어 쓰지 않았습니다."} for p in report["scope_violations"]]
@@ -164,7 +180,7 @@ def _revise(ctx: dict, root: Path, previous: dict, planning: dict, feedback: lis
     summary = f"파일 {len(report['changed_files'])}개 수정, 후보 {sha[:12]} ({', '.join(notes)})"
     if unresolved:
         summary += " / 남은 질문: " + "; ".join(unresolved)
-    tech_spec = {**previous, "base_sha": previous.get("base_sha", base_sha)}
+    tech_spec = {**previous, "base_sha": previous.get("base_sha", base_sha), "revisions": revisions}
     return {"tech_spec": tech_spec, "candidate_sha": sha, "out_of_plan": out_of_plan, "summary": summary}
 
 

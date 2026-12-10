@@ -130,6 +130,19 @@ def render_docx(spec: dict, *, title: str = "API 명세서", font_name: str = "M
     _table(doc, ["이름", "역할", "기능"], [[c.get("name"), c.get("role"), _ids(c)] for c in spec.get("components") or []],
            [1.5, 3.6, 1.4])
 
+    revisions = spec.get("revisions") or []
+    if revisions:
+        doc.add_heading("5. 반려 뒤 수정 내역", level=1)
+        note = doc.add_paragraph("아래 수정은 위 명세를 다시 만들지 않고 코드에 바로 반영했습니다. "
+                                 "API가 바뀌었을 수 있으니 바뀐 파일을 함께 확인하세요.")
+        note.runs[0].font.color.rgb = MUTED
+        for i, r in enumerate(revisions, 1):
+            doc.add_heading(f"수정 {i} ({_text(r.get('at'))})", level=2)
+            _pairs(doc, [("수정 요청", "\n".join(_text(x) for x in r.get("requests") or []) or "-"),
+                         ("바뀐 파일", ", ".join(r.get("changed_files") or []) or "-"),
+                         ("요약", r.get("summary"))])
+            doc.add_paragraph()
+
     out = BytesIO()
     doc.save(out)
     return out.getvalue()

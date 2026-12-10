@@ -53,3 +53,12 @@ def test_pdf_with_libreoffice():
             pytest.skip("LibreOffice가 없다")
         raise
     assert pdf.startswith(b"%PDF-")
+
+
+def test_revisions_section():
+    spec = {**SPEC, "revisions": [{"at": "2026-12-10 15:00", "requests": ["G4 반려: 409 메시지를 바꿔 주세요"],
+                                   "changed_files": ["app/loans.py"], "summary": "메시지 수정"}]}
+    text = _texts(api_spec_doc.render_docx(spec))
+    for expected in ("5. 반려 뒤 수정 내역", "수정 1 (2026-12-10 15:00)", "G4 반려: 409 메시지를 바꿔 주세요", "app/loans.py", "메시지 수정"):
+        assert expected in text, expected
+    assert "반려 뒤 수정 내역" not in _texts(api_spec_doc.render_docx(SPEC))
