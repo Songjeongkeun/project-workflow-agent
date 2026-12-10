@@ -12,6 +12,7 @@
 
 import json
 import logging
+import textwrap
 import threading
 from contextlib import contextmanager
 from pathlib import Path
@@ -210,7 +211,8 @@ def _feedback(conn, run: dict) -> list[str]:
 def _qa_feedback(conn, run: dict, since: str) -> list[str]:
     """마지막 QA에서 나온 결함 전부. A03이 마지막으로 끝난 뒤에 한 QA일 때만 넘긴다 (이미 고친 결함을 또 넘기지 않게).
 
-    A03은 GitHub 이슈를 읽지 않으므로 개수로 자르지 않는다. 줄이 길어지지 않게 설명만 200자로 자른다.
+    A03은 GitHub 이슈를 읽지 않으므로 개수로 자르지 않고, 이슈 본문(입력과 행동, 기대·실제 결과)을 그대로 넘긴다.
+    본문이 없는 예전 QA 결과는 비고만 200자로 넘긴다.
     """
     if "A06" not in get_plan(conn, run["plan_id"])["steps"]:
         return []
@@ -223,10 +225,15 @@ def _qa_feedback(conn, run: dict, since: str) -> list[str]:
     qa = load_qa(run)
     if not qa or qa.get("sha") != run["tested_sha"]:  # 지금 코드를 검사한 QA가 아니면 넘기지 않는다
         return []
-    return [
-        f"QA 결함 {d.get('id')} {d.get('name')}" + (f": {str(d['note'])[:200]}" if d.get("note") else "")
-        for d in qa.get("defects") or []
-    ]
+    return [_qa_defect_line(d) for d in qa.get("defects") or []]
+
+
+def _qa_defect_line(d: dict) -> str:
+    """A03 수정 요청 한 줄. 본문은 목록 안에 들어가도록 두 칸 들여 쓴다."""
+    head = f"QA 결함 {d.get('id')} {d.get('name')}"
+    if str(d.get("body") or "").strip():
+        return f"{head}:\n" + textwrap.indent(str(d["body"]).strip(), "  ")
+    return head + (f": {str(d['note'])[:200]}" if d.get("note") else "")
 
 
 def _call_agent(step: str, ctx: dict, run: dict) -> dict:

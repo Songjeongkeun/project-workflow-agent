@@ -723,7 +723,9 @@ def _qa_with_defects(ctx, sha):
     return {
         "sha": sha, "url": "http://localhost:9501", "defect_count": 2,
         "defects": [
-            {"id": "EXP-02-01", "name": "필수 입력 검증", "phase": "1차 탐색", "note": "빈 값이 저장된다", "issue_url": "https://github.com/team/demo/issues/1"},
+            {"id": "EXP-02-01", "name": "필수 입력 검증", "phase": "1차 탐색", "note": "빈 값이 저장된다",
+             "body": "- 입력과 행동: 제목을 비우고 저장\n- 기대 결과: 필수 입력 안내\n- 실제 결과: 빈 값이 저장된다",
+             "issue_url": "https://github.com/team/demo/issues/1"},
             {"id": "REQ-01-03", "name": "중복 예약", "phase": "2차 요구사항", "note": "같은 시간대가 두 번 예약된다", "issue_url": None},
         ],
         "issue_urls": ["https://github.com/team/demo/issues/1"], "security_status": "not_run",
@@ -750,7 +752,8 @@ def test_qa_defects_do_not_stop_the_run(client, monkeypatch):
 
 
 def test_g4_rejection_sends_qa_defects_to_a03(client, monkeypatch):
-    """G4에서 반려하면 반려 의견 뒤에 QA 결함이 모두 A03에 넘어가고, A03이 고친 뒤에는 다시 넘기지 않는다."""
+    """G4에서 반려하면 반려 의견 뒤에 QA 결함이 이슈 본문과 함께 모두 A03에 넘어가고, A03이 고친 뒤에는 다시 넘기지 않는다.
+    본문이 없는 예전 결과는 비고만 넘긴다."""
     monkeypatch.setitem(AGENTS, "qa", _qa_with_defects)
     pid, rid, kim, choi = _to_g4(client, monkeypatch)
     got = []
@@ -760,7 +763,7 @@ def test_g4_rejection_sends_qa_defects_to_a03(client, monkeypatch):
     ok(client.post(f"/api/approvals/{req['id']}/reject", json={"target_hash": req["target_hash"], "comment": "결함을 고쳐 주세요."}, headers=choi))
     assert got[0] == [
         "G4 반려: 결함을 고쳐 주세요.",
-        "QA 결함 EXP-02-01 필수 입력 검증: 빈 값이 저장된다",
+        "QA 결함 EXP-02-01 필수 입력 검증:\n  - 입력과 행동: 제목을 비우고 저장\n  - 기대 결과: 필수 입력 안내\n  - 실제 결과: 빈 값이 저장된다",
         "QA 결함 REQ-01-03 중복 예약: 같은 시간대가 두 번 예약된다",
     ]
     with get_connection() as conn:  # A03이 고친 뒤(그 뒤 QA 전) 다시 개발하면 지난 QA 결함은 넘기지 않는다

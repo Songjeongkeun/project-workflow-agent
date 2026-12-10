@@ -136,6 +136,7 @@ class QADefect(TypedDict, total=False):
     name: str          # 검사 항목 이름 또는 이슈 제목
     phase: str         # 1차 탐색 | 2차 요구사항 | 보안
     note: str          # 재현 정보, 오류 내용
+    body: str          # GitHub 이슈 본문 (입력과 행동, 기대·실제 결과 등). G4 반려 때 A03에 그대로 넘긴다
     issue_url: str | None  # 올린 GitHub 이슈. 올리지 못했으면 None
 
 

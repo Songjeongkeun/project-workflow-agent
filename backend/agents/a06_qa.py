@@ -401,7 +401,7 @@ def qa(ctx: dict, sha: str) -> dict:
     summary += f" · 보안 검사 {SECURITY_TEXT.get(security, security)}"
     return {
         "sha": sha, "url": url, "defect_count": len(defects),
-        "defects": [{k: d.get(k) for k in ("id", "name", "phase", "note", "issue_url")} for d in defects],
+        "defects": [{k: d.get(k) for k in ("id", "name", "phase", "note", "body", "issue_url")} for d in defects],
         "issue_urls": issue_urls, "closed_issue_urls": closed, "security_status": security, "counts": counts, "checks": checks,
         "report_path": str(pdf) if pdf else None, "summary": summary,
     }
