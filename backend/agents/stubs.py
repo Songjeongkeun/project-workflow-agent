@@ -138,13 +138,14 @@ def design(ctx: RunContext) -> DesignOutput:
 
 def develop(ctx: RunContext) -> DevelopOutput:
     features = ctx["planning"].get("release_scope", {}).get("features", [])
-    tech_spec = {
-        "architecture": "React 화면 + FastAPI 서버 + SQLite (임시)",
+    tech_spec = {  # 모양은 code_agent/spec_schema.py의 TechSpec과 같다
+        "components": [{"name": "서버", "role": "FastAPI + SQLite (임시)", "feature_ids": [f["id"] for f in features]}],
         "apis": [
-            {"id": f"API-{i + 1:03d}", "method": "POST", "path": f"/api/{f['id'].lower()}", "related_features": [f["id"]]}
-            for i, f in enumerate(features)
+            {"method": "POST", "path": f"/api/{f['id'].lower()}", "purpose": f["name"], "request": None, "response": None,
+             "errors": [], "feature_ids": [f["id"]], "linked_ac_ids": []}
+            for f in features
         ],
-        "entities": [],
+        "data_entities": [],
         "planned_paths": ["frontend/", "backend/"],
     }
     return {"tech_spec": tech_spec, "candidate_sha": uuid.uuid4().hex[:12], "out_of_plan": [], "summary": f"기능 {len(features)}개 구현 (임시)"}

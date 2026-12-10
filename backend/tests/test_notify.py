@@ -10,7 +10,7 @@ import config
 from agents import AGENTS, stubs
 from db import fetch_all, get_connection, init_db, insert, update
 from main import app
-from services import notify, sessions
+from services import notify, notion_docs, sessions
 
 PW = "test-pw"
 SLACK = {"kim": "U_KIM", "lee": "U_LEE", "park": "U_PARK", "choi": "U_CHOI"}
@@ -255,3 +255,24 @@ def test_user_text_cannot_ping_channel_or_fake_links(client):
     assert "&lt;http://evil.example|Orbit에서 승인하기&gt; &lt;@U_LEE&gt;" in rejected
     assert "<http://evil" not in rejected and "<@U_LEE>" not in rejected
     assert notify.slack_link("http://x", "a|b>c") == "<http://x|a¦b&gt;c>"  # 링크 글자가 링크를 깨지 못한다
+
+
+def test_notion_tech_spec_uses_spec_field_names():
+    """A03 기술 명세의 실제 필드(components, apis, data_entities)로 Notion 문서를 채운다."""
+    spec = {
+        "components": [{"name": "도서 API", "role": "대여·반납 처리", "feature_ids": ["FEAT-001"]}],
+        "apis": [{
+            "method": "POST", "path": "/rentals", "purpose": "도서 대여", "request": "book_id", "response": "대여 기록",
+            "errors": [{"condition": "이미 대여 중", "status": 409, "message": "대여 중인 도서입니다"}],
+            "feature_ids": ["FEAT-001"], "linked_ac_ids": ["AC-001-01"],
+        }],
+        "data_entities": [{"name": "Rental", "fields": [{"name": "book_id", "data_type": "int", "is_required": True}], "feature_ids": ["FEAT-001"]}],
+        "planned_paths": ["app/main.py"],
+    }
+    doc = notion_docs.tech_spec({"version": 2}, spec, "a" * 40, "http://orbit/p/1")
+    assert "- **도서 API** 대여·반납 처리 (FEAT-001)" in doc
+    assert "- `POST /rentals` 도서 대여 (FEAT-001, AC-001-01)" in doc
+    assert "\t- 요청: book_id" in doc and "\t- 오류 409: 이미 대여 중 → 대여 중인 도서입니다" in doc
+    assert "- **Rental** book_id(int, 필수) (FEAT-001)" in doc
+    assert "- `app/main.py`" in doc and "(없음)" not in doc
+    assert notion_docs.tech_spec({"version": 1}, {}, "b" * 40, "http://orbit/p/1").count("- (없음)") == 4
