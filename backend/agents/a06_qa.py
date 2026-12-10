@@ -40,6 +40,9 @@ LOCKFILES = (
     "package-lock.json", "frontend/package-lock.json", "yarn.lock", "frontend/yarn.lock", "pnpm-lock.yaml",
     "requirements.txt", "backend/requirements.txt", "poetry.lock", "uv.lock", "Pipfile.lock",
 )
+# 버전 범위만 적을 수 있는 Python 목록. 이것은 잠금 파일이 아니라서, 컨테이너에 실제로 설치된 목록을 받으면 그것을 대신 검사한다
+PY_REQUIREMENTS = ("requirements.txt", "backend/requirements.txt")
+INSTALLED_DIR = ".orbit-qa/installed"  # QA 체크아웃 안에 컨테이너별 설치 목록(requirements.txt)을 쓰는 곳
 SECRET = re.compile(r"TOKEN|KEY|SECRET|PASSWORD|CREDENTIAL", re.I)
 
 
@@ -196,20 +199,70 @@ def _load_qa_security():
         sys.modules.update(saved)
 
 
-def _security(folder: Path, sha: str) -> tuple[str, list[dict], list[str]]:
-    """osv-scanner로 잠금 파일을 검사한다. 상태, 결함(취약 의존성) 목록, 검사를 끝까지 한(pass·fail) 잠금 파일."""
+def _docker(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["docker", *args], env=COMPOSE_ENV, capture_output=True, text=True,
+        encoding="utf-8", errors="replace", timeout=120,
+    )
+
+
+def _installed_python(folder: Path, project: str) -> list[str]:
+    """띄운 QA 환경의 컨테이너마다 실제로 설치된 Python 패키지 목록(pip freeze)을 받아 체크아웃 안에 쓴다.
+
+    requirements.txt에 범위(fastapi>=0.110)만 있으면 OSV-Scanner가 간접 의존성 버전을 스스로 골라 검사해서,
+    실제로 설치되지 않은 옛 버전의 취약점을 결함으로 잡는다. 그래서 설치된 버전을 그대로 검사한다.
+    Python이 없는 컨테이너(nginx, node 등)는 건너뛴다. 쓴 목록의 경로(체크아웃 기준)를 돌려준다.
+    """
+    out = folder / INSTALLED_DIR
+    shutil.rmtree(out, ignore_errors=True)
+    try:
+        ps = _docker("ps", "--filter", f"label=com.docker.compose.project={project}",
+                     "--format", '{{.Names}}\t{{.Label "com.docker.compose.service"}}')
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    written = []
+    for line in sorted(ps.stdout.splitlines()) if ps.returncode == 0 else []:
+        name, _, service = line.partition("\t")
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+", service or ""):
+            continue
+        try:
+            freeze = _docker("exec", name, "sh", "-c",
+                             "python -m pip freeze 2>/dev/null || python3 -m pip freeze 2>/dev/null || pip freeze")
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        pins = [x for x in freeze.stdout.splitlines() if "==" in x and not x.startswith(("-", "#"))]
+        if freeze.returncode != 0 or not pins:
+            continue
+        path = out / service / "requirements.txt"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("\n".join(pins) + "\n", encoding="utf-8")
+        written.append(path.relative_to(folder).as_posix())
+    return written
+
+
+def _security(folder: Path, sha: str, project: str) -> tuple[str, list[dict], list[str]]:
+    """osv-scanner로 의존성을 검사한다. 상태, 결함(취약 의존성) 목록, 검사를 끝까지 한(pass·fail) 파일.
+
+    Python은 컨테이너에 실제로 설치된 목록을 받으면 그것을 검사하고 requirements.txt는 건너뛴다 (받지 못하면 예전처럼 검사).
+    나머지 진짜 잠금 파일(package-lock.json, poetry.lock 등)은 그대로 검사한다.
+    """
     if not shutil.which("osv-scanner"):
         return "not_run", [], []
     build_osv_issue_drafts, run_osv_scan = _load_qa_security()
 
+    installed = _installed_python(folder, project)
+    files = installed + [p for p in LOCKFILES if (folder / p).is_file() and not (installed and p in PY_REQUIREMENTS)]
     statuses, defects, scanned = [], [], []
-    for lockfile in [p for p in LOCKFILES if (folder / p).is_file()]:
+    for lockfile in files:
         scan = run_osv_scan(folder, lockfile, timeout_seconds=300)
         statuses.append(scan["status"])
         if scan["status"] in ("pass", "fail"):
             scanned.append(lockfile)
         for d in build_osv_issue_drafts(scan, tested_sha=sha, lockfile=lockfile):
             defects.append({"id": "OSV", "name": d["title"], "phase": "보안", "note": lockfile, "body": d["body"], "title": d["title"]})
+    if installed and all(p in scanned for p in installed):
+        # 설치 목록 검사가 requirements.txt 검사를 대신했다: 전에 requirements.txt로 연 보안 이슈도 고쳐졌는지 판단할 수 있다
+        scanned += [p for p in PY_REQUIREMENTS if (folder / p).is_file()]
     if "error" in statuses:
         return "error", defects, scanned
     if "fail" in statuses:
@@ -326,7 +379,7 @@ def qa(ctx: dict, sha: str) -> dict:
         run_dir = _run_qa(name, url, folder, context, out)
         defects, counts, checks = _defects(run_dir)
         passed = {c["id"] for c in checks if c["status"] == "PASS"}  # 고쳐진 결함의 이슈를 닫는 데 쓴다
-        security, sec_defects, scanned = _security(folder, sha)
+        security, sec_defects, scanned = _security(folder, sha, project)  # QA 환경을 내리기 전에 (설치 목록을 받는다)
         defects += sec_defects
     finally:
         try:

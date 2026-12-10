@@ -149,6 +149,70 @@ def test_github_qa_issues_reads_markers_with_spaces(monkeypatch):
     }
 
 
+def _fake_docker(monkeypatch, containers):
+    """docker ps / exec 흉내. containers = {컨테이너 이름: (서비스, pip freeze 출력 또는 None(파이썬 없음))}"""
+    calls = []
+
+    def run(cmd, **kw):
+        calls.append(cmd)
+        if cmd[:2] == ["docker", "ps"]:
+            out = "\n".join(f"{n}\t{s}" for n, (s, _) in containers.items())
+            return type("R", (), {"returncode": 0, "stdout": out, "stderr": ""})()
+        if cmd[:2] == ["docker", "exec"]:
+            freeze = containers[cmd[2]][1]
+            return type("R", (), {"returncode": 0 if freeze else 127, "stdout": freeze or "", "stderr": ""})()
+        raise AssertionError(cmd)
+
+    monkeypatch.setattr(a06_qa.subprocess, "run", run)
+    return calls
+
+
+def _fake_osv(monkeypatch, vulnerable=()):
+    """OSV 검사 흉내: vulnerable에 든 파일은 fail(취약점 하나), 나머지는 pass."""
+    scans = []
+
+    def run_osv_scan(folder, lockfile, timeout_seconds):
+        scans.append(lockfile)
+        return {"status": "fail" if lockfile in vulnerable else "pass", "report": None, "message": None}
+
+    def drafts(scan, tested_sha, lockfile):
+        return [{"title": f"[QA][SCA] x 1.0 ({lockfile})", "body": "-"}] if scan["status"] == "fail" else []
+
+    monkeypatch.setattr(a06_qa.shutil, "which", lambda name: "/usr/bin/" + name)
+    monkeypatch.setattr(a06_qa, "_load_qa_security", lambda: (drafts, run_osv_scan))
+    return scans
+
+
+def test_security_scans_installed_packages_instead_of_requirements(tmp_path, monkeypatch):
+    """컨테이너에 실제 설치된 Python 패키지를 검사하고, 범위만 적힌 requirements.txt는 건너뛴다 (진짜 잠금 파일은 그대로)."""
+    (tmp_path / "requirements.txt").write_text("fastapi>=0.110\n", encoding="utf-8")
+    (tmp_path / "frontend").mkdir()
+    (tmp_path / "frontend" / "package-lock.json").write_text("{}", encoding="utf-8")
+    calls = _fake_docker(monkeypatch, {
+        "orbit-qa-p3-app-1": ("app", "anyio==4.16.0\n-e git+https://x#egg=y\nidna==3.21\n"),
+        "orbit-qa-p3-web-1": ("web", None),  # nginx: 파이썬 없음
+    })
+    scans = _fake_osv(monkeypatch)
+
+    status, defects, scanned = a06_qa._security(tmp_path, "a" * 40, "orbit-qa-p3")
+    installed = ".orbit-qa/installed/app/requirements.txt"
+    assert scans == [installed, "frontend/package-lock.json"]
+    assert (tmp_path / installed).read_text(encoding="utf-8") == "anyio==4.16.0\nidna==3.21\n"
+    assert status == "pass" and defects == []
+    # requirements.txt로 전에 연 보안 이슈도 고쳐졌는지 볼 수 있게 검사한 것으로 친다
+    assert scanned == [installed, "frontend/package-lock.json", "requirements.txt"]
+    assert "label=com.docker.compose.project=orbit-qa-p3" in calls[0]
+
+
+def test_security_falls_back_to_requirements_without_python_container(tmp_path, monkeypatch):
+    (tmp_path / "requirements.txt").write_text("fastapi>=0.110\n", encoding="utf-8")
+    _fake_docker(monkeypatch, {"orbit-qa-p3-web-1": ("web", None)})
+    scans = _fake_osv(monkeypatch, vulnerable={"requirements.txt"})
+    status, defects, scanned = a06_qa._security(tmp_path, "a" * 40, "orbit-qa-p3")
+    assert scans == ["requirements.txt"] and status == "fail" and scanned == ["requirements.txt"]
+    assert [d["note"] for d in defects] == ["requirements.txt"]
+
+
 def test_qa_process_gets_no_orbit_secrets(monkeypatch):
     monkeypatch.setenv("GITHUB_TOKEN", "x")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
