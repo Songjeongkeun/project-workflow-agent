@@ -10,20 +10,20 @@ def _result(status, id_, name):
             "actual_result": "저장됐다", "status": status, "note": "재현됨", "evidence": []}
 
 
-def test_defects_are_fail_results_of_both_phases(tmp_path):
+def test_defects_are_fail_results_of_exploratory_phase(tmp_path):
     (tmp_path / "exploratory_result.json").write_text(json.dumps({"results": [
         _result("PASS", "EXP-01-01", "프로그램 접속"), _result("FAIL", "EXP-02-01", "필수 입력 검증"),
         _result("NOT_TESTED", "EXP-03-01", "로그인"),
     ]}), encoding="utf-8")
+    # 2차 요구사항 검사는 하지 않는다 (A04와 겹친다). 예전 결과 파일이 남아 있어도 읽지 않는다
     (tmp_path / "requirement_result.json").write_text(json.dumps({"results": [_result("FAIL", "REQ-01-03", "중복 예약")]}), encoding="utf-8")
     defects, counts, checks = a06_qa._defects(tmp_path)
-    assert [(d["id"], d["phase"]) for d in defects] == [("EXP-02-01", "1차 탐색"), ("REQ-01-03", "2차 요구사항")]
-    assert counts == {"1차 탐색": {"PASS": 1, "FAIL": 1, "NOT_TESTED": 1}, "2차 요구사항": {"FAIL": 1}}
+    assert [(d["id"], d["phase"]) for d in defects] == [("EXP-02-01", "1차 탐색")]
+    assert counts == {"1차 탐색": {"PASS": 1, "FAIL": 1, "NOT_TESTED": 1}}
     assert "실제 결과: 저장됐다" in defects[0]["body"]
     # QA 화면의 탭: 통과·못 함까지 모든 판정이 단계와 함께 남는다
     assert [(c["phase"], c["id"], c["status"]) for c in checks] == [
-        ("1차 탐색", "EXP-01-01", "PASS"), ("1차 탐색", "EXP-02-01", "FAIL"),
-        ("1차 탐색", "EXP-03-01", "NOT_TESTED"), ("2차 요구사항", "REQ-01-03", "FAIL"),
+        ("1차 탐색", "EXP-01-01", "PASS"), ("1차 탐색", "EXP-02-01", "FAIL"), ("1차 탐색", "EXP-03-01", "NOT_TESTED"),
     ]
     assert checks[0]["actual_result"] == "저장됐다" and checks[0]["input_action"] == "빈 값으로 저장"
 
@@ -221,22 +221,29 @@ def test_qa_process_gets_no_orbit_secrets(monkeypatch):
     assert "GITHUB_TOKEN" not in env and "ANTHROPIC_API_KEY" not in env and env["HOME"] == "/home/orbit"
 
 
-def test_retry_resumes_saved_results(tmp_path, monkeypatch):
-    """같은 커밋을 검사하다 멈춘 폴더가 있으면 --resume-dir로 이어서 하고 그 폴더를 돌려준다."""
+def test_run_qa_calls_phase1_runner_and_reuses_finished_run(tmp_path, monkeypatch):
+    """1차 탐색 실행기만 부른다. 같은 커밋의 1차를 끝낸 폴더가 있으면 그 폴더를 다시 넘겨 보고서만 만들게 한다."""
     calls = []
 
     def fake_run(cmd, **kw):
-        calls.append(cmd)
-        if "--resume-dir" not in cmd:
-            d = tmp_path / "runs" / "p1_new"
-            d.mkdir(parents=True)
+        calls.append((cmd, kw))
         return type("R", (), {"returncode": 0, "stdout": "[QA 완료] x.pdf", "stderr": ""})()
 
     monkeypatch.setattr(a06_qa.subprocess, "run", fake_run)
-    first = a06_qa._run_qa("p1", "http://x", tmp_path, tmp_path, tmp_path)
-    assert first.name == "p1_new" and "--resume-dir" not in calls[0]
+    first = a06_qa._run_qa("p1", "http://x", tmp_path)
+    cmd, kw = calls[0]
+    assert cmd[3] == str(a06_qa.QA_RUNNER) and a06_qa.QA_RUNNER.name == "qa_phase1.py"
+    assert cmd[cmd.index("--run-dir") + 1] == str(first) and first.parent == tmp_path / "runs"
+    assert "--context" not in cmd and kw["cwd"] == a06_qa.QA_DIR / "exploratory_test"
 
-    (first / "run_info.json").write_text("{}", encoding="utf-8")  # 1차를 끝내고 멈춘 상태
-    (first / "exploratory_result.json").write_text("{}", encoding="utf-8")
-    again = a06_qa._run_qa("p1", "http://x", tmp_path, tmp_path, tmp_path)
-    assert again == first and calls[1][calls[1].index("--resume-dir") + 1] == str(first)
+    (first / "exploratory_result.json").write_text("{}", encoding="utf-8")  # 1차를 끝내고 PDF에서 멈춘 상태
+    again = a06_qa._run_qa("p1", "http://x", tmp_path)
+    assert again == first and calls[1][0][calls[1][0].index("--run-dir") + 1] == str(first)
+
+
+def test_run_qa_raises_when_runner_fails(tmp_path, monkeypatch):
+    monkeypatch.setattr(a06_qa.subprocess, "run", lambda cmd, **kw: type(
+        "R", (), {"returncode": 1, "stdout": "[QA 시작] p1\n[QA 실패] 결과가 비어 있습니다", "stderr": ""})())
+    import pytest
+    with pytest.raises(RuntimeError, match="QA 실패"):
+        a06_qa._run_qa("p1", "http://x", tmp_path)

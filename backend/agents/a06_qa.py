@@ -3,8 +3,8 @@
 순서 (A04 통과 → A06 → G4)
 1. A04가 통과시킨 커밋(tested_sha)을 QA 전용 폴더에 꺼내 QA 전용 Docker 환경으로 띄운다.
    프로젝트 이름 orbit-qa-p{id}, 포트 QA_PORT_BASE + 프로젝트 번호. 배포 환경(orbit-test-p{id})과 따로다.
-2. qa_agent/exploratory_test/main.py를 별도 프로세스로 부른다.
-   1차 탐색(주소만 보고 Codex + Playwright로 써 본다) → 2차 요구사항 검증(기획서·완료 조건·코드를 받는다) → PDF 보고서.
+2. qa_phase1.py를 별도 프로세스로 불러 1차 탐색(주소만 보고 Codex + Playwright로 써 본다)과 PDF 보고서를 만든다.
+   qa_agent의 2차 요구사항 검증은 A04 테스트 에이전트(완료 조건 검사)와 겹쳐서 쓰지 않는다.
    팀원 코드가 schemas 같은 흔한 모듈 이름을 쓰므로 Orbit 프로세스에 섞지 않는다.
 3. FAIL 판정마다 프로젝트 저장소에 GitHub 이슈를 하나씩 남긴다. 본문의 기록 ID로 같은 결함은 한 번만 올린다.
 4. 서버에 osv-scanner가 있으면 잠금 파일의 알려진 취약 의존성도 검사한다 (없으면 not_run).
@@ -33,9 +33,9 @@ from workspace_server.guards import workspace_dir
 from workspace_server.server import COMPOSE_ENV, _checkout, _compose_up
 
 QA_DIR = Path(__file__).resolve().parent / "qa_agent"
-QA_MAIN = QA_DIR / "exploratory_test" / "main.py"
+QA_RUNNER = Path(__file__).resolve().parent / "qa_phase1.py"  # 1차 탐색 + PDF (qa_agent 함수를 부른다)
 QA_SECURITY = QA_DIR / "security_test"
-PHASES = (("1차 탐색", "exploratory_result.json"), ("2차 요구사항", "requirement_result.json"))
+PHASES = (("1차 탐색", "exploratory_result.json"),)
 LOCKFILES = (
     "package-lock.json", "frontend/package-lock.json", "yarn.lock", "frontend/yarn.lock", "pnpm-lock.yaml",
     "requirements.txt", "backend/requirements.txt", "poetry.lock", "uv.lock", "Pipfile.lock",
@@ -84,49 +84,31 @@ def _wait_ready(url: str, seconds: int = 180) -> None:
 # ── qa_agent 부르기 ───────────────────────────────────────
 
 
-def _write_context(ctx: dict, folder: Path) -> Path:
-    """2차 검사에 줄 확정 자료 (JSON만. qa_agent가 JSON/TXT/MD를 읽는다)."""
-    folder.mkdir(parents=True, exist_ok=True)
-    files = {
-        "planning.json": ctx["planning"],
-        "criteria.json": ctx["criteria"],
-        "screen_plan.json": ctx.get("screen_plan"),
-        "tech_spec.json": ctx.get("tech_spec"),
-    }
-    for name, data in files.items():
-        if data:
-            (folder / name).write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-    return folder
-
-
 def _qa_env() -> dict:
     """qa_agent 프로세스에 넘길 환경 변수. Orbit의 토큰·키는 넘기지 않는다 (Codex는 자기 로그인을 쓴다)."""
     return {k: v for k, v in os.environ.items() if not SECRET.search(k)} | {"PYTHONIOENCODING": "utf-8"}
 
 
-def _run_qa(name: str, url: str, source: Path, context: Path, out: Path) -> Path:
-    """1차·2차 검사와 PDF를 만든다. 이번 검사의 결과 폴더(runs/...)를 돌려준다.
+def _run_qa(name: str, url: str, out: Path) -> Path:
+    """1차 탐색과 PDF를 만든다. 이번 검사의 결과 폴더(runs/...)를 돌려준다.
 
-    out은 실행·커밋마다 따로 쓰므로, 앞서 같은 커밋을 검사하다 멈춘 폴더가 있으면 이어서 한다
-    (끝낸 1차·2차 결과는 다시 검사하지 않는다. 예: PDF 만들기에서 실패한 뒤 [다시 시도]).
+    out은 실행·커밋마다 따로 쓰므로, 앞서 같은 커밋의 1차를 끝낸 폴더가 있으면 다시 검사하지 않고 보고서만 만든다
+    (예: PDF 만들기에서 실패한 뒤 [다시 시도]).
     """
-    out.mkdir(parents=True, exist_ok=True)
-    before = set((out / "runs").glob("*")) if (out / "runs").exists() else set()
+    runs = out / "runs"
+    done = sorted(
+        (d for d in runs.glob("*") if (d / "exploratory_result.json").is_file()), key=lambda d: d.stat().st_mtime,
+    ) if runs.exists() else []
+    run_dir = done[-1] if done else runs / time.strftime("%Y%m%d_%H%M%S")
+    run_dir.mkdir(parents=True, exist_ok=True)
     cmd = [
-        sys.executable, "-X", "utf8", str(QA_MAIN), url,
-        "--program-name", name, "--source", str(source), "--context", str(context),
-        "--timeout", str(config.QA_TIMEOUT), "--output-dir", str(out),
+        sys.executable, "-X", "utf8", str(QA_RUNNER), url, "--program-name", name,
+        "--run-dir", str(run_dir), "--output-dir", str(out), "--timeout", str(config.QA_TIMEOUT),
     ]
-    resumable = sorted(
-        (d for d in before if (d / "run_info.json").is_file() and (d / "exploratory_result.json").is_file()),
-        key=lambda d: d.stat().st_mtime,
-    )
-    if resumable:
-        cmd += ["--resume-dir", str(resumable[-1])]
     try:
         r = subprocess.run(
-            cmd, cwd=QA_MAIN.parent, env=_qa_env(), capture_output=True, text=True,
-            encoding="utf-8", errors="replace", timeout=config.QA_TIMEOUT * 2 + 600,
+            cmd, cwd=QA_DIR / "exploratory_test", env=_qa_env(), capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=config.QA_TIMEOUT + 600,
         )
     except subprocess.TimeoutExpired as e:
         raise RuntimeError("QA 검사가 제한 시간 안에 끝나지 않았습니다.") from e
@@ -134,12 +116,7 @@ def _run_qa(name: str, url: str, source: Path, context: Path, out: Path) -> Path
     if r.returncode != 0:
         tail = [line for line in (r.stdout or "").splitlines() if line.strip()][-3:]
         raise RuntimeError("QA 검사 실패: " + (" / ".join(tail) or (r.stderr or "")[-500:]))
-    if resumable:
-        return resumable[-1]
-    new = sorted(set((out / "runs").glob("*")) - before, key=lambda p: p.stat().st_mtime)
-    if not new:
-        raise RuntimeError("QA 검사 결과 폴더를 찾지 못했습니다.")
-    return new[-1]
+    return run_dir
 
 
 def _report_pdf(out: Path, stdout_log: Path) -> Path | None:
@@ -374,9 +351,8 @@ def qa(ctx: dict, sha: str) -> dict:
         _compose_up(folder, project, env)
         _wait_ready(url)
 
-        context = _write_context(ctx, out / "context")
         name = (ctx["planning"].get("overview") or {}).get("project_name") or f"p{pid}"
-        run_dir = _run_qa(name, url, folder, context, out)
+        run_dir = _run_qa(name, url, out)
         defects, counts, checks = _defects(run_dir)
         passed = {c["id"] for c in checks if c["status"] == "PASS"}  # 고쳐진 결함의 이슈를 닫는 데 쓴다
         security, sec_defects, scanned = _security(folder, sha, project)  # QA 환경을 내리기 전에 (설치 목록을 받는다)

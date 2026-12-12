@@ -78,7 +78,7 @@ A05_AGENT = os.getenv("ORBIT_A05_AGENT", "stub")
 A06_AGENT = os.getenv("ORBIT_A06_AGENT", "stub")
 # QA 환경 주소: http://{DEPLOY_HOST}:{QA_PORT_BASE + 프로젝트 번호}. 배포 주소(DEPLOY_PORT_BASE)와 겹치지 않게 한다
 QA_PORT_BASE = int(os.getenv("ORBIT_QA_PORT_BASE", "9500"))
-# QA 1차·2차 검사 각각의 제한 시간(초)
+# QA 1차 탐색 검사의 제한 시간(초)
 QA_TIMEOUT = int(os.getenv("ORBIT_QA_TIMEOUT", "1800"))
 
 # -- 게시와 배포 대상 (04 6장, 7.3) --

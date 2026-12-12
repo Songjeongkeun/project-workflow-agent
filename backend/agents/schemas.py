@@ -132,9 +132,9 @@ class DeployOutput(TypedDict, total=False):
 
 
 class QADefect(TypedDict, total=False):
-    id: str            # 검사 항목 ID (EXP-01-02, REQ-03-01, OSV 등)
+    id: str            # 검사 항목 ID (EXP-01-02, OSV 등)
     name: str          # 검사 항목 이름 또는 이슈 제목
-    phase: str         # 1차 탐색 | 2차 요구사항 | 보안
+    phase: str         # 1차 탐색 | 보안
     note: str          # 재현 정보, 오류 내용
     body: str          # GitHub 이슈 본문 (입력과 행동, 기대·실제 결과 등). G4 반려 때 A03에 그대로 넘긴다
     issue_url: str | None  # 올린 GitHub 이슈. 올리지 못했으면 None
@@ -148,7 +148,7 @@ class QAOutput(TypedDict, total=False):
     issue_urls: list[str]
     closed_issue_urls: list[str]  # 다시 검사해 통과해서 이번에 닫은 결함 이슈
     security_status: Literal["pass", "fail", "not_run", "error"]
-    counts: dict             # {"1차 탐색": {"PASS": n, "FAIL": n, ...}, "2차 요구사항": {...}}
+    counts: dict             # {"1차 탐색": {"PASS": n, "FAIL": n, ...}}
     checks: list[dict]       # 모든 판정 {id, name, phase, status, input_action, expected_result, actual_result, note} (QA 화면의 탭)
     report_path: str | None  # QA 보고서 PDF (서버 안의 경로)
     summary: str
