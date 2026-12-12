@@ -1,45 +1,43 @@
-"""Optional, per-runtime spending guard for *new* GPT HTTP attempts.
-
-Preflight uses a deliberately conservative UTF-8 byte estimate plus the full
-configured output ceiling. It is NOT the provider's exact tokenizer or a dollar
-limit. Reported totals replace the estimate after a response. Unknown usage
-keeps the reservation charged. No model request or validation contract changes.
-"""
+# GPT의 새 HTTP 시도와 예상 토큰에 실행별 한도를 적용하고, 응답의 실제 사용량으로 예약량을 정산한다.
 from dataclasses import dataclass
 import json
 from threading import Lock
 
 from core.model_runtime import GPT_USAGE_BUDGET_EXHAUSTED as BUDGET_ERROR, ModelError
 
-# Cover request framing overhead without assuming a model-specific tokenizer.
+# 모델별 토크나이저를 가정하지 않고 요청 포장 비용을 추정에 포함한다.
 INPUT_ESTIMATE_MARGIN = 1024
 
 
+# 설정한 실행 한도가 유효한 양수인지 검사한다.
 def _positive_limit(value, name):
     if value is not None and (type(value) is not int or value <= 0):
         raise ModelError(f'{name}에는 양의 정수를 지정해 줘.', kind='request_rejected')
     return value
 
 
+# 전송 스키마와 최대 출력까지 포함해 보수적인 토큰 상한을 추정한다.
 def estimate_request_tokens(config):
-    """Local conservative estimate, including native schema and output ceiling."""
     encoded = json.dumps(config, ensure_ascii=False, separators=(',', ':'),
                          allow_nan=False).encode('utf-8')
     return len(encoded) + INPUT_ESTIMATE_MARGIN + config['max_output_tokens']
 
 
+# 사용량을 음이 아닌 정수인 경우에만 반환한다.
 def _count(value):
     return value if type(value) is int and value >= 0 else None
 
 
+# 모델 호출에 예약한 토큰 및 요청 사용량을 담는다.
 @dataclass(frozen=True)
 class Reservation:
     number: int
     estimate: int
 
 
+# 현재 CLI 실행의 새 HTTP 시도 및 토큰 한도를 관리한다.
 class GPTUsageGuard:
-    """A sticky limit for one runtime (one CLI invocation, not all projects)."""
+    # 모델의 최대 토큰 수와 HTTP 호출 한도를 초기화한다.
     def __init__(self, *, max_total_tokens=None, max_http_attempts=None):
         self.max_total_tokens = _positive_limit(max_total_tokens, '--gpt-max-total-tokens')
         self.max_http_attempts = _positive_limit(max_http_attempts, '--gpt-max-http-attempts')
@@ -57,6 +55,7 @@ class GPTUsageGuard:
         self._component_reports = {k: 0 for k in self._components}
         self._blocked_reason = None
 
+    # 현재까지의 호출 및 토큰 사용량을 요약한다.
     def _snapshot(self):
         pending = sum(r.estimate for r in self._pending.values())
         accounted = self._reported + self._unknown + pending
@@ -71,10 +70,12 @@ class GPTUsageGuard:
                     reported_components=dict(self._components),
                     component_report_counts=dict(self._component_reports))
 
+    # 시도 횟수와 예약·확정 사용량의 현재 상태를 반환한다.
     def snapshot(self):
         with self._lock:
             return self._snapshot()
 
+    # 새 HTTP 시도에 필요한 예상 토큰을 한도 내에서 예약한다.
     def reserve(self, config, *, trace=None):
         estimate = estimate_request_tokens(config)
         with self._lock:
@@ -109,17 +110,16 @@ class GPTUsageGuard:
                 raise
         return reservation
 
+    # SDK 전송까지 진행하지 않은 시도의 예약량만 되돌린다.
     def cancel_unsent(self, reservation):
-        """Release only an attempt that did not reach the SDK send boundary."""
         with self._lock:
             if self._pending.pop(reservation.number) != reservation:
                 raise RuntimeError('Invalid GPT reservation')
             self._attempts -= 1
 
+    # 실제 응답의 사용량을 반영해 해당 시도의 예약량을 정산한다.
     def settle(self, reservation, usage=None, *, trace=None):
-        # Reasoning is already in output; cache reads are already in input.
-        # Never add either again. If the reported total is inconsistent, use
-        # the larger available total; missing totals use the full reservation.
+        # 입출력 합계에 추론과 캐시 읽기를 다시 더하지 않는다. 집계가 다르면 큰 값을 쓰고, 누락되면 예약한 상한을 사용한다.
         usage = usage or {}
         inp, out, total = (_count(usage.get(k)) for k in ('input_tokens', 'output_tokens', 'total_tokens'))
         known = (inp or 0) + (out or 0)
@@ -139,8 +139,7 @@ class GPTUsageGuard:
                 self._reported += reported
             data = self._snapshot()
             if self.max_total_tokens is not None and data['accounted_tokens'] > self.max_total_tokens:
-                # A local estimate is not a guaranteed provider-side upper bound.
-                # Keep the received response, but stop subsequent paid requests.
+                # 로컬 추정은 공급자 측 한도를 보장하지 않는다. 받은 응답은 보존하고 이후 유료 호출을 막는다.
                 self._blocked_reason = self._blocked_reason or 'accounted_token_limit'
                 data = self._snapshot()
             data = dict(data, request_estimated_tokens=reservation.estimate,

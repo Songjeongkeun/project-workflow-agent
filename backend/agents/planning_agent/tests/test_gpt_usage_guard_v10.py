@@ -1,14 +1,14 @@
-"""Opt-in GPT spending guard: real wire/runtime/validation, controlled HTTP only."""
+# 사용량 제한 동작을 검증한다.
 import json
 from copy import deepcopy
 from types import SimpleNamespace as NS
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 
 from core.model_runtime import ModelError, RecoveryBudget, RETRYABLE_KINDS
 from core.planning_schema import ProjectState
-from main import parse_args
+from main import gpt_http_summary, parse_args
 from providers.gpt.runtime import GPTRuntime, GPTSettings
 from providers.gpt.usage_guard import BUDGET_ERROR, GPTUsageGuard, estimate_request_tokens
 from storage.initial_resume import activate_initial_resume, ResumeError
@@ -23,6 +23,11 @@ def guarded(client, **limits):
     runtime = GPTRuntime(GPTSettings(), client=client)
     guard = runtime.configure_usage_limits(**limits)
     return runtime, guard
+
+
+def summarize_http(trace):
+    events = [{'stage': name, 'data': data} for name, data in (call.args for call in trace.call_args_list)]
+    return gpt_http_summary(events, initial_analysis=True)
 
 
 def config(text='자료', output=100):
@@ -63,7 +68,6 @@ def test_cli_flags(provider):
 
 
 @pytest.mark.parametrize('args',[
-    ['--gpt-max-total-tokens','200'],
     ['--provider','claude','--gpt-max-http-attempts','2'],
     ['--provider','gemini','--gpt-max-total-tokens','200'],
     ['--provider','gpt','--gpt-max-total-tokens','0'],
@@ -72,8 +76,12 @@ def test_cli_flags(provider):
 ])
 def test_cli_invalid_flags(args):
     with pytest.raises(SystemExit) as e:
-        parse_args(args, experimental=True)
+        parse_args(args)
     assert e.value.code==2
+
+
+def test_cli_limits_without_provider_are_valid():
+    assert parse_args(['--gpt-max-total-tokens','200']).gpt_max_total_tokens == 200
 
 
 def test_cli_wires_limits_to_actual_runtime_without_reading_dotenv(tmp_path,monkeypatch,capsys):
@@ -104,10 +112,9 @@ def test_cli_defaults_no_guard_and_no_provider_change(tmp_path,monkeypatch):
         def command(self,command):return 'handoff'
     monkeypatch.setattr(main,'load_dotenv',lambda *a,**kw:None)
     monkeypatch.setattr(main,'Project',Project)
-    from experiment import main as experiment_main
-    for p in ('gpt','claude','gemini'):
-        assert experiment_main(['--provider',p,'--data-dir',str(tmp_path),'--handoff'])==0
-    assert [m.provider_name for m in seen]==['gpt','anthropic','gemini']
+    for p in ('gpt','openai'):
+        assert main.main(['--provider',p,'--data-dir',str(tmp_path),'--handoff'])==0
+    assert [m.provider_name for m in seen]==['gpt','gpt']
     assert seen[0].runtime.usage_guard is None
 
 
@@ -166,7 +173,6 @@ def test_two_pending_reservations_count_toward_limit():
     assert error_kind(lambda:g.reserve(c))==BUDGET_ERROR
     g.settle(a,{'total_tokens':10});g.settle(b,{'total_tokens':20})
     assert g.snapshot()['accounted_tokens']==30
-    # Even after available headroom returns, a blocked runtime stays blocked.
     assert error_kind(lambda:g.reserve(c))==BUDGET_ERROR
 
 
@@ -217,7 +223,11 @@ def test_unknown_usage_keeps_full_wire_reservation():
 
 def test_schema_fallback_counts_failed_attempt_and_blocked_second():
     c=Client(api_error(400,code='invalid_json_schema'),response());r,g=guarded(c,max_http_attempts=1)
-    assert error_kind(lambda:run(r))==BUDGET_ERROR
+    trace = Mock()
+    assert error_kind(lambda:run(r, trace=trace))==BUDGET_ERROR
+    summary = summarize_http(trace)
+    assert summary['new_http_attempts'] == 1
+    assert summary['blocked_requests'] == [{'stage': 'extract', 'reason': 'http_attempt_limit'}]
     assert len(c.calls)==1 and g.snapshot()['unknown_usage_attempts']==1
     assert g.snapshot()['accounted_tokens']==estimate_request_tokens(c.calls[0])
     assert error_kind(lambda:request(r))==BUDGET_ERROR and len(c.calls)==1
@@ -225,7 +235,9 @@ def test_schema_fallback_counts_failed_attempt_and_blocked_second():
 
 def test_schema_fallback_allowed_when_budget_available():
     c=Client(api_error(400,code='invalid_json_schema'),response());r,g=guarded(c,max_http_attempts=2)
-    assert run(r).value==1
+    trace = Mock()
+    assert run(r, trace=trace).value==1
+    assert summarize_http(trace)['attempts_by_stage'] == {'extract': 2}
     assert len(c.calls)==2 and g.snapshot()['http_attempts']==2
     assert g.snapshot()['accounted_tokens']==estimate_request_tokens(c.calls[0])+150
     assert c.calls[0]['text']['format']['type']=='json_schema'
@@ -257,7 +269,6 @@ def test_candidate_validation_retry_counts_both_responses():
 
 def test_output_length_recovery_reserves_larger_request_before_http():
     c=Client(response(status='incomplete',reason='max_output_tokens'),response());r,g=guarded(c,max_total_tokens=50000)
-    # First request fits; recovery's expanded output allowance does not.
     assert error_kind(lambda:run(r))==BUDGET_ERROR
     assert len(c.calls)==1 and g.snapshot()['reported_total_tokens']==150
     assert g.snapshot()['blocked_reason']=='estimated_token_limit'
@@ -265,9 +276,11 @@ def test_output_length_recovery_reserves_larger_request_before_http():
 
 def test_failed_checkpoint_write_cancels_unsent_reservation(tmp_path):
     s=session(tmp_path/'resume.json');c=Client(response());r,g=guarded(c,max_http_attempts=1)
+    trace = Mock()
     with activate_initial_resume(s),patch('storage.initial_resume.atomic_write',side_effect=OSError('disk full')),pytest.raises(ResumeError):
-        run(r)
+        run(r, trace=trace)
     assert not c.calls and g.snapshot()['http_attempts']==0
+    assert summarize_http(trace)['new_http_attempts'] == 0
     assert g.snapshot()['accounted_tokens']==0 and s.invalid
 
 
@@ -285,17 +298,19 @@ def test_resume_replays_do_not_count_as_new_requests(tmp_path):
         assert error_kind(lambda:run(r,value=1,stage='review'))==BUDGET_ERROR
     assert len(c.calls)==1 and s.paused.kind==BUDGET_ERROR and len(s.record.replies)==1
     s2=session(path);c2=Client(response('{"value":2}'));r2,g2=guarded(c2,max_http_attempts=1)
+    trace = Mock()
     with activate_initial_resume(s2):
-        assert run(r2).value==1
+        assert run(r2, trace=trace).value==1
         assert g2.snapshot()['http_attempts']==0 and g2.snapshot()['accounted_tokens']==0
-        assert run(r2,value=1,stage='review').value==2
+        assert run(r2,value=1,stage='review',trace=trace).value==2
+    summary = summarize_http(trace)
+    assert summary['attempts_by_stage'] == {'review': 1}
+    assert summary['replayed_by_stage'] == {'extract': 1}
     assert s2.replayed==1 and s2.record.http_attempts==2 and g2.snapshot()['http_attempts']==1
     assert g2.snapshot()['reported_total_tokens']==150
 
 
 def test_initial_project_stops_and_reopens_without_losing_state(tmp_path,monkeypatch):
-    # Real registration, ingestion, verification, commit and replay. The
-    # graph invocation boundary and HTTP are controlled, as in v1's resume test.
     validated=[];fake_graph(monkeypatch,validated=validated)
     doc=upload(tmp_path,filled());root=tmp_path/'project'
     c=Client(response(model_draft().model_dump_json()));p=project_at(root,c)
@@ -335,7 +350,6 @@ def test_turn_budget_stop_preserves_existing_requirements():
     assert result.state.model_dump(mode='json')==original and state.model_dump(mode='json')==original
     assert result.state.cells[key].value==criteria and len(client.calls)==2
     assert g.snapshot()['blocked_reason']=='http_attempt_limit'
-    # A fresh, explicitly authorized execution can complete the same request.
     runtime,g=guarded(client,max_http_attempts=20)
     retry=process_turn(processor,ProjectState.model_validate(original),texts['addition'],budget=RecoveryBudget(5),request_plan_verified=True)
     assert retry.request_verified and not retry.input_rejected, retry.reviews

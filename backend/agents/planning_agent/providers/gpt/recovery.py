@@ -1,7 +1,4 @@
-"""OpenAI error mapping and bounded identical-request recovery.
-Only allow-listed diagnostic codes and retry metadata are persisted, not the
-provider's raw message/body (which can contain input or identifiers).
-"""
+# OpenAI 예외를 제한된 진단 코드로 변환하고 동일 요청의 재시도 범위를 관리한다.
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -21,6 +18,7 @@ _CONNECTION_NAMES = frozenset({'APIConnectionError', 'APITimeoutError', 'Connect
     'ReadTimeout', 'ConnectTimeout', 'RemoteProtocolError', 'PoolTimeout', 'WriteTimeout'})
 
 
+# API 오류 응답에서 실제 오류 본문을 가져온다.
 def _body(exc):
     body = getattr(exc, 'body', None)
     if not isinstance(body, Mapping):
@@ -29,6 +27,7 @@ def _body(exc):
     return nested if isinstance(nested, Mapping) else body
 
 
+# API 오류의 응답 헤더를 비교하기 쉬운 형태로 가져온다.
 def _headers(exc):
     headers = getattr(getattr(exc, 'response', None), 'headers', None)
     if headers is None:
@@ -39,6 +38,7 @@ def _headers(exc):
         return {}
 
 
+# 오류 정보에 포함된 숫자 값을 안전하게 해석한다.
 def _number(value):
     try:
         result = float(value)
@@ -47,6 +47,7 @@ def _number(value):
         return None
 
 
+# API 재시도 대기 시간의 단위를 해석한다.
 def _duration(value):
     if not isinstance(value, str):
         return None
@@ -57,6 +58,7 @@ def _duration(value):
     return _number(sum(float(amount)*{'ms':.001,'s':1,'m':60,'h':3600,'d':86400}[unit] for amount,unit in parts))
 
 
+# 재시도에 필요한 공급자 대기 시간을 읽는다.
 def retry_delay(headers, *, limited=False):
     waits = []
     value = _number(headers.get('retry-after-ms'))
@@ -82,10 +84,12 @@ def retry_delay(headers, *, limited=False):
     return max(waits) if waits else None
 
 
+# 알려진 API 오류 코드만 반환한다.
 def _known(value):
     return value if isinstance(value, str) and value in _KNOWN_CODES else None
 
 
+# Responses API 오류를 재시도·차단·실패 유형으로 분류한다.
 def classify_api_error(exc):
     status = getattr(exc, 'status_code', None)
     if type(status) is not int:
@@ -98,7 +102,7 @@ def classify_api_error(exc):
     headers = _headers(exc)
     delay = retry_delay(headers, limited=status == 429)
     message = body.get('message')
-    # Only classify an explicit quota phrase; never log the message itself.
+    # 명시적인 할당량 오류 문구만 분류하고 원래 메시지는 기록하지 않는다.
     message = message.lower()[:16000] if isinstance(message, str) else ''
     daily = bool(re.search(r'\b(?:requests|tokens) per day\b|\b(?:rpd|tpd)\b', message))
     quota = code in _QUOTA_CODES or error_type in _QUOTA_CODES
@@ -128,7 +132,7 @@ def classify_api_error(exc):
         'billing_or_usage' if quota and status == 429 else 'rate' if status == 429 else None),
         retry_after_seconds=delay, retryable=automatic)
     if kind in _TRANSIENT:
-        # Separate transport failures from semantic budget, even if provider says not to retry.
+        # 전송 실패를 의미 검토 재시도 예산과 따로 관리한다.
         error.separate_transport_recovery = True
         if automatic:
             error.retry_backoff = RetryBackoff(30.0, 60.0, delay)
@@ -137,6 +141,7 @@ def classify_api_error(exc):
     return error
 
 
+# 공급자가 구조화 출력 스키마를 거절했는지 확인한다.
 def is_native_schema_rejection(exc, error):
     if error.provider_diagnostics['http_status'] != 400:
         return False

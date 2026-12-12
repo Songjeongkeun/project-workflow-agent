@@ -310,6 +310,7 @@ def _page_break(doc):
 def render_planning_docx(data: Mapping, *, font_name: str = "Malgun Gothic") -> bytes:
     from core.rule_catalog import compact_document_view
     
+    # 중첩된 읽기 전용 데이터를 일반 딕셔너리와 목록으로 변환한다.
     def plain(value):
         if isinstance(value, Mapping):
             return {k: plain(v) for k, v in value.items()}

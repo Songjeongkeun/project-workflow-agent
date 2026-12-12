@@ -1,4 +1,4 @@
-"""Request contract and partial-preservation regressions; no live provider calls."""
+# 요청 및 검토 기록 동작을 검증한다.
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -13,7 +13,7 @@ from core.request_planning import (
     RequestAction as A, RequestPlan as P, RequestReview as R,
     ACTION_CONTRACT, PLAN_PROMPT, REVIEW_PROMPT, structural_issues,
 )
-from planning_agent import ClaudeExtractor
+from tests.common_adapter_fixture import RecordedCommonAdapter
 from tests.test_v1881_completion_scope import replay_state
 from tests.test_v1880_completion_coverage import turn_processor
 from updates.answer_flow import process_turn
@@ -34,11 +34,11 @@ def test_recorded_correct_mutation_plan_is_structurally_valid(scenario):
     assert plan.actions[0].action == 'requirements'
     assert plan.actions[0].query_kind == 'unknown'
     assert plan.actions[0].patch_areas == plan.actions[0].feature_ids == []
-    assert not FIX[scenario]['request_semantic_review']['valid']  # Actual mistaken verdict.
+    assert not FIX[scenario]['request_semantic_review']['valid']
 
 
 def test_both_production_request_roles_receive_identical_action_contract():
-    model = ClaudeExtractor.__new__(ClaudeExtractor)
+    model = RecordedCommonAdapter.__new__(RecordedCommonAdapter)
     calls = []
     def request(payload, prompt, schema, **kwargs):
         calls.append((prompt, schema, kwargs.get('review', False)))
@@ -71,8 +71,6 @@ def test_accurate_proposal_scope_still_works():
 
 
 def deletion_case():
-    # Reconstruct the already-added title search from the previous uploaded JSON
-    # and the logged plan's exact previous fragments; original EV IDs are not reused.
     from tests.test_v1881_completion_scope import FIX as previous
     doc = deepcopy(previous['requirements'])
     feature = doc['release_scope']['features'][4]
@@ -108,8 +106,6 @@ def leaf_receipt(payload):
 def test_recorded_row_receipt_is_rejected_but_exact_leaf_receipt_is_valid():
     t, before, plan, text = deletion_case()
     from core.planning_logic import apply_batch, Source
-    # Apply via the ordinary turn path below; this direct validator case only
-    # demonstrates the distinction using an isolated candidate.
     candidate = before.model_copy(deep=True)
     candidate.cells['data_rules.fields.purpose@R0019'].value = '요청 내역 목록에 표시한다.'
     payload = {'required_review_targets': [], 'partial_preservation_inventory': partial_preservation_inventory(t, before, candidate)}
@@ -184,7 +180,7 @@ def test_unchanged_rows_need_no_additional_inventory():
 
 
 def test_production_turn_reviewer_receives_partial_preservation_catalog():
-    model = ClaudeExtractor.__new__(ClaudeExtractor)
+    model = RecordedCommonAdapter.__new__(RecordedCommonAdapter)
     payload = {'source_text': '기존 입력 조건은 유지해.', 'partial_preservation_inventory': [{'item': 'R0019', 'whole_row_preserved': False}]}
     model.request = Mock(return_value=TurnReview(valid=True, issues=[]))
     model.review_turn(payload)
@@ -194,8 +190,8 @@ def test_production_turn_reviewer_receives_partial_preservation_catalog():
     assert schema is TurnReview and model.request.call_args.kwargs['review']
 
 
+# 실제 공급자에 접속하지 않고 정해진 여섯 단계 응답을 준비한다.
 def _basic_six_steps_case(*, enable_optional_binding_audit=False):
-    """Shared controlled wire fixture; no provider API access."""
     from planning_agent import build_processor
     from extraction.completion_coverage import CompletionInventory, SourceConditionSegment, SourceCondition, CompletionCoverageReview, CompletionReceipt, CriterionBinding
     from extraction.completion_evidence import CompletionBindingReview, BINDING_REVIEW_PROMPT
@@ -209,9 +205,9 @@ def _basic_six_steps_case(*, enable_optional_binding_audit=False):
     texts['deletion'] = '요청 내역 조회 기능에서 방금 추가한 상태 필터 조건만 삭제해 줘.'
     current = {'kind': 'read', 'binding_status': 'supported'}
     calls = []
-    class OptionalAuditClaude(ClaudeExtractor):
+    class OptionalAuditClaude(RecordedCommonAdapter):
         supports_completion_binding_audit = True
-    model_class = OptionalAuditClaude if enable_optional_binding_audit else ClaudeExtractor
+    model_class = OptionalAuditClaude if enable_optional_binding_audit else RecordedCommonAdapter
     model = model_class.__new__(model_class)
     def request(payload, prompt, schema, **kwargs):
         calls.append((current['kind'], schema.__name__, prompt))
@@ -242,8 +238,6 @@ def _basic_six_steps_case(*, enable_optional_binding_audit=False):
             criteria = next(f['done_criteria'] for f in features if f['id']=='FEAT-003')
             return CompletionCoverageReview(checks=[CompletionReceipt(fact_id=f['fact_id'], decision='covered' if kind=='addition' else 'not_required', bindings=[CriterionBinding(feature_id='FEAT-003', criterion_index=criteria.index(added), criterion_quote=added)] if kind=='addition' else [], missing_feature_ids=[], source_quotes=f['quotes'], reason='현재 후보의 추가 조건 또는 명시 삭제 확인') for f in payload['source_conditions']])
         if schema is CompletionBindingReview:
-            # Explicitly exercise the new semantic stage, not a bypass. The
-            # independent response refers only to the actual added criterion.
             assert kind == 'addition'
             assert prompt == BINDING_REVIEW_PROMPT and kwargs.get('review') is True
             assert payload['source_text'] == texts['addition']
@@ -270,8 +264,8 @@ def _basic_six_steps_case(*, enable_optional_binding_audit=False):
     return t, before, criteria_key, base_criteria, added, texts, current, calls, processor
 
 
+# 전송 응답을 제어하며 실제 그래프·저장·렌더링 흐름을 검사한다.
 def test_basic_six_steps_run_through_real_graph_with_standard_request_contract(tmp_path):
-    """Actual graph/persistence/rendering; controlled LLM replies at the wire."""
     from main import Project
     from document.document_flow import document_status
     from core.rule_catalog import expand_requirements

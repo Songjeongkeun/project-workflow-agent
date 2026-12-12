@@ -4,6 +4,7 @@ import re
 from pydantic import ValidationError
 from core.model_runtime import ModelError
 
+# 공급자가 보내온 텍스트에서 JSON 응답을 읽는다.
 def parse_json_response(text, response_format, *, provider, label, trace=None):
     # 단일 JSON 코드 펜스만 형식상 제거한다. 앞뒤 설명이나 여러 객체는 복구하지 않는다.
     fenced = re.fullmatch(r'```(?:json)?[ \t]*\r?\n(.*?)\r?\n```', text, flags=re.DOTALL | re.IGNORECASE)
@@ -12,6 +13,7 @@ def parse_json_response(text, response_format, *, provider, label, trace=None):
         if trace:
             trace(provider + '_response_normalized', {'kind': 'single_json_fence'})
 
+    # 중복 JSON 키를 거절하고 응답 객체를 만든다.
     def checked(pairs):
         obj = {}
         for key, value in pairs:
@@ -19,8 +21,10 @@ def parse_json_response(text, response_format, *, provider, label, trace=None):
                 raise ValueError('duplicate_json_key:' + key)
             obj[key] = value
         return obj
+    # 정상 JSON에서 허용되지 않는 숫자 상수를 거절한다.
     def invalid_constant(_):
         raise ValueError('invalid_json_constant')
+    # 유한한 실수 값만 JSON 숫자로 허용한다.
     def finite_float(value):
         number = float(value)
         if not math.isfinite(number):

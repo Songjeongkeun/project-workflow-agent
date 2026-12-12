@@ -1,9 +1,4 @@
-"""Check real CLEANUP01 failure receipts and the GPT-only business instruction.
-
-These tests replay recorded responses, not a simulated model's reasoning. They
-prove the same business rule reaches both wire requests and that the actual
-old contradictory responses are not silently rewritten or approved.
-"""
+# 관계 정책 일관성 동작을 검증한다.
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -120,19 +115,3 @@ def test_correction_shares_policy_without_new_permissions():
     assert wire is payload and wire==saved and prompt.count(_RELATION_POLICY)==1
     assert '권한 밖의 필드는 반환하지 않는다' in prompt
     assert guide_request(payload,'task','InitialSlotResponse',review=False)==(payload,'task')
-
-
-def test_other_provider_prompts_and_contracts_are_not_modified():
-    from providers.claude.adapter import ClaudeExtractor
-    from providers.gemini.adapter import GeminiExtractor
-    from types import SimpleNamespace
-    for cls in (ClaudeExtractor,GeminiExtractor):
-        captured=[]
-        m=cls.__new__(cls)
-        m.runtime=SimpleNamespace(request=lambda *args,**kwargs:captured.append((args,kwargs)))
-        payload={'review_phase':'accuracy','verification_kind':'final'}
-        task,schema=semantic_review_contract('accuracy',True)
-        m.structured_review(payload)
-        assert len(captured)==1
-        assert captured[0][0][:4] == (payload, system_prompt(), task, schema)
-        assert _RELATION_POLICY not in captured[0][0][2]

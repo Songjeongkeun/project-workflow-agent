@@ -1,4 +1,4 @@
-"""Bounded correction retries on the real common coordinator, no live API."""
+# 의미 재시도 진척 동작을 검증한다.
 from types import SimpleNamespace
 
 import pytest

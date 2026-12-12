@@ -1,4 +1,4 @@
-"""공통 모델 호출과 실제 의미 교정 흐름의 회귀 검사. 외부 API 호출 없음."""
+# 공통 모델 호출과 실제 의미 교정 흐름의 회귀 검사. 외부 API 호출 없음.
 import unittest
 from pathlib import Path
 from types import SimpleNamespace

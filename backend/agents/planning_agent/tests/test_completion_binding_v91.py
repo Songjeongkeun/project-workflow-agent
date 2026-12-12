@@ -1,8 +1,4 @@
-"""v9.1: preserve verification scheduling and the managed turn contract.
-
-All model replies are controlled. The auditor and process_turn are real; the
-original graph/persistence test separately requires the real LangGraph package.
-"""
+# 완료 기준 근거 연결 동작을 검증한다.
 from copy import deepcopy
 
 import pytest
@@ -21,8 +17,8 @@ from updates.answer_flow import process_turn
 from storage.request_state import record_failed_input
 
 
+# 다른 원문 사실의 분류가 다투어져도 이미 반영된 사실은 보존하는 응답을 만든다.
 class ReclassifyingAdapter(Adapter):
-    """Retain a covered fact after a separate fact's classification dispute."""
     def __init__(self, direction='forward', *, resolve=True):
         super().__init__()
         self.direction = direction
@@ -63,8 +59,6 @@ def test_reclassification_preserves_binding_verification_schedule(direction, cla
     auditor = CompletionAuditor(model, budget=budget, trace=lambda e,v:events.append((e,v)))
     d = document('신청을 저장하고 결과 목록과 처리 결과를 표시한다.')
     original = deepcopy(d)
-    # For forward reclassification the old v9 recursive call used the default
-    # True and spent a binding review even though the caller explicitly deferred it.
     assert auditor.audit(model.text, d, verify_bindings=verify_first) == []
     assert model.calls[:classification_calls] == ['inventory','coverage','inventory'] + (['coverage'] if direction == 'forward' else [])
     assert len(model.binding_calls) == int(verify_first)
@@ -134,8 +128,6 @@ def test_managed_turn_disagreement_preserves_state_and_explicit_retry(status):
     assert state.model_dump(mode='json') == original
     assert budget.remaining == 5
     assert any(e=='turn_rejected' and v['failed_stage']=='completion_binding_semantics' for e,v in events)
-    # The real graph normally records the rejected request. Exercise the actual
-    # storage helper explicitly in this graph-independent turn test.
     record_failed_input(rejected.state, texts['addition'], '독립 근거 검토 불일치')
     pending = ProjectState.model_validate_json(rejected.state.model_dump_json())
     assert len(pending.input_requests)==1 and pending.input_requests[0].status=='pending'

@@ -1,8 +1,4 @@
-"""등록된 최초 분석의 HTTP 응답을 원자적으로 보존하고 동일 요청 순서에서만 재생한다.
-
-응답은 검증 완료된 요구사항이 아니다. 호출자와 기존 검증기는 재생 시에도 그대로 실행된다.
-프로젝트 잠금 안에서만 사용하며, 별도 파일은 기존 상태/산출물의 대체물이 아니다.
-"""
+# 최초 분석 응답을 안전하게 저장하고 동일한 요청에서만 재생한다.
 from contextlib import contextmanager
 from contextvars import ContextVar
 from hashlib import sha256
@@ -20,19 +16,23 @@ from core.planning_schema import ProjectState
 from storage.atomic_io import atomic_write, json_text
 
 
+# 최초 분석 기록이 안전하게 재개될 수 없을 때 사용하는 오류다.
 class ResumeError(ValueError):
-    """재개 기록이 맞지 않거나 안전하게 사용될 수 없을 때 호출/저장을 중단한다."""
+    pass
 
 
+# JSON 값을 일정한 순서로 직렬화해 해시를 계산한다.
 def digest(value):
     return sha256(json.dumps(value, ensure_ascii=False, sort_keys=True,
                              allow_nan=False, separators=(',', ':')).encode('utf-8')).hexdigest()
 
 
+# 현재 프로젝트 상태의 해시를 계산한다.
 def state_digest(state):
     return digest(state.model_dump(mode='json'))
 
 
+# 소스·템플릿 파일과 실행 버전으로 최초 분석 재개에 사용할 해시를 만든다.
 def code_fingerprint(root):
     # 프롬프트/검증기/템플릿 변경 또는 Python/Pydantic 변경 시 기존 응답의 자동 재생을 차단한다.
     root = Path(root)
@@ -54,6 +54,7 @@ _USAGE_KEYS = ('input_tokens', 'output_tokens', 'reasoning_tokens', 'cache_read_
                'total_minus_known_components')
 
 
+# 실제 모델 응답과 요청 해시 및 사용량을 재개 기록에 담는다.
 class WireReply(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     request_digest: StrictStr
@@ -65,6 +66,7 @@ class WireReply(BaseModel):
     model_version: StrictStr | None = None
 
 
+# 최초 분석 재개에 필요한 상태와 모델 응답 이력을 정의한다.
 class ResumeRecord(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     version: StrictInt = 1
@@ -81,10 +83,12 @@ class ResumeRecord(BaseModel):
 _active = ContextVar('initial_analysis_resume', default=None)
 
 
+# 현재 요청에서 활성화된 최초 분석 재개 세션을 가져온다.
 def current_initial_resume():
     return _active.get()
 
 
+# 요청 동안 재개 세션을 활성화하고 종료 시 이전 상태로 복원한다.
 @contextmanager
 def activate_initial_resume(session):
     token = _active.set(session)
@@ -94,7 +98,9 @@ def activate_initial_resume(session):
         _active.reset(token)
 
 
+# 최초 분석의 응답 저장과 안전한 재생 및 중단 처리를 관리한다.
 class InitialResume:
+    # 재개 기록과 기준 프로젝트 상태 및 응답 위치를 초기화한다.
     def __init__(self, path, record):
         self.path = Path(path)
         self.record = record
@@ -106,6 +112,7 @@ class InitialResume:
         self.prior_reply_count = len(record.replies)
         self.prior_attempt_count = record.http_attempts
 
+    # 기존 최초 분석 재개 기록을 열거나 새 기록을 시작한다.
     @classmethod
     def open(cls, path, identity, state, *, base=None):
         path = Path(path)
@@ -157,6 +164,7 @@ class InitialResume:
         except (OSError, ValueError, TypeError, ValidationError, KeyError) as exc:
             raise ResumeError('최초 분석 재개 기록을 읽거나 저장할 수 없어요. 기존 초안은 유지했어요.') from exc
 
+    # 현재 최초 분석 재개 기록을 무결성 해시와 함께 저장한다.
     def _save(self):
         payload = self.record.model_dump(mode='json')
         try:
@@ -165,10 +173,12 @@ class InitialResume:
             self.invalid = True
             raise ResumeError('최초 분석 재개 기록을 저장하지 못했어요. 안전을 위해 분석을 중단했어요.') from exc
 
+    # 기록의 기준 상태와 범위가 유효한지 확인한다.
     def require_valid(self):
         if self.invalid:
             raise ResumeError('최초 분석 재개 기록과 실제 요청이 일치하지 않아 중단했어요. 기존 초안은 유지했어요.')
 
+    # 요청 해시와 일치하는 저장 응답의 다음 항목을 읽는다.
     def next_reply(self, key):
         self.require_valid()
         if self.paused is not None:
@@ -185,6 +195,7 @@ class InitialResume:
         self.replayed += 1
         return reply.model_copy(deep=True)
 
+    # 이전에 안내형 응답으로 전환한 스키마인지 확인한다.
     def uses_guided_fallback(self, primary, alternate):
         self.require_valid()
         known = self.record.guided_fallbacks.get(f'{self.cursor}:{primary}')
@@ -195,6 +206,7 @@ class InitialResume:
             self.require_valid()
         return True
 
+    # 안내형 응답으로 바꾼 스키마를 다음 재개 때 재사용하도록 보존한다.
     def remember_guided_fallback(self, primary, alternate):
         # 실제 원 요청/대체 요청의 해시를 저장한다. 단순히 다음 응답의
         # 해시가 다르다는 이유로 임의의 계약을 수용하지 않는다.
@@ -208,11 +220,13 @@ class InitialResume:
         self.record.guided_fallbacks[address] = alternate
         self._save()
 
+    # 네트워크 전송 시도를 재개 기록에 반영한다.
     def note_http_attempt(self):
         self.require_valid()
         self.record.http_attempts += 1
         self._save()
 
+    # 받은 응답을 재개 기록에 원자적으로 추가한다.
     def append_reply(self, reply):
         self.require_valid()
         if self.cursor != len(self.record.replies):
@@ -222,6 +236,7 @@ class InitialResume:
         self.cursor += 1
         self._save()
 
+    # 재개할 수 있도록 현재 중단 상태와 대기 정보를 기록한다.
     def pause(self, error):
         # 실제 전송 실패 후에는 더 이상 다음 단계로 넘어가 새 HTTP 호출을 하지 않는다.
         self.paused = error
@@ -235,6 +250,7 @@ class InitialResume:
             self.record.retry_not_before = time() + delay
         self._save()
 
+    # 최초 분석을 저장하기 전에 재개 기록을 정리한다.
     def prepare_commit(self, before, after):
         self.require_valid()
         if state_digest(before) not in self.record.guards or self.cursor != len(self.record.replies):
@@ -244,6 +260,7 @@ class InitialResume:
         self.record.guards = list(dict.fromkeys([state_digest(before), state_digest(after)]))
         self._save()
 
+    # 최초 분석 결과가 저장된 사실을 재개 기록에 반영한다.
     def committed(self, state):
         self.require_valid()
         if state_digest(state) not in self.record.guards:
@@ -252,6 +269,7 @@ class InitialResume:
         self.record.guards = [state_digest(state)]
         self._save()
 
+    # 저장 응답과 새 HTTP 요청의 사용량을 요약한다.
     def summary(self):
         usage = {}
         missing = {}
@@ -271,11 +289,10 @@ class InitialResume:
                 'paused': self.paused is not None, 'pause_kind': getattr(self.paused, 'kind', None),
                 'retry_not_before_epoch': self.record.retry_not_before, 'invalid': self.invalid}
 
+    # 복구 불가한 최초 검토가 실패하면 검증된 기준 상태에서 다시 시작한다.
     def restart_failed_review(self):
-        """Start fresh after a terminal review failure using the guarded baseline."""
         self.require_valid()
-        # Persist prior usage before retiring replies whose reuse would replay
-        # the same semantic failure. New responses start with their own totals.
+        # 같은 의미 실패를 반복할 응답을 폐기하기 전에 기존 사용량을 저장한다. 새 응답은 별도로 집계한다.
         archive = self.path.with_suffix(f'.attempt-{self.record.executions - 1}.usage.json')
         atomic_write(archive, json_text(self.summary()))
         self.record.replies = []
@@ -285,6 +302,7 @@ class InitialResume:
         self.prior_attempt_count = 0
         self._save()
 
+    # 최초 분석 재개 세션을 종료한다.
     def finish(self):
         self.require_valid()
         # 성공 또는 재개 불가 종료 후에는 원문이 포함된 응답을 계속 보관하지 않는다.

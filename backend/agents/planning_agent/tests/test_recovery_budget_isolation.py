@@ -1,10 +1,11 @@
-"""Exercise the common coordinator, with simulated model responses and no API calls."""
+# 복구 예산 분리 동작을 검증한다.
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 
-from core.model_runtime import ModelError, RecoveryBudget
-from core.planning_schema import ProjectState, Template
+from core.model_runtime import ModelError, RecoveryBudget, run_model_stage, validated_model_response
+from core.planning_schema import Extraction, ProjectState, Template, TurnPlan
 from extraction.structured_initial import ingest_initial, StructuredDraft, StructuredPatch
 from tests.test_stage3_semantic_review import (
     TEMPLATE, TEXT, SEG, SUMMARY, STORAGE, POLICY, field, issue,
@@ -29,7 +30,6 @@ def test_response_exhaustion_cannot_spend_semantic_budget(separate, failure):
 
     def correct(req):
         calls.append(req)
-        # The old shared-budget path may recover on another correction request.
         if len(calls) <= 2:
             if failure == 'response_schema':
                 raise ModelError('invalid model response', kind=failure)
@@ -50,3 +50,22 @@ def test_response_exhaustion_cannot_spend_semantic_budget(separate, failure):
         assert len(calls) == 3 and result.source_review_verified
         assert result.state.cells[POLICY].value == SEG[1]
         assert budget.correction_response_remaining == 1
+
+
+@pytest.mark.parametrize('response,expected_checks', [
+    (Extraction(operations=[]), 1),
+    (TurnPlan(intent='requirements', operations=[]), 2),
+])
+def test_only_normalized_copies_need_second_schema_check(response, expected_checks):
+    with patch('core.model_runtime.validated_model_response', wraps=validated_model_response) as check:
+        result = run_model_stage(lambda _: response, {}, type(response), 'example')
+    assert result == response
+    assert check.call_count == expected_checks
+
+
+def test_invalid_passthrough_response_is_rejected_before_domain_checks():
+    raw = Extraction.model_construct(operations='invalid')
+    with pytest.raises(ModelError, match='자료형') as error:
+        run_model_stage(lambda _: raw, {}, Extraction, 'example', budget=RecoveryBudget(remaining=0),
+                        check=lambda _: pytest.fail('invalid response reached domain validation'))
+    assert error.value.kind == 'response_schema'

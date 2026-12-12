@@ -1,4 +1,4 @@
-"""Review simplification and retention exception regression (no live API)."""
+# 검토 범위 동작을 검증한다.
 from types import SimpleNamespace
 from unittest.mock import Mock
 import json
@@ -45,7 +45,7 @@ def test_review_payload_retains_evidence_only_when_needed(kind):
     payload=review_payload(doc,draft,state)
     assert payload['requirements']==doc
     assert payload['draft']==draft.model_dump(mode='json')
-    assert 'completion' not in payload  # only the duplicate is removed
+    assert 'completion' not in payload
     assert ('existing_cells' in payload)==(kind!='plain')
     if kind!='plain':
         assert payload['existing_cells']=={'overview.summary':'자료 조회'}

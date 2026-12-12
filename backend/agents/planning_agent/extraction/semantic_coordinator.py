@@ -3,6 +3,7 @@
 from __future__ import annotations
 from core.model_runtime import ModelError, RETRYABLE_KINDS, recovery_pool, run_model_stage
 from extraction.semantic_reviewer import SemanticReviewer
+from extraction.semantic_replanning import classification_replan_scope, verified_replan
 from extraction.semantic_correction import (
     correction_request,
     actual_changes,
@@ -33,6 +34,39 @@ def notes(verdict):
     if not verdict.valid and not messages:
         messages.append('의미 검토가 미완료됐지만 구체적인 교정 대상이 없어.')
     return messages
+
+
+# 거절된 교정 후보와 피드백을 현재 초안 기준으로 관리한다.
+class _RejectedCorrections:
+    # 거절 후보 기록과 피드백 저장 공간을 초기화한다.
+    def __init__(self):
+        self.feedback = None
+        self._seen = set()
+        self._candidates = []
+
+    # 교정 실패의 피드백을 기록한다.
+    def record_feedback(self, feedback):
+        self.feedback = feedback
+        signature = repr(feedback)
+        if signature in self._seen:
+            return False
+        self._seen.add(signature)
+        return True
+
+    # 이미 거절된 교정 후보를 다시 확인할 수 있게 기록한다.
+    def record_candidate(self, draft):
+        self._candidates.append(draft.model_copy(deep=True))
+
+    # 해당 교정 후보가 이전에 거절됐는지 확인한다.
+    def contains_candidate(self, draft):
+        return any(draft == prior for prior in self._candidates)
+
+    # 현재 초안이 바뀌면 이전 거절 후보와 피드백을 초기화한다.
+    def reset(self, *, independent):
+        self.feedback = None
+        if independent:
+            self._candidates.clear()
+            self._seen.clear()
 
 
 # 검토기를 실행하고 검증된 교정만 기존 후보에 채택한다.
@@ -70,7 +104,7 @@ def review_and_repair(processor, base, draft, trial, source, start, end, payload
     try:
         if form_completion_preserved:
             from extraction.form_completion import matches_form_completion
-            # Choose the exact audit from the first inspected draft, before semantic repairs.
+            # 의미 교정을 시작하기 전에 최초 검사를 통과한 초안에서 감사 경로를 결정한다.
             reviewer.completion_auditor.allow_form_completion = (
                 not base.cells and matches_form_completion(reviewer.window, processor.template.export(trial.state))
             )
@@ -78,14 +112,13 @@ def review_and_repair(processor, base, draft, trial, source, start, end, payload
     except (ModelError, ConnectionError, TimeoutError) as exc:
         return trial, [f'원문 의미 검토 실패: {exc}', *getattr(exc, 'issues', ())]
 
-    rejected_feedback = None
-    seen_rejected = set()
-    rejected_candidates = []
+    rejected = _RejectedCorrections()
     if not verdict.valid and budget.remaining <= 0:
         return trial, [*notes(verdict), '의미 복구 예산을 소진했어.']
     # 공유 예산을 기본으로 사용한다. 최종 검증에서 확인한 순수 추가 진척에만
     # 전체 요청에서 최대 한 번의 완료 조건 후속 교정을 허용한다.
     final_followup = False
+    replanned = False
     for revision in range(1, budget.remaining + 2):
         if verdict.valid and not verdict.issues:
             return trial, []
@@ -115,11 +148,12 @@ def review_and_repair(processor, base, draft, trial, source, start, end, payload
         final_followup = False
         request = correction_request(payload, revision, plan, verdict, draft, trial.state, processor.template,
                                      segments, scoped=scoped, field_audit_required=field_audit_required,
-                                     rejected_feedback=rejected_feedback)
+                                     rejected_feedback=rejected.feedback)
         next_candidate = None
         next_draft = None
         accepted_patch = None
 
+        # 교정 작업의 범위와 후보 생성 결과를 검사한다.
         def check_patch(raw_patch):
             nonlocal next_candidate, next_draft, accepted_patch
             result = validate_semantic_correction(raw_patch, template=processor.template, base=base,
@@ -137,10 +171,20 @@ def review_and_repair(processor, base, draft, trial, source, start, end, payload
             return result.errors
 
 
+        # 교정 전후 후보와 이전 오류를 다시 의미 검토한다.
+        def recheck_candidate(candidate, candidate_draft, changes):
+            return reviewer.recheck(candidate, candidate_draft, changes, verdict.issues,
+                                    previous_draft=draft, previous_state=trial.state)
+
+        # 교정 결과에서 새로 발생한 오류나 기존 내용 손실을 찾는다.
+        def change_errors(checked, candidate_draft, changes):
+            return new_change_errors(verdict, checked, changes, processor.template, draft,
+                                     candidate_draft, segments=segments, strict=scoped)
+
         try:
-            patch = run_model_stage(processor.model.structured_correct, request, StructuredPatch,
-                                    'structured_correct', trace=trace, budget=budget, check=check_patch,
-                                    correction_response_recovery=independent)
+            run_model_stage(processor.model.structured_correct, request, StructuredPatch,
+                            'structured_correct', trace=trace, budget=budget, check=check_patch,
+                            correction_response_recovery=independent)
             if next_candidate is None or next_draft is None or accepted_patch is None:
                 return trial, [*notes(verdict), '검증된 의미 교정 후보가 없어.']
             patch = accepted_patch
@@ -148,39 +192,29 @@ def review_and_repair(processor, base, draft, trial, source, start, end, payload
             changes = actual_changes(draft, next_draft)
             if not changes:
                 return trial, [*notes(verdict), '의미 교정에서 실제 변경이 없어.']
-            # A previously rejected exact candidate under the same accepted draft
-            # and verdict cannot make progress merely by changing the error wording.
-            # This is a stop condition, never a cached approval. Explicit independent
-            # dispute checks below remain available for the first rejection.
-            if independent and any(next_draft == prior for prior in rejected_candidates):
+            # 같은 초안과 판정에서 이미 거절된 후보는 오류 문구만 바뀌어서는 채택하지 않는다. 첫 거절 때는 별도 이견 검사를 허용한다.
+            if independent and rejected.contains_candidate(next_draft):
                 if trace:
                     trace('structured_semantic_patch_rejected', {'reason': 'repeated_rejected_candidate',
                           'window_start': start, 'revision': revision})
                 return trial, [*notes(verdict), '동일한 교정 후보가 반복되어 의미 복구를 중단했어.']
-            checked = reviewer.recheck(next_candidate, next_draft, changes, verdict.issues,
-                                       previous_draft=draft, previous_state=trial.state)
+            checked = recheck_candidate(next_candidate, next_draft, changes)
         except (ModelError, ConnectionError, TimeoutError) as exc:
             # 동일 후보를 유지하고, 공유 예산이 남은 복구 가능한 교정 실패만 새 시도로 보낸다.
             if (scoped and isinstance(exc, ModelError) and exc.kind in RETRYABLE_KINDS
                     and not getattr(exc, 'separate_transport_recovery', False)
                     and recovery_pool(exc.kind, correction_response_recovery=independent) == 'remaining'
                     and getattr(exc, 'failed_stage', '') == 'structured_correct' and budget.remaining > 0):
-                rejected_feedback = {'reason': str(exc), 'issues': list(getattr(exc,'issues',()))}
-                signature = repr(rejected_feedback)
-                if signature not in seen_rejected:
-                    seen_rejected.add(signature)
+                if rejected.record_feedback({'reason': str(exc), 'issues': list(getattr(exc,'issues',()))}):
                     if trace:
                         trace('structured_semantic_retry_remaining_budget', {'window_start': start,
-                              'revision': revision, 'retry_budget_remaining': budget.remaining, 'feedback': rejected_feedback})
+                              'revision': revision, 'retry_budget_remaining': budget.remaining, 'feedback': rejected.feedback})
                     continue
             return trial, [*notes(verdict), f'의미 복구 또는 재검토 실패: {exc}', *getattr(exc, 'issues', ())]
         if not checked.valid and not checked.issues:
             return trial, [*notes(verdict), '교정 후 의미 검토를 완료하지 못했어.']
-        bad = new_change_errors(verdict, checked, changes, processor.template, draft, next_draft, segments=segments, strict=scoped)
-        # A second independent check may resolve a disputed append without
-        # interpreting free-form review prose as a machine-verifiable verdict.
-        # The same candidate (or a strictly smaller, exact-item candidate) is
-        # checked again; no issue is silently dropped or approved here.
+        bad = change_errors(checked, next_draft, changes)
+        # 독립 검토로 문제가 된 추가 내용을 다시 확인한다. 검토 문장의 해석만으로 문제를 해결 처리하지 않고, 같은 후보나 정확히 좁힌 후보를 다시 검사한다.
         if bad and independent and budget.review_remaining > 0:
             touched = {(c['path'], c['local_key']) for c in changes}
             appends = independent_completion_appends(draft, next_draft, touched)
@@ -194,7 +228,12 @@ def review_and_repair(processor, base, draft, trial, source, start, end, payload
                         if not report.problems:
                             retry_patch, retry_candidate, retry_draft = smaller, proposed, report.normalized
                 retry_changes = actual_changes(draft, retry_draft)
-                if retry_changes:
+                # 현재 후보의 독립 재검토는 허용하고, 이전 수정 단계에서 이미 거절한 후보만 제외한다.
+                repeated_retry = independent and rejected.contains_candidate(retry_draft)
+                if retry_changes and repeated_retry and trace:
+                    trace('structured_semantic_duplicate_recheck_skipped', {
+                        'window_start': start, 'revision': revision, 'path': 'disputed_append'})
+                if retry_changes and not repeated_retry:
                     budget.review_remaining -= 1
                     reviewer.ledger = prior_ledger
                     if trace:
@@ -203,10 +242,8 @@ def review_and_repair(processor, base, draft, trial, source, start, end, payload
                             'trimmed': retry_patch is not patch,
                             'review_retry_remaining': budget.review_remaining})
                     try:
-                        retry_checked = reviewer.recheck(retry_candidate, retry_draft, retry_changes,
-                            verdict.issues, previous_draft=draft, previous_state=trial.state)
-                        retry_bad = new_change_errors(verdict, retry_checked, retry_changes,
-                            processor.template, draft, retry_draft, segments=segments, strict=scoped)
+                        retry_checked = recheck_candidate(retry_candidate, retry_draft, retry_changes)
+                        retry_bad = change_errors(retry_checked, retry_draft, retry_changes)
                         if (retry_checked.valid or retry_checked.issues) and not retry_bad:
                             patch, next_candidate, next_draft, changes, checked = (
                                 retry_patch, retry_candidate, retry_draft, retry_changes, retry_checked)
@@ -216,16 +253,11 @@ def review_and_repair(processor, base, draft, trial, source, start, end, payload
         if bad:
             rejected_draft = next_draft
             reviewer.ledger = prior_ledger
-            # A source classification independently revised on the rejected
-            # candidate is still about the same source and feature identities.
-            # Do not retry the obsolete instruction against the accepted draft.
+            # 독립 재분류의 원문과 기능 식별자가 같다면 이미 폐기한 교정 지시를 채택된 초안에 다시 적용하지 않는다.
             revised_prior = reviewer.reconcile_prior_classification(verdict, trial, draft)
             if revised_prior is not verdict:
                 verdict = revised_prior
-                rejected_feedback = None
-                if independent:
-                    rejected_candidates.clear()
-                    seen_rejected.clear()
+                rejected.reset(independent=independent)
                 if trace:
                     trace('structured_semantic_classification_prior_revised', {'window_start': start,
                           'revision': revision, 'remaining_issues': notes(verdict)})
@@ -245,23 +277,27 @@ def review_and_repair(processor, base, draft, trial, source, start, end, payload
             # 신규 오류가 변경된 필드에 귀속되고 독립적인 정상 변경이 남아 있으면 부분 후보를 재검증한다.
             # 모호한 전역 오류, 의존 그룹, 예산 부족 시에는 기존 후보 전체를 유지한다.
             if scoped and budget.remaining > 0 and all(targets for _, targets in bad):
-                rejected = DraftInspection(next_draft, [], [])
+                rejected_inspection = DraftInspection(next_draft, [], [])
                 for issue, targets in bad:
-                    rejected.add('semantic_change_regression:' + issue.description, sorted(targets,key=repr))
+                    rejected_inspection.add('semantic_change_regression:' + issue.description, sorted(targets,key=repr))
                 partial = salvage_semantic_patch(processor.template, base, draft, patch, allowed,
-                                                 verdict, source, start, end, rejected, separate_appends=independent)
+                                                 verdict, source, start, end, rejected_inspection, separate_appends=independent)
                 if partial is not None:
                     partial_patch, partial_candidate, partial_report, deferred = partial
                     partial_changes = actual_changes(draft, partial_report.normalized)
-                    if partial_changes:
+                    repeated_partial = independent and rejected.contains_candidate(partial_report.normalized)
+                    if partial_changes and repeated_partial and trace:
+                        trace('structured_semantic_duplicate_recheck_skipped', {
+                            'window_start': start, 'revision': revision, 'path': 'partial_salvage'})
+                    if partial_changes and not repeated_partial:
                         budget.remaining -= 1
                         try:
-                            partial_checked = reviewer.recheck(partial_candidate, partial_report.normalized,
-                                                       partial_changes, verdict.issues, previous_draft=draft, previous_state=trial.state)
+                            partial_checked = recheck_candidate(partial_candidate, partial_report.normalized,
+                                                                partial_changes)
                         except (ModelError, ConnectionError, TimeoutError) as exc:
                             return trial, [*notes(verdict), f'부분 의미 교정 재검토 실패: {exc}', *getattr(exc,'issues',())]
-                        if (partial_checked.valid or partial_checked.issues) and not new_change_errors(
-                                verdict, partial_checked, partial_changes, processor.template, draft, partial_report.normalized, segments=segments, strict=scoped):
+                        if (partial_checked.valid or partial_checked.issues) and not change_errors(
+                                partial_checked, partial_report.normalized, partial_changes):
                             if trace:
                                 trace('structured_semantic_regression_partial', {'window_start': start,
                                       'revision': revision, 'deferred_targets': [{'path':p,'local_key':k} for p,k in sorted(deferred,key=repr)],
@@ -274,14 +310,53 @@ def review_and_repair(processor, base, draft, trial, source, start, end, payload
                 reason = 'regression' if any(i.kind == 'regression' for i,_ in bad) else 'new_changed_field_error'
                 if trace:
                     trace('structured_semantic_patch_rejected', {'reason': reason, 'issues': [i.description for i,_ in bad]})
-                # 실패한 변경값은 채택하지 않고 다음 시도는 이전 후보와 실패 이유만 사용한다.
+                # 분류 이견으로 교정 대상 자체가 잘못된 경우에는 거절 후보의
+                # 쓰기 권한을 승계하지 않고 마지막 채택 초안을 전체 독립 검토한다.
+                scope = (classification_replan_scope(verdict, plan, bad, changes, draft,
+                            processor.template, len(segments))
+                         if scoped and independent and field_audit_required else None)
+                if scope is not None:
+                    if replanned or budget.remaining < 2:
+                        return trial, [*notes(verdict), '교정 대상 재설정의 독립 검토 예산 또는 횟수가 부족해. 기존 초안을 유지했어.']
+                    replanned = True
+                    rejected.record_candidate(rejected_draft)
+                    budget.remaining -= 1
+                    if trace:
+                        trace('structured_semantic_replan_started', {'window_start': start, 'revision': revision,
+                            'scope': scope.request_context(), 'retry_budget_remaining': budget.remaining})
+                    # 별도 검토 객체를 사용하여 거절 후보의 장부/완료 조건 증빙이
+                    # 채택 초안에 유입되지 않게 한다. 원문과 복구 예산은 공유한다.
+                    try:
+                        fresh_reviewer = SemanticReviewer(processor.model, processor.template, processor.fields,
+                            source.text[start:end], start, payload, budget, trace)
+                        fresh_reviewer.explicit_links = dict(reviewer.explicit_links)
+                        fresh_reviewer.completion_auditor.allow_form_completion = reviewer.completion_auditor.allow_form_completion
+                        fresh = fresh_reviewer.full_review(trial, draft, previous_issues=verdict.issues,
+                                    final=True, repair_replan=scope.request_context())
+                        fresh_plan = build_correction_plan(fresh, processor.template, len(segments), draft,
+                                                          trial.state, scoped=scoped)
+                    except (ModelError, ConnectionError, TimeoutError) as exc:
+                        if trace:
+                            trace('structured_semantic_replan_rejected', {'reason': 'review_failed', 'window_start': start})
+                        return trial, [*notes(verdict), f'교정 대상 재설정 검토 실패: {exc}', *getattr(exc, 'issues', ())]
+                    if budget.remaining <= 0 or not verified_replan(verdict, plan, fresh, fresh_plan, scope):
+                        if trace:
+                            trace('structured_semantic_replan_rejected', {'reason': 'no_verified_plan_change',
+                                'window_start': start, 'retry_budget_remaining': budget.remaining})
+                        return trial, [*notes(verdict), '교정 대상 변경 또는 기존 사실 보존을 입증하지 못했어. 기존 초안을 유지했어.']
+                    reviewer, verdict = fresh_reviewer, fresh
+                    rejected.feedback = None  # 새 계획에 폐기된 오류 지시를 전달하지 않는다.
+                    # 거절 후보 이력은 그대로 두어 동일 후보의 재생성을 차단한다.
+                    if trace:
+                        trace('structured_semantic_replan_accepted', {'window_start': start, 'revision': revision,
+                            'previous_targets': sorted(plan.allowed, key=repr), 'new_targets': sorted(fresh_plan.allowed, key=repr),
+                            'retry_budget_remaining': budget.remaining})
+                    continue
+                # 그 밖의 실패는 기존 복구 경로를 유지한다.
                 if scoped and budget.remaining > 0:
                     if independent:
-                        rejected_candidates.append(rejected_draft.model_copy(deep=True))
-                    rejected_feedback = {'reason': reason, 'issues': [i.model_dump(mode='json') for i,_ in bad]}
-                    signature = repr(rejected_feedback)
-                    if signature not in seen_rejected:
-                        seen_rejected.add(signature)
+                        rejected.record_candidate(rejected_draft)
+                    if rejected.record_feedback({'reason': reason, 'issues': [i.model_dump(mode='json') for i,_ in bad]}):
                         continue
                 return trial, [*notes(verdict), '교정 중 기존 요구사항 손실 또는 신규 오류가 발견되어 교정안을 반영하지 않았어.']
         key_fn = issue_id if scoped else semantic_issue_key
@@ -304,8 +379,6 @@ def review_and_repair(processor, base, draft, trial, source, start, end, payload
                           and verified_final_completion_gaps(checked, next_draft, segments)
                           and append_only_completion_changes(changes, draft, next_draft, segments))
         trial, draft, verdict = next_candidate, next_draft, checked
-        rejected_feedback = None
-        if independent:
-            rejected_candidates.clear()
-            seen_rejected.clear()
+        replanned = False
+        rejected.reset(independent=independent)
     return trial, [] if verdict.valid and not verdict.issues else [*notes(verdict), *(['의미 복구 예산을 소진했어.'] if budget.remaining <= 0 else [])]

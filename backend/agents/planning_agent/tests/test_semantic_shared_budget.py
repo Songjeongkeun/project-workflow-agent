@@ -1,4 +1,4 @@
-"""공유 복구 예산 및 의미 교정 종료 조건의 회귀 검사. 외부 API 호출 없음."""
+# 공유 복구 예산 및 의미 교정 종료 조건의 회귀 검사. 외부 API 호출 없음.
 import unittest
 from types import SimpleNamespace
 from core.model_runtime import RecoveryBudget, ModelError, MAX_EXTRA_ATTEMPTS

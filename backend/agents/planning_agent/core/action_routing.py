@@ -226,6 +226,7 @@ def classify_readonly_natural(text: str, processor) -> str | None:
         return None
     from typing import Literal
     from pydantic import BaseModel
+    # 사용자 요청의 작업 종류와 처리 범위를 담는다.
     class Intent(BaseModel):
         action: Literal['questions','question-history','suggestions','propose','document-status','none']
     response = request({'user_message': text},

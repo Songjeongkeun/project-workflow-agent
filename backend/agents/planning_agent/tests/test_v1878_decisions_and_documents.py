@@ -1,4 +1,4 @@
-"""Reviewed preservation, request resolutions, semantic duplication and tech decisions."""
+# 결정 및 문서 동작을 검증한다.
 from unittest.mock import Mock,patch
 from hashlib import sha256
 import pytest
@@ -122,7 +122,7 @@ def test_explicit_technology_deferral_is_structured_and_reviewed(tmp_path,receip
  after=p.read()
  if receipt:
   assert after.technology_decisions['authentication'].status=='deferred'
-  assert 'authentication' not in deferred_technology_areas(p.template.export(after)) # prose alone does not drive this decision
+  assert 'authentication' not in deferred_technology_areas(p.template.export(after))
   assert 'authentication' in deferred_technology_areas(p.template.export(after),after)
   assert handoff_status(p.template,after)['status']=='ready'
  else:

@@ -1,4 +1,4 @@
-"""Recorded queries and append patch; reconstruct State, never call provider."""
+# 회귀 동작을 검증한다.
 import json
 from hashlib import sha256
 from pathlib import Path

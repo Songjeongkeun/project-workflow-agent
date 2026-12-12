@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 from core.object_contract import CORRECT_PROMPT, initial_extract_prompt
-from core.planning_logic import Source, TurnResult
+from core.planning_logic import Source, TurnResult, review_segments
 from core.planning_schema import IDENTITIES, ProjectState, ensure_public_ids, validate_state
 from extraction.semantic_coordinator import review_and_repair
+from extraction.semantic_evidence import preserve_conditional_data_purpose
 from extraction.semantic_reviewer import REVIEW_PROMPT
 from extraction.semantic_correction import (
     inspect_semantic_patch,
@@ -60,7 +61,7 @@ from extraction.structured_candidate import (
 # 최초 입력을 추출·구조 검사·의미 검토하고 검증 상태와 원문 근거를 함께 보존한다.
 def ingest_initial(processor, state: ProjectState, text: str, source_name=None, *, trace=None, budget=None):
     from core.model_runtime import run_model_stage, RecoveryBudget, ModelError
-    from storage.file_reader import windows
+    from extraction.initial_strategy import initial_source_windows
     from storage.request_state import resolve_retried_input
     from core.object_contract import STRUCTURAL_CORRECT_PROMPT
     source = Source(text=text, name=source_name)
@@ -90,7 +91,7 @@ def ingest_initial(processor, state: ProjectState, text: str, source_name=None, 
         error.failed_stage = stage
         return error
 
-    for start, end in windows(text):
+    for start, end in initial_source_windows(text, trace=trace):
         window = text[start:end]
         payload = {'source_text': window, 'previous_context': text[max(0, start-800):start],
                    'fields': processor.fields, 'identities': {k: v for k, v in IDENTITIES.items() if k in processor.template.rows},
@@ -158,6 +159,8 @@ def ingest_initial(processor, state: ProjectState, text: str, source_name=None, 
                 from extraction.form_completion import preserve_form_policies
 
                 preserved = preserve_form_policies(report.normalized, payload)
+                if processor.template.fields.get('data_rules.fields.purpose') == 'text':
+                    preserved = preserve_conditional_data_purpose(preserved, window, review_segments(window))
                 if preserved is not report.normalized:
                     preserved_trial, preserved_report = inspect_candidate(
                         processor.template, result.state, preserved, source, start, end)

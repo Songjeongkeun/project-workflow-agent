@@ -1,8 +1,4 @@
-"""구조 복구 회귀 검사. 실제 API 호출 없이 원문, 후보, 교정안을 대조한다.
-
-운영 코드에 특정 프로젝트나 테스트 전용 분기를 추가하지 않는다.
-LangGraph 통합 검사는 실제 의존성이 설치된 환경에서 실행한다.
-"""
+# 구조 복구 회귀 검사. 실제 API 호출 없이 원문, 후보, 교정안을 대조한다.
 import unittest
 from pathlib import Path
 from types import SimpleNamespace

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 import re
-from core.planning_logic import locate
+from core.planning_logic import locate, review_segments
 from core.planning_schema import (
     CoverageTarget,
     FEATURE_LINK_PATHS,
@@ -122,6 +122,14 @@ def candidate_rows(draft, state, template=None):
              'local_keys': [k for (p,k), v in aliases.items() if p == row.path and v == rid]}
             for rid, row in state.rows.items()]
 
+# 공식 양식의 줄별 분절과 전체 분절이 일치할 때만 원문 번호를 재사용한다.
+def source_line_segments(window, segments):
+    lines = window.strip().splitlines()
+    parts = [review_segments(line) for line in lines]
+    if [part for group in parts for part in group] != list(segments):
+        return None
+    return list(zip(lines, parts))
+
 # 원문 인용에 대응하는 문장 번호를 수집한다.
 def quote_indices(quotes, segments):
     return sorted({i for i, segment in enumerate(segments) for q in quotes if q.strip() and locate(segment, q.strip()) is not None})
@@ -179,6 +187,43 @@ def coverage_read_catalog(template, state, aliases):
             locations.append(target)
     return [{'ref': f'T{i:04d}', **t.model_dump(mode='json')} for i, t in enumerate(locations, 1)]
 
+# 기존 읽기 카탈로그에서 재판정에 허용된 path/item 조합을 간결하게 제공한다.
+def assessment_read_locations(template, state, aliases):
+    grouped = {}
+    for target in coverage_read_catalog(template, state, aliases):
+        grouped.setdefault(target['path'], []).append(target['item'])
+    return grouped
+
+
+# 재판정의 읽기 참조만 기존 실제 셀 단위로 정규화한다.
+def normalize_assessment_locations(response, template, state, aliases):
+    # 단일 목록의 원소는 행 ID가 아니다. 실제 저장된 유일한 문자열 원소를
+    # 정확히 인용한 경우에만 동일 셀의 정식 참조(item=null)로 환원한다.
+    # 행·기능 관계·시스템 필드·빈 값·불명확한 문자열은 기존 검증에 맡긴다.
+    assessments = []
+    changed = False
+    for assessment in response.assessments:
+        locations = []
+        for loc in assessment.locations:
+            parent = loc.path.rpartition('.')[0]
+            if (loc.item and loc.path not in template.rows and parent not in template.rows
+                    and template.fields.get(loc.path) == 'list'
+                    and loc.path not in FEATURE_LINK_PATHS
+                    and loc.path not in SYSTEM_OWNED_PATHS):
+                canonical = CoverageTarget(path=loc.path, item=None)
+                cells = read_cells(canonical, template, state, aliases)
+                cell = cells.get(Target(path=loc.path).key())
+                if (cell is not None and isinstance(cell.value, list)
+                        and sum(isinstance(value, str) and value == loc.item for value in cell.value) == 1
+                        and loc.item in assessment.current_claim):
+                    loc = canonical
+                    changed = True
+            locations.append(loc)
+        assessments.append(assessment.model_copy(update={'locations': locations})
+                           if locations != assessment.locations else assessment)
+    return response.model_copy(update={'assessments': assessments}) if changed else response
+
+
 # 반영 여부 검증에 필요한 실제 셀과 근거를 구성한다.
 def coverage_validation_view(verdict, template, state, aliases):
     # 공통 검증기는 그대로 유지하고 의미 검토의 읽기 전용 행 참조만 펼친다.
@@ -226,11 +271,17 @@ def read_cells(target, template, state, aliases):
     return {key: state.cells[key]}
 
 # 읽은 셀의 근거와 연결된 원문 번호를 수집한다.
-def read_source_indices(locations, template, state, aliases, segments):
-    quotes = [e.quote for loc in locations for cell in read_cells(loc, template, state, aliases).values()
-              for e in cell.evidence]
+def source_indices_for_cells(cells, segments):
+    quotes = [e.quote for cell in cells for e in cell.evidence]
     return set(quote_indices(quotes, segments)) | {n for n, seg in enumerate(segments)
             if any(locate(q, seg) is not None for q in quotes)}
+
+
+# 검토에서 참조한 저장 필드의 실제 원문 번호를 모은다.
+def read_source_indices(locations, template, state, aliases, segments):
+    return source_indices_for_cells(
+        (cell for loc in locations for cell in read_cells(loc, template, state, aliases).values()),
+        segments)
 
 # 검토 중에도 동일한 대상을 가리키는 읽기 위치를 구성한다.
 def stable_location(target, template, state, aliases, previous_state, previous_aliases):

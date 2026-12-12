@@ -38,6 +38,7 @@ def _changes(before, after, path=()):
     return [{'op': 'set', 'path': list(path), 'value': deepcopy(after)}]
 
 
+# 중첩된 검토 입력을 순회하며 하위 값을 찾는다.
 def _walk(value):
     yield value
     if isinstance(value, dict):
@@ -55,6 +56,7 @@ def pack_shared_values(body, protected=(), *, minimum_length=120):
                      if isinstance(node, (str, list, dict)) and len(_key(node)) >= minimum_length)
     pool, indices = [], {}
 
+    # 반복되는 값을 공유 목록의 참조 번호로 바꾼다.
     def pack(value):
         key = _key(value)
         if counts[key] > 1:
@@ -74,6 +76,7 @@ def pack_shared_values(body, protected=(), *, minimum_length=120):
 
 # 공유 표의 본문에는 추가 참조가 없으며 실제 JSON 값을 그대로 복원한다.
 def expand_shared_values(body, pool):
+    # 공유 목록 참조를 원래의 정확한 값으로 복원한다.
     def expand(value):
         if isinstance(value, dict):
             if set(value) == {REF}:

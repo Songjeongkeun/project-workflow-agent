@@ -4,7 +4,6 @@
 
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import date
 from functools import cached_property
 from hashlib import sha256
 import re
@@ -133,12 +132,12 @@ class TurnResult:
         return '\n'.join(lines)
 
 # 처리할 수 없는 변경 요청을 명확한 사유와 함께 중단시키는 예외
-# `Rejected`의 관련 구조화 응답과 상태의 자료형을 정의한다.
+# 거절된 요구사항 작업과 그 이유를 담는다.
 class Rejected(ValueError):
     pass
 
 # 어느 요구사항을 수정해야 하는지 찾지 못했을 때 사용하는 예외
-# `UnresolvedTarget`의 관련 구조화 응답과 상태의 자료형을 정의한다.
+# 대상을 확정할 수 없는 작업의 정보를 담는다.
 class UnresolvedTarget(Rejected):
     pass
 
@@ -256,9 +255,11 @@ def correction_scope_issue(correction, operations, baseline):
 def _preserved_collection_target(template, previous, candidate, path, item, aliases, removed_targets):
     old_ids = {rid for rid, row in previous.rows.items() if row.path == path}
     new_ids = {rid for rid, row in candidate.rows.items() if row.path == path}
+    # 특정 행에 속한 모든 저장 셀을 모은다.
     def row_cells(state, rid):
         return {key: cell.value for key, cell in state.cells.items()
                 if key.partition('@')[2] == rid and key.partition('@')[0].rpartition('.')[0] == path}
+    # 행과 식별자·저장값·근거가 그대로인지 확인한다.
     def unchanged(rid):
         current = row_cells(candidate, rid)
         return (rid in new_ids and previous.rows[rid] == candidate.rows[rid]
@@ -287,6 +288,7 @@ def partial_preservation_inventory(template, previous, candidate):
             continue
         paths = [path for path in template.fields
                  if path.rpartition('.')[0] == row.path and path not in SYSTEM_OWNED_PATHS]
+        # 특정 상태에서 지정한 행의 필드 값을 가져온다.
         def value(state, path):
             cell = state.cells.get(Target(path=path, item=rid).key())
             return None if cell is None else cell.value
@@ -303,7 +305,7 @@ def partial_preservation_inventory(template, previous, candidate):
 
 
 # 원문 조건의 반영 여부와 제출된 검토 참조의 누락을 검사한다.
-def coverage_issues(review, text, template, state, aliases=None, *, required=False, previous_state=None, removed_targets=(), allow_explicit_empty=False):
+def coverage_issues(review, text, template, state, aliases=None, *, required=False, previous_state=None, removed_targets=(), allow_explicit_empty=False, allow_deleted_rows=False):
     if not review.coverage:
         return ['coverage_missing'] if required and review_segments(text) else []
     expected = set(range(len(review_segments(text))))
@@ -342,6 +344,15 @@ def coverage_issues(review, text, template, state, aliases=None, *, required=Fal
                 parent = target.path.rpartition('.')[0]
                 item = target.item
                 if target.path in template.rows and previous_state is not None:
+                    if allow_deleted_rows and item is not None:
+                        matches = row_matches(previous_state,target.path,item) | row_matches(state,target.path,item,aliases)
+                        if len(matches) == 1:
+                            rid = next(iter(matches))
+                            old_keys = {k for k in previous_state.cells if k.partition('@')[2] == rid}
+                            if (rid in previous_state.rows and rid not in state.rows and old_keys
+                                    and old_keys <= removed_targets and old_keys.isdisjoint(state.cells)):
+                                # 전체 행 삭제는 개별 필드 삭제와 같은 현재 입력의 변경 이력으로 증명하며, 보존 요청으로 취급하지 않는다.
+                                continue
                     if not _preserved_collection_target(template, previous_state, state, target.path,
                                                         item, aliases, removed_targets):
                         issues.append('coverage_preservation_mismatch:'+Target(path=target.path,item=item).key())

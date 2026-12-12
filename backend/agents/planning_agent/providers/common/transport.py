@@ -3,7 +3,9 @@ import json
 
 OUTPUT_LIMIT = 65536
 
+# 전송에 필요한 스키마 정보를 유지하며 표현을 축약한다.
 def compact_schema(schema):
+    # 전송할 중첩 데이터의 값을 순회한다.
     def visit(node):
         if isinstance(node, dict):
             result = {}
@@ -33,6 +35,7 @@ def serialize_payload(payload):
     return encoded.replace('<', r'\u003c').replace('>', r'\u003e').replace('&', r'\u0026')
 
 
+# 요청 자료와 복구 종류에 맞는 출력 예산을 계산한다.
 def output_budget(payload, *, review):
     segments = len(payload.get('source_segments') or [])
     draft = max(len(payload.get('current_draft') or []), len(payload.get('draft') or []),
@@ -46,7 +49,7 @@ def output_budget(payload, *, review):
     estimate = 4096 + max(segments * (160 if review else 100), text_length * 2) + (draft * 20 if review else 0) + changes * 100
     # 관련 추출은 행/고정 슬롯/원문 번호의 반복 비용이 크다. 기능 수와 실제 슬롯 폭을 추가 반영한다.
     if not review and payload.get('extraction_part') == 'dependent':
-        # 실제 Claude 요청은 fields/identities 대신 변환된 groups를 사용한다.
+        # 변환된 groups 또는 fields/identities 형태의 반복 슬롯 폭을 계산한다.
         groups = payload.get('groups') or {}
         widths = [len(g.get('fields', {})) for g in groups.values() if g.get('identity')]
         if not groups:

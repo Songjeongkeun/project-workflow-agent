@@ -12,7 +12,7 @@ from core.planning_schema import (Template, ProjectState, Row, Cell, Evidence, T
 from core.planning_logic import coverage_issues, review_segments
 from core.model_runtime import RecoveryBudget, ModelError, run_model_stage, recovery_issue_signature
 from core.action_routing import slash_command_error, command_for, plan_actions
-from planning_agent import build_processor, classification_prompt, ClaudeExtractor
+from planning_agent import build_processor, classification_prompt
 from proposals.proposal_flow import digest
 from updates.answer_flow import process_turn
 from storage.request_state import record_failed_input

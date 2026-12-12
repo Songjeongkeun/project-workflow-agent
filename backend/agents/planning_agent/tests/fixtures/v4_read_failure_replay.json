@@ -1,0 +1,135 @@
+{
+  "text": "현재 확정된 주요 기능과 각 기능의 완료 기준을 보여줘.",
+  "fragmented": {
+    "actions": [
+      {
+        "action": "read",
+        "source_text": "현재 확정된 주요 기능",
+        "query_kind": "target",
+        "subject": "release_scope.features",
+        "all_items": false
+      },
+      {
+        "action": "read",
+        "source_text": "각 기능의 완료 기준",
+        "query_kind": "target",
+        "subject": "release_scope.features/b1771c4ca8a48691/done_criteria",
+        "all_items": false
+      },
+      {
+        "action": "read",
+        "source_text": "각 기능의 완료 기준",
+        "query_kind": "target",
+        "subject": "release_scope.features/75ac93e5638f2459/done_criteria",
+        "all_items": false
+      },
+      {
+        "action": "read",
+        "source_text": "각 기능의 완료 기준",
+        "query_kind": "target",
+        "subject": "release_scope.features/92731a6e4c22a750/done_criteria",
+        "all_items": false
+      },
+      {
+        "action": "read",
+        "source_text": "각 기능의 완료 기준",
+        "query_kind": "target",
+        "subject": "release_scope.features/e64c0e4510b10d15/done_criteria",
+        "all_items": false
+      },
+      {
+        "action": "read",
+        "source_text": "각 기능의 완료 기준",
+        "query_kind": "target",
+        "subject": "release_scope.features/7509d7226b72676a/done_criteria",
+        "all_items": false
+      },
+      {
+        "action": "read",
+        "source_text": "각 기능의 완료 기준",
+        "query_kind": "target",
+        "subject": "release_scope.features/3b0ceda263fc08e4/done_criteria",
+        "all_items": false
+      },
+      {
+        "action": "read",
+        "source_text": "각 기능의 완료 기준",
+        "query_kind": "target",
+        "subject": "release_scope.features/10b1c2a0673da096/done_criteria",
+        "all_items": false
+      }
+    ]
+  },
+  "misused_selection": {
+    "actions": [
+      {
+        "action": "read",
+        "source_text": "현재 확정된 주요 기능",
+        "query_kind": "target",
+        "subject": "release_scope.features",
+        "all_items": true
+      },
+      {
+        "action": "read",
+        "source_text": "각 기능의 완료 기준",
+        "query_kind": "target",
+        "subject": "release_scope.features/b1771c4ca8a48691/done_criteria",
+        "all_items": false
+      },
+      {
+        "action": "read",
+        "source_text": "각 기능의 완료 기준",
+        "query_kind": "target",
+        "subject": "release_scope.features/75ac93e5638f2459/done_criteria",
+        "all_items": false
+      },
+      {
+        "action": "read",
+        "source_text": "각 기능의 완료 기준",
+        "query_kind": "target",
+        "subject": "release_scope.features/92731a6e4c22a750/done_criteria",
+        "all_items": false
+      },
+      {
+        "action": "read",
+        "source_text": "각 기능의 완료 기준",
+        "query_kind": "target",
+        "subject": "release_scope.features/e64c0e4510b10d15/done_criteria",
+        "all_items": false
+      },
+      {
+        "action": "read",
+        "source_text": "각 기능의 완료 기준",
+        "query_kind": "target",
+        "subject": "release_scope.features/7509d7226b72676a/done_criteria",
+        "all_items": false
+      },
+      {
+        "action": "read",
+        "source_text": "각 기능의 완료 기준",
+        "query_kind": "target",
+        "subject": "release_scope.features/3b0ceda263fc08e4/done_criteria",
+        "all_items": false
+      },
+      {
+        "action": "read",
+        "source_text": "각 기능의 완료 기준",
+        "query_kind": "target",
+        "subject": "release_scope.features/10b1c2a0673da096/done_criteria",
+        "all_items": false
+      }
+    ]
+  },
+  "undecided_text": "현재 요구사항에서 아직 결정되지 않은 필수 사항이 있는지 알려줘.",
+  "wrong_status": {
+    "actions": [
+      {
+        "action": "read",
+        "source_text": "현재 요구사항에서 아직 결정되지 않은 필수 사항이 있는지 알려줘.",
+        "query_kind": "integrity",
+        "subject": null,
+        "all_items": false
+      }
+    ]
+  }
+}

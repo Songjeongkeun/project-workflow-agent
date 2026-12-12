@@ -1,4 +1,4 @@
-"""의미 교정의 선택적 메타데이터 null 정규화 검사. 실제 API는 호출하지 않는다."""
+# 의미 교정의 선택적 메타데이터 null 정규화 검사. 실제 API는 호출하지 않는다.
 import unittest
 from types import SimpleNamespace
 from core.model_runtime import RecoveryBudget

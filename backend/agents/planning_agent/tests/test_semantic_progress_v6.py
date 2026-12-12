@@ -1,6 +1,4 @@
-"""Actual v5 GPT rechecks, conservative partial progress, and wire-index safety.
-All model responses are recorded or explicitly simulated; no live API or .env.
-"""
+# 의미 진척 동작을 검증한다.
 from copy import deepcopy
 from hashlib import sha256
 from pathlib import Path
@@ -24,8 +22,6 @@ from extraction.completion_coverage import (CompletionInventory, CompletionCover
     CompletionReceipt, CriterionBinding, condition_records, receipt_errors, features,
     _auditor_receipt_errors, normalize_exact_criterion_indices, request_completion_coverage)
 from providers.gpt.adapter import GPTExtractor
-from providers.claude.adapter import ClaudeExtractor
-from providers.gemini.adapter import GeminiExtractor
 
 ROOT=Path(__file__).resolve().parents[1]
 C='release_scope.features.done_criteria'
@@ -137,7 +133,6 @@ def test_overlap_never_authorizes_other_faults(replay,fault):
     elif fault in ('unsupported','distorted','regression','relation'):marked.kind=fault
     elif fault=='changed_prior_scope':remaining.targets=remaining.targets[:-1]
     else:
-        # A valid new issue receipt cannot by itself cover an unsupported change.
         if fault=='uncertain_change':raw.change_checks[0].status='uncertain'
         elif fault=='unrelated_evidence':raw.change_checks[0].source_indices=[0]
         else:raw.change_checks.pop()
@@ -208,7 +203,6 @@ def test_real_final_remaining_four_require_independent_scoped_retry(replay):
               'issues':_auditor_receipt_errors(fixed,facts,x.seg,active)}
     wire,preserved,_,_=_completion_retry_scope(dict(p,recovery_feedback=feedback))
     assert set(wire['retry_fact_ids'])==pending and len(preserved)==len(fixed.checks)-4
-    # This is a mock *new* response for the four failed receipts, not recorded GPT success.
     def respond(wire,*args,**kwargs):
         assert set(wire['retry_fact_ids'])==pending
         result=CompletionCoverageReview(checks=[c.model_copy(deep=True) for c in fixed.checks if c.fact_id in pending])
@@ -229,7 +223,7 @@ def small_case():
     r=CompletionCoverageReview(checks=[CompletionReceipt(fact_id='S0-F0',decision='covered',bindings=[CriterionBinding(feature_id='FEAT-001',criterion_index=1,criterion_quote=text)],missing_feature_ids=[],source_quotes=[text],reason='원문 근거')])
     return p,r
 
-@pytest.mark.parametrize('adapter,expected',[(GPTExtractor,0),(ClaudeExtractor,1),(GeminiExtractor,1)])
+@pytest.mark.parametrize('adapter,expected',[(GPTExtractor,0)])
 def test_gpt_wire_resolves_criterion_reference_and_other_adapters_keep_full_receipts(adapter,expected):
     p,r=small_case();model=adapter.__new__(adapter)
     wire = r

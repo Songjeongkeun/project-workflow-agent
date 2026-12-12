@@ -17,7 +17,7 @@ REVIEW_VERSION = '18.80'
 Action = Literal['record', 'extend', 'replace', 'clear', 'remove_item', 'question', 'clarify', 'answer',]
 
 # 한 번의 추출/수정 명령. action, 대상 경로, 값, 인용 및 질문 답변 참조를 보관
-# `Proposal`의 _reviewed_text · _reviewed_list · _prior_evidence · _semantic_binding · action 필드와 검증 계약을 정의한다.
+# 추출한 요구사항을 저장하기 위한 변경 작업을 담는다.
 class Proposal(BaseModel):
     model_config = ConfigDict(extra='forbid')
     _reviewed_text: str | None = PrivateAttr(default=None)
@@ -37,14 +37,14 @@ class Proposal(BaseModel):
     evidence_refs: list[str] = Field(default_factory=list)
 
 # 여러 Proposal을 담는 모델 응답 컨테이너
-# `Extraction`의 operations 필드와 검증 계약을 정의한다.
+# 모델이 원문에서 추출한 요구사항 작업 목록을 담는다.
 class Extraction(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
     operations: list[Proposal]
 
 # 원문 재검토에서 확인한 기능명 및 근거/작업 인덱스 보관
-# `FeatureReview`의 operation_index · item · quotes 필드와 검증 계약을 정의한다.
+# 주요 기능 추출 결과에 대한 검토와 근거를 담는다.
 class FeatureReview(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
@@ -53,7 +53,7 @@ class FeatureReview(BaseModel):
     quotes: list[StrictStr]
 
 # 예외 조건/시스템 처리/사용자 안내/복구 방법을 구분한 검토 결과
-# `ExceptionReview`의 condition · system_response · user_guidance · recovery 필드와 검증 계약을 정의한다.
+# 예외 상황과 시스템 대응 및 복구 방법의 검토 결과를 담는다.
 class ExceptionReview(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
@@ -63,7 +63,7 @@ class ExceptionReview(BaseModel):
     recovery: StrictStr | None
 
 # 원문 재검토로 확인한 필드/행/값 및 근거를 표현
-# `ReviewedRecord`의 path · item · value · quotes · source_refs 필드와 검증 계약을 정의한다.
+# 검토된 요구사항 값과 원문 근거를 담는다.
 class ReviewedRecord(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
@@ -75,7 +75,7 @@ class ReviewedRecord(BaseModel):
     evidence_refs: list[str] = Field(default_factory=list)
 
 # 특정 작업 인덱스들에 적용할 정정된 기록 묶음
-# `DraftCorrection`의 operation_indices · records 필드와 검증 계약을 정의한다.
+# 초안에서 교정할 작업 번호와 교정값을 담는다.
 class DraftCorrection(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
@@ -83,7 +83,7 @@ class DraftCorrection(BaseModel):
     records: list[ReviewedRecord]
 
 # 기능/관계의 의미적 연결이 원문 어디에서 확인됐는지 표시
-# `SemanticBinding`의 operation_index · quotes · source_refs · reason 필드와 검증 계약을 정의한다.
+# 요구사항 작업에 연결할 의미 검토 근거를 담는다.
 class SemanticBinding(BaseModel):
     model_config = ConfigDict(extra='forbid')
     operation_index: StrictInt
@@ -92,14 +92,14 @@ class SemanticBinding(BaseModel):
     reason: StrictStr
 
 # 원문 사실이 매핑된 요구사항 경로, 행 지정
-# `CoverageTarget`의 path · item 필드와 검증 계약을 정의한다.
+# 원문 사실을 반영할 요구사항 필드와 행을 지정한다.
 class CoverageTarget(BaseModel):
     model_config = ConfigDict(extra='forbid')
     path: StrictStr
     item: StrictStr | None = None
 
 # 검증 실패의 발생 단계, 오류 코드, 대상, 재시도 가능 여부 기록
-# `RecoveryIssue`의 stage · code · target · retryable · detail 필드와 검증 계약을 정의한다.
+# 복구가 필요한 오류와 재시도 가능 여부를 담는다.
 class RecoveryIssue(BaseModel):
     model_config = ConfigDict(extra='forbid')
     stage: str
@@ -109,7 +109,7 @@ class RecoveryIssue(BaseModel):
     detail: str = ''
 
 # 원문의 한 사실이 반영/제외/미정/미해결 중 어디에 해당하는지 기록
-# `CoverageFact`의 description · disposition · targets · reason 필드와 검증 계약을 정의한다.
+# 원문 사실이 요구사항에 반영됐는지에 대한 판정을 담는다.
 class CoverageFact(BaseModel):
     model_config = ConfigDict(extra='forbid')
     description: StrictStr
@@ -118,14 +118,14 @@ class CoverageFact(BaseModel):
     reason: StrictStr = ''
 
 # 원문 문장 번호별 CoverageFact 묶음
-# `SourceCoverage`의 source_ref · facts 필드와 검증 계약을 정의한다.
+# 원문 구간별 사실 반영 검토 결과를 담는다.
 class SourceCoverage(BaseModel):
     model_config = ConfigDict(extra='forbid')
     source_ref: StrictInt
     facts: list[CoverageFact]
 
 # 데이터 필드별 기재/누락/삭제/불확실 판정, 근거
-# `DataFieldCheck`의 field · status · value · quotes · source_refs 필드와 검증 계약을 정의한다.
+# 데이터 항목의 개별 필드 검토 결과와 근거를 담는다.
 class DataFieldCheck(BaseModel):
     model_config = ConfigDict(extra='forbid')
     field: StrictStr
@@ -136,14 +136,14 @@ class DataFieldCheck(BaseModel):
     reason: StrictStr
 
 # 데이터 항목 하나에 대한 여러 필드별 검토 결과
-# `DataItemReview`의 item · checks 필드와 검증 계약을 정의한다.
+# 데이터 항목 하나에 대한 전체 필드 검토 결과를 담는다.
 class DataItemReview(BaseModel):
     model_config = ConfigDict(extra='forbid')
     item: StrictStr
     checks: list[DataFieldCheck]
 
 # 목록 요소가 보존/삭제/근거 없음 중 무엇인지 원소 단위로 검토
-# `ListItemReview`의 input_index · status · output_indices · reason 필드와 검증 계약을 정의한다.
+# 목록의 각 입력 항목이 결과에 어떻게 반영됐는지 기록한다.
 class ListItemReview(BaseModel):
     model_config = ConfigDict(extra='forbid')
     input_index: StrictInt
@@ -152,7 +152,7 @@ class ListItemReview(BaseModel):
     reason: StrictStr
 
 # 웹/모바일 등 지원 플랫폼의 원문 명시 여부를 평가
-# `PlatformAssessment`의 status · platforms · quotes · reason 필드와 검증 계약을 정의한다.
+# 지원 플랫폼에 대한 확정 여부와 원문 근거를 담는다.
 class PlatformAssessment(BaseModel):
     model_config = ConfigDict(extra='forbid')
     status: Literal['stated','not_stated','uncertain']
@@ -161,7 +161,7 @@ class PlatformAssessment(BaseModel):
     reason: StrictStr
 
 # 일반 필드의 판정, 값, 근거 및 목록 원소 검토 포함
-# `FieldReview`의 target · status · value · quotes · source_refs 필드와 검증 계약을 정의한다.
+# 특정 요구사항 필드의 검토 판정과 값 및 근거를 담는다.
 class FieldReview(BaseModel):
     model_config = ConfigDict(extra='forbid')
     target: CoverageTarget
@@ -173,7 +173,7 @@ class FieldReview(BaseModel):
     items: list[ListItemReview] = Field(default_factory=list)
 
 # 원문 재검토의 기능/예외/정정/누락·데이터 검토 결과를 모아둠
-# `SourceReview`의 feature_changes · exceptions · corrections · issues · semantic_bindings 필드와 검증 계약을 정의한다.
+# 원문과 추출된 요구사항을 비교한 전체 검토 결과를 담는다.
 class SourceReview(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
@@ -187,7 +187,7 @@ class SourceReview(BaseModel):
     field_reviews: list[FieldReview] = Field(default_factory=list)
 
 # 원문 해시/위치/인용 구절 등을 담는 출처 증거
-# `Evidence`의 source · digest · start · end · quote 필드와 검증 계약을 정의한다.
+# 요구사항의 근거가 되는 원문과 정확한 위치를 기록한다.
 class Evidence(BaseModel):
     source: str
     digest: str
@@ -196,7 +196,7 @@ class Evidence(BaseModel):
     quote: str
 
 # 변경할 요구사항 필드 경로와 특정 행 ID를 조합한 대상
-# `Target`의 path · item 필드와 검증 계약을 정의한다.
+# 요구사항의 필드 경로와 행 식별자를 지정한다.
 class Target(BaseModel, frozen=True):
     path: str
     item: str | None = None
@@ -207,19 +207,19 @@ class Target(BaseModel, frozen=True):
         return f'{self.path}@{self.item}' if self.item else self.path
 
 # 하나의 요구사항 값 + 해당 값의 근거 저장
-# `Cell`의 value · evidence 필드와 검증 계약을 정의한다.
+# 하나의 저장된 요구사항 값과 그 근거를 담는다.
 class Cell(BaseModel):
     value: Value
     evidence: list[Evidence]
 
 # 반복 항목의 내부 행 ID, 종류, 이름 정보 보관
-# `Row`의 path · label 필드와 검증 계약을 정의한다.
+# 반복되는 요구사항 행의 경로와 이름을 담는다.
 class Row(BaseModel):
     path: str
     label: str
 
 # 누락/충돌/확인 질문과 대상/선택지/근거 보관
-# `Question`의 id · kind · target · answer_hint · text 필드와 검증 계약을 정의한다.
+# 사용자에게 확인할 질문과 그 대상 정보를 담는다.
 class Question(BaseModel):
     id: str
     kind: Literal['missing', 'conflict', 'clarify']
@@ -230,7 +230,7 @@ class Question(BaseModel):
     evidence: list[Evidence] = Field(default_factory=list)
 
 # 필수 질문에 대한 응답/결정 이력 저장
-# `RequiredAnswerRecord`의 question · token · status · raw_answer · reason 필드와 검증 계약을 정의한다.
+# 필수 질문에 대한 사용자 답변과 처리 이력을 담는다.
 class RequiredAnswerRecord(BaseModel):
     model_config = ConfigDict(extra='forbid')
     question: Question
@@ -239,14 +239,14 @@ class RequiredAnswerRecord(BaseModel):
     raw_answer: str = ''
     reason: str | None = None
 
-# `TechnologyDecision`의 area · status · quotes 필드와 검증 계약을 정의한다.
+# 사용자가 기술 선택을 확정하거나 보류한 결정을 담는다.
 class TechnologyDecision(BaseModel):
     model_config = ConfigDict(extra='forbid')
     area: StrictStr
     status: Literal['deferred','required']
     quotes: list[StrictStr]
 
-# `TechnologyDecisionRecord`의 area · status · evidence 필드와 검증 계약을 정의한다.
+# 기술 결정의 현재 상태와 원문 근거를 기록한다.
 class TechnologyDecisionRecord(BaseModel):
     model_config = ConfigDict(extra='forbid')
     area: StrictStr
@@ -254,7 +254,7 @@ class TechnologyDecisionRecord(BaseModel):
     evidence: list[Evidence]
 
 # 사용자의 한 턴에 포함된 구조화된 조작
-# `TurnOperation`의 action · path · item · value · quotes 필드와 검증 계약을 정의한다.
+# 한 번의 요구사항 추가·수정·삭제 작업을 담는다.
 class TurnOperation(BaseModel):
     model_config = ConfigDict(extra='forbid')
     action: Literal['record', 'extend', 'replace', 'clear', 'remove_item', 'answer']
@@ -267,7 +267,7 @@ class TurnOperation(BaseModel):
     evidence_refs: list[str] = Field(default_factory=list)
 
 # 현재 요청의 유형, 처리 방향을 판정한 결과
-# `RequestDecision`의 request_id · status · reason 필드와 검증 계약을 정의한다.
+# 보류된 입력 요청에 대한 처리 결정을 담는다.
 class RequestDecision(BaseModel):
     model_config = ConfigDict(extra='forbid')
     request_id: str
@@ -275,7 +275,7 @@ class RequestDecision(BaseModel):
     reason: str
 
 # 질문이 필요한지 및 관련 판단을 기록
-# `TurnQuestionDecision`의 question_id · status · target 필드와 검증 계약을 정의한다.
+# 기존 질문을 해결하거나 유지할 결정을 담는다.
 class TurnQuestionDecision(BaseModel):
     model_config = ConfigDict(extra='forbid')
     question_id: str
@@ -283,7 +283,7 @@ class TurnQuestionDecision(BaseModel):
     target: Target | None = None
 
 # 한 번의 사용자 입력에 대한 변경/질문/판단 계획 묶음
-# `TurnPlan`의 intent · technology_decisions · operations · question_decisions · clarification 필드와 검증 계약을 정의한다.
+# 사용자 요청의 의도와 실제 변경 작업 및 질문 결정을 담는다.
 class TurnPlan(BaseModel):
     model_config = ConfigDict(extra='forbid')
     intent: Literal['requirements', 'answer', 'mixed', 'clarify', 'defer', 'proposal_revision', 'information']
@@ -296,14 +296,14 @@ class TurnPlan(BaseModel):
     request_decisions: list[RequestDecision] = Field(default_factory=list)
 
 # 재검토 과정에서 특정 작업을 교체할 수정안
-# `TurnRepairReplacement`의 operation_index · operation 필드와 검증 계약을 정의한다.
+# 기존 변경 계획에서 교체할 작업과 새 작업을 지정한다.
 class TurnRepairReplacement(BaseModel):
     model_config = ConfigDict(extra='forbid')
     operation_index: int = Field(ge=0, strict=True)
     operation: TurnOperation
 
 # 승인된 전체 계획을 갈아엎지 않고 일부만 교정하는 패치
-# `TurnRepair`의 replacements · additions · explanation 필드와 검증 계약을 정의한다.
+# 잘못된 변경 계획을 고칠 교체 및 추가 작업을 담는다.
 class TurnRepair(BaseModel):
     model_config = ConfigDict(extra='forbid')
     replacements: list[TurnRepairReplacement] = Field(default_factory=list)
@@ -311,7 +311,7 @@ class TurnRepair(BaseModel):
     explanation: str = ''
 
 # 연관 질문을 종결하는 데 필요한 독립적 검토 정보
-# `RelatedQuestionResolution`의 question_id · reason · quote 필드와 검증 계약을 정의한다.
+# 요구사항 변경으로 해결된 관련 질문과 근거를 담는다.
 class RelatedQuestionResolution(BaseModel):
     model_config = ConfigDict(extra='forbid')
     question_id: StrictStr
@@ -319,7 +319,7 @@ class RelatedQuestionResolution(BaseModel):
     quote: StrictStr
 
 # 사용자 입력을 실제로 어떻게 적용할지 검토한 결과
-# `TurnReview`의 valid · issues · reviewed_targets · coverage · data_reviews 필드와 검증 계약을 정의한다.
+# 후속 변경 계획의 의미 검토와 실제 확인 범위를 담는다.
 class TurnReview(BaseModel):
     model_config = ConfigDict(extra='forbid')
     valid: bool
@@ -335,7 +335,7 @@ class TurnReview(BaseModel):
     technology_decision_areas: list[StrictStr] = Field(default_factory=list)
 
 # 변경 이력 한 건의 대상, 이전/새 값, 근거 등의 기록
-# `Change`의 target · before · after · evidence 필드와 검증 계약을 정의한다.
+# 요구사항 변경 전후 값과 근거를 기록한다.
 class Change(BaseModel):
     target: Target
     before: Value
@@ -343,14 +343,14 @@ class Change(BaseModel):
     evidence: list[Evidence]
 
 # AI가 제안하는 기능별 완료 기준 항목
-# `SuggestedCompletion`의 feature_id · criteria 필드와 검증 계약을 정의한다.
+# 기능에 제안할 추가 완료 기준을 담는다.
 class SuggestedCompletion(BaseModel):
     model_config = ConfigDict(extra='forbid')
     feature_id: str
     criteria: list[str]
 
 # 제안 완료 기준과 기존 내용 사이의 충돌 정보
-# `CompletionConflict`의 feature_id · criterion_index · reason 필드와 검증 계약을 정의한다.
+# 기존 완료 기준과 제안 사이에서 발견한 충돌을 담는다.
 class CompletionConflict(BaseModel):
     model_config = ConfigDict(extra='forbid')
     feature_id: str
@@ -358,7 +358,7 @@ class CompletionConflict(BaseModel):
     reason: str
 
 # 완료 기준 제안의 검토 결과
-# `CompletionReview`의 conflicts · issues · delivery_updates · rejected_delivery_ids · reviewed_patch_ids 필드와 검증 계약을 정의한다.
+# 완료 기준과 전달 조건 제안의 검토 결과를 담는다.
 class CompletionReview(BaseModel):
     model_config = ConfigDict(extra='forbid')
     conflicts: list[CompletionConflict]
@@ -368,7 +368,7 @@ class CompletionReview(BaseModel):
     reviewed_patch_ids: list[str] = Field(default_factory=list)
 
 # 다른 변경에 영향을 받는 서술형 필드의 변경 후보
-# `DependentTextUpdate`의 target · previous_value · value 필드와 검증 계약을 정의한다.
+# 연결된 텍스트 필드의 변경 전후 값을 담는다.
 class DependentTextUpdate(BaseModel):
     model_config = ConfigDict(extra='forbid')
     target: Target
@@ -376,7 +376,7 @@ class DependentTextUpdate(BaseModel):
     value: str
 
 # 출시/운영 세부사항에 대한 변경 후보
-# `DeliveryUpdate`의 feature_id · value · dependents 필드와 검증 계약을 정의한다.
+# 기능의 전달 방식 변경과 관련 필드 변경을 담는다.
 class DeliveryUpdate(BaseModel):
     model_config = ConfigDict(extra='forbid')
     feature_id: str
@@ -384,7 +384,7 @@ class DeliveryUpdate(BaseModel):
     dependents: list[DependentTextUpdate] = Field(default_factory=list)
 
 # 기술 영역과 기술 선택, 이유에 대한 AI 제안 항목
-# `SuggestedTechnology`의 choice · area · reason 필드와 검증 계약을 정의한다.
+# 사용자에게 제안할 기술과 선택 이유를 담는다.
 class SuggestedTechnology(BaseModel):
     model_config = ConfigDict(extra='forbid')
     choice: str
@@ -392,7 +392,7 @@ class SuggestedTechnology(BaseModel):
     reason: str | None
 
 # 새로 추가하거나 수정할 예외 조건과 대응 방식의 제안
-# `SuggestedException`의 condition · system_response · user_guidance · recovery · related_features 필드와 검증 계약을 정의한다.
+# 추가로 제안할 예외 상황과 처리 규칙을 담는다.
 class SuggestedException(BaseModel):
     model_config = ConfigDict(extra='forbid')
     condition: str
@@ -402,7 +402,7 @@ class SuggestedException(BaseModel):
     related_features: list[str]
 
 # 출시/운영 관련 보완 제안
-# `SuggestedDeliveryDetail`의 feature_id · choice · reason 필드와 검증 계약을 정의한다.
+# 기능의 전달 방식에 대해 제안할 세부 조건을 담는다.
 class SuggestedDeliveryDetail(BaseModel):
     model_config = ConfigDict(extra='forbid')
     feature_id: str
@@ -410,7 +410,7 @@ class SuggestedDeliveryDetail(BaseModel):
     reason: str
 
 # 예외와 기능 ID의 관련 관계를 제안
-# `SuggestedExceptionLink`의 condition · feature_id · reason 필드와 검증 계약을 정의한다.
+# 예외 상황과 관련 기능의 연결 제안을 담는다.
 class SuggestedExceptionLink(BaseModel):
     model_config = ConfigDict(extra='forbid')
     condition: str
@@ -418,7 +418,7 @@ class SuggestedExceptionLink(BaseModel):
     reason: str
 
 # 다른 결정에 연동되는 필드값의 변경 후보
-# `DependentValueUpdate`의 target · previous_value · value 필드와 검증 계약을 정의한다.
+# 관련 요구사항의 변경 전후 값을 담는다.
 class DependentValueUpdate(BaseModel):
     model_config = ConfigDict(extra='forbid')
     target: Target
@@ -426,7 +426,7 @@ class DependentValueUpdate(BaseModel):
     value: Value
 
 # 보완 제안의 구체적인 적용 대상과 값 변경
-# `SuggestedPatch`의 target · previous_value · value · reason · related_features 필드와 검증 계약을 정의한다.
+# 사용자 승인 후 적용할 요구사항 개선 제안을 담는다.
 class SuggestedPatch(BaseModel):
     model_config = ConfigDict(extra='forbid')
     target: Target
@@ -437,7 +437,7 @@ class SuggestedPatch(BaseModel):
     dependents: list[DependentValueUpdate] = Field(default_factory=list)
 
 # AI 보완 제안에서 공통으로 쓰는 항목들의 기본 모델
-# `AdvisoryContent`의 completion · technology · project_type · flow · exceptions 필드와 검증 계약을 정의한다.
+# 완료 기준·기술·사용 흐름·예외 등 제안 내용을 담는다.
 class AdvisoryContent(BaseModel):
     model_config = ConfigDict(extra='forbid')
     completion: list[SuggestedCompletion]
@@ -449,12 +449,12 @@ class AdvisoryContent(BaseModel):
     patches: list[SuggestedPatch] = Field(default_factory=list)
 
 # 확정 전 AI 제안 초안의 자료형
-# `AdvisoryDraft`의 delivery_details 필드와 검증 계약을 정의한다.
+# 검토하기 전의 제안 초안을 담는다.
 class AdvisoryDraft(AdvisoryContent):
     delivery_details: list[SuggestedDeliveryDetail] = Field(default_factory=list)
 
 # 제안 재작성/보정 이력을 담는 모델
-# `ProposalRevision`의 batch_id · item_ids · draft · reason · quotes 필드와 검증 계약을 정의한다.
+# 기존 제안에서 수정할 항목과 수정 이유를 담는다.
 class ProposalRevision(BaseModel):
     model_config = ConfigDict(extra='forbid')
     batch_id: str
@@ -464,14 +464,14 @@ class ProposalRevision(BaseModel):
     quotes: list[str]
 
 # 날짜/시간처럼 지역화된 운영 시간 정보
-# `LocalDeliveryTime`의 hour · minute 필드와 검증 계약을 정의한다.
+# 현지 시각으로 표현한 전달 시간을 담는다.
 class LocalDeliveryTime(BaseModel):
     model_config = ConfigDict(extra='forbid')
     hour: int = Field(ge=0, le=23, strict=True)
     minute: int = Field(ge=0, le=59, strict=True)
 
 # 일정/출시 관련 제안
-# `DeliverySuggestion`의 feature_id · channel · previous_day_time · reason 필드와 검증 계약을 정의한다.
+# 기능의 전달 방식과 시간 조건에 대한 제안을 담는다.
 class DeliverySuggestion(BaseModel):
     model_config = ConfigDict(extra='forbid')
     feature_id: str
@@ -481,11 +481,11 @@ class DeliverySuggestion(BaseModel):
     reason: str
 
 # LLM이 반환하는 보완 제안 응답의 모델
-# `AdvisoryResponse`의 delivery_details 필드와 검증 계약을 정의한다.
+# 사용자에게 제공할 구조화된 제안 응답을 담는다.
 class AdvisoryResponse(AdvisoryContent):
     delivery_details: list[DeliverySuggestion]
 
-# `CompletionRepairRecord`의 item_id · before · after · reasons 필드와 검증 계약을 정의한다.
+# 완료 기준 제안의 교정 전후와 수정 이유를 기록한다.
 class CompletionRepairRecord(BaseModel):
     model_config = ConfigDict(extra='forbid')
     item_id: str
@@ -494,7 +494,7 @@ class CompletionRepairRecord(BaseModel):
     reasons: list[str]
 
 # P번호가 붙은 AI 제안 묶음과 상태(미확정/승인/거절) 저장
-# `AdvisoryBatch`의 id · base_digest · draft · status · selected 필드와 검증 계약을 정의한다.
+# 한 번에 생성한 제안 목록과 승인 상태를 관리한다.
 class AdvisoryBatch(BaseModel):
     model_config = ConfigDict(extra='forbid')
     id: str
@@ -521,7 +521,7 @@ class AdvisoryBatch(BaseModel):
     recommendation_request: str | None = None
 
 # 의미 확인에 실패한 사용자 입력과 사유/상태/해결 근거 저장
-# `PendingInput`의 id · text · digest · reason · status 필드와 검증 계약을 정의한다.
+# 아직 처리가 완료되지 않은 사용자 입력을 담는다.
 class PendingInput(BaseModel):
     model_config = ConfigDict(extra='forbid')
     id: str
@@ -532,7 +532,7 @@ class PendingInput(BaseModel):
     resolved_by: str | None = None
 
 # 요구사항 값, 질문, 원문 이력, 제안, ID 카운터까지 묶어 저장하는 내부 상태 모델
-# `ProjectState`의 version · rows · cells · questions · changes 필드와 검증 계약을 정의한다.
+# 확정 요구사항·원문 근거·변경 이력·질문·제안의 저장 상태를 관리한다.
 class ProjectState(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
@@ -677,7 +677,7 @@ def identity(text: str) -> str:
 # 내부 State를 최종 8영역 요구사항 JSON으로 내보내는데 사용
 # 요구사항 양식의 필드·자료형을 읽고 상태를 호환 JSON으로 내보낸다.
 class Template:
-    # 이 처리 단계에서 사용하는 모델·대상·원문·검토 문맥을 초기화한다.
+    # 기획서 JSON 템플릿을 읽어 사용할 필드와 반복 행을 준비한다.
     def __init__(self, path: Path):
         self.data = json.loads(path.read_text(encoding='utf-8-sig'))
         self.fields: dict[str, str] = {}
@@ -774,8 +774,8 @@ FEATURE_LINK_PATHS = {
 # 자동 발급 ID 등 프로그램 전용 필드
 SYSTEM_OWNED_PATHS = PUBLIC_ID_PATHS | {'release_scope.tech_stack.origin'}
 
+# 빈 목록이 실제 원문 근거를 가진 명시적인 값인지 확인한다.
 def evidence_backed_empty_list(path, cell):
-    """명시적 부재를 저장한 목록 셀만 인정한다. 자동값/관계 삭제와는 다르다."""
     return (path not in FEATURE_LINK_PATHS and path not in SYSTEM_OWNED_PATHS
             and cell is not None and cell.value == []
             and bool(cell.evidence) and any(e.quote.strip() for e in cell.evidence))

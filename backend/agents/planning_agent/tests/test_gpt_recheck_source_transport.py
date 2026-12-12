@@ -1,4 +1,4 @@
-"""Exact source reconstruction and the GPT recheck request boundary."""
+# 재검증 원문 전송 동작을 검증한다.
 
 from copy import deepcopy
 import json

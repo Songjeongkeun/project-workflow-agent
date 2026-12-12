@@ -1,0 +1,2764 @@
+{
+  "delete_text": "반환 확인 메모 데이터 항목만 삭제해 줘.",
+  "delete_review": {
+    "valid": true,
+    "issues": [],
+    "reviewed_targets": [
+      "data_rules.fields.format_and_structure@R0021",
+      "data_rules.fields.name@R0021",
+      "data_rules.fields.purpose@R0021",
+      "data_rules.fields.related_features@R0021",
+      "data_rules.fields.required@R0021",
+      "data_rules.fields.source@R0021"
+    ],
+    "coverage": [
+      {
+        "source_ref": 0,
+        "facts": [
+          {
+            "description": "‘반환 확인 메모’ 데이터 항목을 삭제한다.",
+            "disposition": "represented",
+            "targets": [
+              {
+                "path": "data_rules.fields",
+                "item": "R0021"
+              }
+            ],
+            "reason": "후보에서 해당 데이터 항목 전체가 제거됐다."
+          }
+        ]
+      }
+    ],
+    "data_reviews": [],
+    "field_reviews": [
+      {
+        "target": {
+          "path": "data_rules.fields.format_and_structure",
+          "item": "R0021"
+        },
+        "status": "cleared",
+        "value": null,
+        "quotes": [
+          "반환 확인 메모 데이터 항목만 삭제해 줘."
+        ],
+        "source_refs": [
+          0
+        ],
+        "reason": "사용자가 데이터 항목 삭제를 명시해 해당 형식 정보도 함께 제거됐다.",
+        "items": []
+      },
+      {
+        "target": {
+          "path": "data_rules.fields.name",
+          "item": "R0021"
+        },
+        "status": "cleared",
+        "value": null,
+        "quotes": [
+          "반환 확인 메모 데이터 항목만 삭제해 줘."
+        ],
+        "source_refs": [
+          0
+        ],
+        "reason": "사용자가 해당 데이터 항목의 삭제를 명시했다.",
+        "items": []
+      },
+      {
+        "target": {
+          "path": "data_rules.fields.purpose",
+          "item": "R0021"
+        },
+        "status": "cleared",
+        "value": null,
+        "quotes": [
+          "반환 확인 메모 데이터 항목만 삭제해 줘."
+        ],
+        "source_refs": [
+          0
+        ],
+        "reason": "삭제 대상 데이터 항목과 함께 목적 정보도 제거됐다.",
+        "items": []
+      },
+      {
+        "target": {
+          "path": "data_rules.fields.related_features",
+          "item": "R0021"
+        },
+        "status": "cleared",
+        "value": null,
+        "quotes": [
+          "반환 확인 메모 데이터 항목만 삭제해 줘."
+        ],
+        "source_refs": [
+          0
+        ],
+        "reason": "삭제 대상 데이터 항목과 함께 관련 기능 연결도 제거됐다.",
+        "items": []
+      },
+      {
+        "target": {
+          "path": "data_rules.fields.required",
+          "item": "R0021"
+        },
+        "status": "cleared",
+        "value": null,
+        "quotes": [
+          "반환 확인 메모 데이터 항목만 삭제해 줘."
+        ],
+        "source_refs": [
+          0
+        ],
+        "reason": "삭제 대상 데이터 항목과 함께 필수 여부도 제거됐다.",
+        "items": []
+      },
+      {
+        "target": {
+          "path": "data_rules.fields.source",
+          "item": "R0021"
+        },
+        "status": "cleared",
+        "value": null,
+        "quotes": [
+          "반환 확인 메모 데이터 항목만 삭제해 줘."
+        ],
+        "source_refs": [
+          0
+        ],
+        "reason": "삭제 대상 데이터 항목과 함께 출처 정보도 제거됐다.",
+        "items": []
+      }
+    ],
+    "clarification_decisions": [],
+    "related_question_resolutions": [],
+    "resolved_request_ids": [],
+    "redundant_operation_indices": [],
+    "technology_decision_areas": []
+  },
+  "delete_question_review": {
+    "remove": [],
+    "add": [],
+    "keep_open": [],
+    "complete": false,
+    "unresolved_reason": "삭제 대상인 ‘반환 확인 메모’ 데이터 항목이 현재 requirements.data_rules.fields에 없고, 이를 가리키는 targets 항목도 없습니다. 해당 항목을 특정할 수 없어 삭제를 적용할 수 없습니다.",
+    "revise_existing": [],
+    "queue_tiers": [],
+    "invalid_draft_verdicts": [],
+    "source_gap_checks": []
+  },
+  "delete_plan_operations": [
+    {
+      "action": "remove_item",
+      "path": "data_rules.fields.name",
+      "item": "R0021",
+      "value": null,
+      "quotes": [
+        "반환 확인 메모 데이터 항목만 삭제해 줘."
+      ],
+      "reply_to": null,
+      "previous_text": null,
+      "evidence_refs": []
+    }
+  ],
+  "add_text": "반환 확인 메모 데이터 항목을 추가해 줘. 용도는 반환 확인 기록, 출처는 총무 담당자 입력, 형식은 문자열, 필수 여부는 아니오, 관련 기능은 물품 반환 기록이야.",
+  "add_plan_operations": [
+    {
+      "action": "record",
+      "path": "data_rules.fields.name",
+      "item": "new_return_confirmation_note",
+      "value": "반환 확인 메모",
+      "quotes": [
+        "반환 확인 메모 데이터 항목을 추가해 줘."
+      ],
+      "reply_to": null,
+      "previous_text": null,
+      "evidence_refs": []
+    },
+    {
+      "action": "record",
+      "path": "data_rules.fields.purpose",
+      "item": "new_return_confirmation_note",
+      "value": "반환 확인 기록",
+      "quotes": [
+        "용도는 반환 확인 기록"
+      ],
+      "reply_to": null,
+      "previous_text": null,
+      "evidence_refs": []
+    },
+    {
+      "action": "record",
+      "path": "data_rules.fields.source",
+      "item": "new_return_confirmation_note",
+      "value": "총무 담당자 입력",
+      "quotes": [
+        "출처는 총무 담당자 입력"
+      ],
+      "reply_to": null,
+      "previous_text": null,
+      "evidence_refs": []
+    },
+    {
+      "action": "record",
+      "path": "data_rules.fields.format_and_structure",
+      "item": "new_return_confirmation_note",
+      "value": "문자열",
+      "quotes": [
+        "형식은 문자열"
+      ],
+      "reply_to": null,
+      "previous_text": null,
+      "evidence_refs": []
+    },
+    {
+      "action": "record",
+      "path": "data_rules.fields.required",
+      "item": "new_return_confirmation_note",
+      "value": false,
+      "quotes": [
+        "필수 여부는 아니오"
+      ],
+      "reply_to": null,
+      "previous_text": null,
+      "evidence_refs": []
+    },
+    {
+      "action": "record",
+      "path": "data_rules.fields.related_features",
+      "item": "new_return_confirmation_note",
+      "value": [
+        "FEAT-002"
+      ],
+      "quotes": [
+        "관련 기능은 물품 반환 기록이야."
+      ],
+      "reply_to": null,
+      "previous_text": null,
+      "evidence_refs": [
+        "EV-6452e401c09eabc371cd7cf9"
+      ]
+    }
+  ],
+  "update_text": "반환 완료 신고의 보관 기간만 45일에서 30일로 변경해 줘. 확인 중인 신고는 자동 삭제 대상에서 제외하는 기존 조건과 나머지 요구사항은 유지해 줘.",
+  "update_review": {
+    "valid": true,
+    "issues": [],
+    "reviewed_targets": [
+      "data_rules.storage_and_management"
+    ],
+    "coverage": [
+      {
+        "source_ref": 0,
+        "facts": [
+          {
+            "description": "반환 완료 신고의 보관 기간을 45일에서 30일로 변경한다.",
+            "disposition": "represented",
+            "targets": [
+              {
+                "path": "data_rules.storage_and_management",
+                "item": null
+              }
+            ],
+            "reason": "보관 기간만 30일로 바뀌었고, 반환 기록 시각부터 계산해 삭제하는 기존 조건은 유지됐다."
+          }
+        ]
+      },
+      {
+        "source_ref": 1,
+        "facts": [
+          {
+            "description": "확인 중인 신고는 자동 삭제 대상에서 제외한다는 기존 조건을 유지한다.",
+            "disposition": "represented",
+            "targets": [
+              {
+                "path": "data_rules.storage_and_management",
+                "item": null
+              }
+            ],
+            "reason": "후보 값에 기존 제외 조건이 그대로 보존됐다."
+          },
+          {
+            "description": "나머지 요구사항은 유지한다.",
+            "disposition": "represented",
+            "targets": [],
+            "reason": "후보 변경은 지정된 보관 기간 필드에 한정됐으며 다른 요구사항은 변경되지 않았다."
+          }
+        ]
+      }
+    ],
+    "data_reviews": [],
+    "field_reviews": [],
+    "clarification_decisions": [],
+    "related_question_resolutions": [],
+    "resolved_request_ids": [],
+    "redundant_operation_indices": [],
+    "technology_decision_areas": []
+  },
+  "update_plan_operations": [
+    {
+      "action": "replace",
+      "path": "data_rules.storage_and_management",
+      "item": null,
+      "value": "반환 완료 신고는 반환 기록 시각부터 30일간 보관한 뒤 삭제한다. 확인 중인 신고는 자동 삭제 대상에서 제외한다.",
+      "quotes": [
+        "반환 완료 신고의 보관 기간만 45일에서 30일로 변경해 줘.",
+        "확인 중인 신고는 자동 삭제 대상에서 제외하는 기존 조건과 나머지 요구사항은 유지해 줘."
+      ],
+      "reply_to": null,
+      "previous_text": "반환 완료 신고는 반환 기록 시각부터 45일간 보관한 뒤 삭제한다. 확인 중인 신고는 자동 삭제 대상에서 제외한다.",
+      "evidence_refs": []
+    }
+  ],
+  "delete_before_document": {
+    "overview": {
+      "project_name": "사내 분실물 신고 관리",
+      "team_name": "총무지원팀",
+      "team_members": [
+        "기획 담당자",
+        "개발 담당자"
+      ],
+      "written_on": "2026-12-10",
+      "summary": "직원이 사내에서 잃어버린 물품을 신고하고 총무 담당자가 반환 결과를 관리한다."
+    },
+    "user_problem": {
+      "target_users": "신고 직원, 총무 담당자",
+      "usage_context": "직원이 공용 공간에서 물건을 잃어버렸을 때 사용한다.",
+      "current_method": "직원이 총무팀에 메일을 보내고 총무 담당자가 신고를 수기로 정리한다.",
+      "pain_points": "신고 직원이 반환 여부를 바로 확인하기 어렵다.",
+      "evidence": [
+        "검증용 가정이며 최근 4주간 처리 상태 문의가 20건이었다."
+      ]
+    },
+    "goals": {
+      "expected_change": "신고 직원이 본인 신고의 처리 상태를 직접 확인한다.",
+      "metrics": [
+        {
+          "name": "신고 상태 문의 건수",
+          "current_value": "최근 4주간 20건",
+          "target_value": "출시 후 첫 4주간 7건 이하",
+          "measurement_method": "총무지원팀이 신고 상태 문의 건수를 집계한다.",
+          "measurement_timing": "출시 4주 후"
+        }
+      ]
+    },
+    "release_scope": {
+      "features": [
+        {
+          "id": "FEAT-001",
+          "name": "분실 신고 접수",
+          "behavior_and_value": "직원이 물품 이름과 분실 장소를 입력하면 서버가 확인 중 상태의 신고를 저장한다.",
+          "priority": "P0",
+          "included_in_release": true,
+          "done_criteria": [
+            "물품 이름과 분실 장소가 유효하면 확인 중 상태의 신고 한 건을 저장한다.",
+            "저장에 성공하면 신고 상세 화면을 표시한다."
+          ]
+        },
+        {
+          "id": "FEAT-002",
+          "name": "물품 반환 기록",
+          "behavior_and_value": "총무 담당자가 물품을 신고 직원에게 돌려준 뒤 신고를 반환 완료로 처리한다.",
+          "priority": "P0",
+          "included_in_release": true,
+          "done_criteria": [
+            "총무 담당자만 확인 중인 신고를 반환 완료로 바꿀 수 있다.",
+            "반환 완료 상태와 반환 기록 시각을 하나의 트랜잭션으로 저장한다."
+          ]
+        },
+        {
+          "id": "FEAT-003",
+          "name": "분실 신고 내역 조회",
+          "behavior_and_value": "직원은 본인 신고를 조회하고 총무 담당자는 전체 신고를 조회한다.",
+          "priority": "P0",
+          "included_in_release": true,
+          "done_criteria": [
+            "직원에게 본인 신고만 표시하고 총무 담당자에게 전체 신고를 표시한다.",
+            "상세 화면에 물품 이름, 분실 장소, 처리 상태를 표시한다."
+          ]
+        }
+      ],
+      "out_of_scope": [
+        "사진 첨부",
+        "자동 문자 발송",
+        "외부 배송"
+      ],
+      "supported_platforms": [
+        "PC 웹"
+      ],
+      "project_type": "사내 업무용 웹서비스",
+      "tech_stack": [
+        {
+          "area": "백엔드",
+          "choice": "FastAPI",
+          "reason": "신고 저장과 반환 처리 API를 구현한다.",
+          "origin": "explicit"
+        },
+        {
+          "area": "데이터베이스",
+          "choice": "PostgreSQL",
+          "reason": "처리 상태와 반환 기록 시각을 하나의 트랜잭션으로 저장한다.",
+          "origin": "explicit"
+        },
+        {
+          "area": "인증·인가",
+          "choice": "서버 관리 세션",
+          "reason": "자체 계정으로 로그인한 사용자를 식별하고 총무 담당자 권한을 서버에서 확인한다.",
+          "origin": "explicit"
+        },
+        {
+          "area": "frontend",
+          "choice": "React",
+          "reason": "필수로 지정된 사용자 UI·프론트엔드 영역을 구현하기 위한 후보입니다.",
+          "origin": "approved_proposal"
+        }
+      ],
+      "service_components_and_integrations": "사용자 웹 화면, 서버 API, 데이터베이스로 구성한다.",
+      "access_install_and_run": "사내 PC 브라우저에서 접속하고 서비스 자체 계정으로 로그인한다."
+    },
+    "user_experience": {
+      "flow": "직원이 신고를 제출한다. 총무 담당자가 물품 반환 후 반환 완료로 처리한다. 직원은 신고 상세 화면에서 처리 상태를 확인한다.",
+      "screens": [
+        {
+          "id": null,
+          "screen_or_step": "분실 신고 입력 화면",
+          "displayed_information": "물품 이름과 분실 장소 입력란",
+          "input_fields": [
+            "물품 이름",
+            "분실 장소"
+          ],
+          "user_action": "직원이 값을 입력하고 신고 버튼을 누른다.",
+          "next_screen": "분실 신고 상세 화면",
+          "related_features": [
+            "FEAT-001"
+          ]
+        },
+        {
+          "id": null,
+          "screen_or_step": "분실 신고 상세 화면",
+          "displayed_information": "물품 이름, 분실 장소, 처리 상태",
+          "input_fields": [],
+          "user_action": "총무 담당자는 물품을 돌려준 뒤 반환 완료 버튼을 누른다.",
+          "next_screen": "분실 신고 상세 화면",
+          "related_features": [
+            "FEAT-002",
+            "FEAT-003"
+          ]
+        }
+      ],
+      "design_links": []
+    },
+    "policies": {
+      "eligibility_and_permissions": "로그인이 필수다. 직원은 본인 신고만 조회할 수 있다. 총무 담당자만 반환 완료로 처리할 수 있고 서버에서 역할을 확인한다.",
+      "behavior_and_state_changes": "신규 신고는 확인 중으로 저장한다. 확인 중에서 반환 완료로 변경할 수 있다. 반환 완료 상태는 다시 변경할 수 없다.",
+      "exceptions": [
+        {
+          "condition": "물품 이름 또는 분실 장소가 비어 있다.",
+          "system_response": "신고를 저장하지 않는다.",
+          "user_guidance": "비어 있는 항목을 입력하라고 안내한다.",
+          "recovery": "값을 입력한 뒤 다시 신고한다.",
+          "related_features": [
+            "FEAT-001"
+          ]
+        },
+        {
+          "condition": "직원이 다른 직원의 신고 상세 주소로 접근한다.",
+          "system_response": "조회를 거부하고 신고 내용을 표시하지 않는다.",
+          "user_guidance": "조회 권한이 없다고 안내한다.",
+          "recovery": "본인 신고를 선택해 다시 조회한다.",
+          "related_features": [
+            "FEAT-003"
+          ]
+        }
+      ],
+      "open_considerations": []
+    },
+    "data_rules": {
+      "fields": [
+        {
+          "name": "물품 이름",
+          "purpose": "분실 물품을 구별한다.",
+          "source": "직원 입력",
+          "format_and_structure": "문자열",
+          "required": true,
+          "related_features": [
+            "FEAT-001",
+            "FEAT-003"
+          ]
+        },
+        {
+          "name": "분실 장소",
+          "purpose": "물품을 잃어버린 위치를 확인한다.",
+          "source": "직원 입력",
+          "format_and_structure": "문자열",
+          "required": true,
+          "related_features": [
+            "FEAT-001",
+            "FEAT-003"
+          ]
+        },
+        {
+          "name": "신고자 계정 ID",
+          "purpose": "본인 신고 조회 권한을 확인한다.",
+          "source": "로그인한 서비스 계정",
+          "format_and_structure": "문자열",
+          "required": true,
+          "related_features": [
+            "FEAT-001",
+            "FEAT-003"
+          ]
+        },
+        {
+          "name": "처리 상태",
+          "purpose": "신고의 반환 여부를 확인한다.",
+          "source": "서버가 신고 접수와 반환 처리 결과를 기록한다.",
+          "format_and_structure": "확인 중 또는 반환 완료",
+          "required": true,
+          "related_features": [
+            "FEAT-001",
+            "FEAT-002",
+            "FEAT-003"
+          ]
+        },
+        {
+          "name": "반환 기록 시각",
+          "purpose": "반환 후 보관 기간을 계산한다.",
+          "source": "서버가 반환 완료로 처리한 시각을 기록한다.",
+          "format_and_structure": "날짜와 시각",
+          "required": null,
+          "related_features": [
+            "FEAT-002"
+          ]
+        },
+        {
+          "name": "반환 확인 메모",
+          "purpose": "반환 확인 기록",
+          "source": "총무 담당자 입력",
+          "format_and_structure": "문자열",
+          "required": false,
+          "related_features": [
+            "FEAT-002"
+          ]
+        }
+      ],
+      "storage_and_management": "반환 완료 신고는 반환 기록 시각부터 30일간 보관한 뒤 삭제한다. 확인 중인 신고는 자동 삭제 대상에서 제외한다.",
+      "input_validation": "물품 이름과 분실 장소의 앞뒤 공백을 제거하고 두 값이 모두 있는지 검사한다.\n반환 기록 시각: 반환 완료 시 필수",
+      "error_and_integrity_handling": "반환 완료 상태와 반환 기록 시각을 한 트랜잭션으로 저장한다. 저장에 실패하면 기존 상태와 시각을 유지한다."
+    },
+    "release_plan": {
+      "milestones": [
+        {
+          "stage": "총무팀 시범 운영",
+          "schedule": "개발 종료 후 5영업일 이내",
+          "owner": "총무지원팀",
+          "deliverable": "시범 운영용 웹서비스와 운영 안내서",
+          "completion_criteria": "신고 접수, 반환 처리, 역할별 조회 시나리오가 모두 통과한다."
+        },
+        {
+          "stage": "전사 공개",
+          "schedule": "시범 운영 완료 후 2주 이내",
+          "owner": "사내시스템팀",
+          "deliverable": "전 직원용 웹서비스와 이용 안내서",
+          "completion_criteria": "시범 운영에서 발견한 신고 저장 오류와 권한 오류를 해결하고 재검증한다."
+        }
+      ],
+      "pre_launch_checks": [
+        "빈 입력 저장 차단, 타인 신고 조회 차단, 반환 완료 재처리 차단을 확인한다."
+      ],
+      "post_launch_checks": [
+        "출시 4주 후 신고 상태 문의 건수를 집계한다."
+      ],
+      "glossary_and_references": [
+        {
+          "name": "반환 완료",
+          "definition": "총무 담당자가 물품을 신고 직원에게 돌려주고 반환 결과를 저장한 상태다.",
+          "url": null
+        }
+      ]
+    }
+  },
+  "delete_changes": [
+    {
+      "target": {
+        "path": "data_rules.fields.name",
+        "item": "R0021"
+      },
+      "before": "반환 확인 메모",
+      "after": null,
+      "evidence": [
+        {
+          "source": "자연어 입력",
+          "digest": "b8052583d9a5617b697ea9275118adc1c044d0421b042a29474737325338ebd2",
+          "start": 0,
+          "end": 23,
+          "quote": "반환 확인 메모 데이터 항목만 삭제해 줘."
+        }
+      ]
+    },
+    {
+      "target": {
+        "path": "data_rules.fields.purpose",
+        "item": "R0021"
+      },
+      "before": "반환 확인 기록",
+      "after": null,
+      "evidence": [
+        {
+          "source": "자연어 입력",
+          "digest": "b8052583d9a5617b697ea9275118adc1c044d0421b042a29474737325338ebd2",
+          "start": 0,
+          "end": 23,
+          "quote": "반환 확인 메모 데이터 항목만 삭제해 줘."
+        }
+      ]
+    },
+    {
+      "target": {
+        "path": "data_rules.fields.source",
+        "item": "R0021"
+      },
+      "before": "총무 담당자 입력",
+      "after": null,
+      "evidence": [
+        {
+          "source": "자연어 입력",
+          "digest": "b8052583d9a5617b697ea9275118adc1c044d0421b042a29474737325338ebd2",
+          "start": 0,
+          "end": 23,
+          "quote": "반환 확인 메모 데이터 항목만 삭제해 줘."
+        }
+      ]
+    },
+    {
+      "target": {
+        "path": "data_rules.fields.format_and_structure",
+        "item": "R0021"
+      },
+      "before": "문자열",
+      "after": null,
+      "evidence": [
+        {
+          "source": "자연어 입력",
+          "digest": "b8052583d9a5617b697ea9275118adc1c044d0421b042a29474737325338ebd2",
+          "start": 0,
+          "end": 23,
+          "quote": "반환 확인 메모 데이터 항목만 삭제해 줘."
+        }
+      ]
+    },
+    {
+      "target": {
+        "path": "data_rules.fields.required",
+        "item": "R0021"
+      },
+      "before": false,
+      "after": null,
+      "evidence": [
+        {
+          "source": "자연어 입력",
+          "digest": "b8052583d9a5617b697ea9275118adc1c044d0421b042a29474737325338ebd2",
+          "start": 0,
+          "end": 23,
+          "quote": "반환 확인 메모 데이터 항목만 삭제해 줘."
+        }
+      ]
+    },
+    {
+      "target": {
+        "path": "data_rules.fields.related_features",
+        "item": "R0021"
+      },
+      "before": [
+        "FEAT-002"
+      ],
+      "after": null,
+      "evidence": [
+        {
+          "source": "자연어 입력",
+          "digest": "b8052583d9a5617b697ea9275118adc1c044d0421b042a29474737325338ebd2",
+          "start": 0,
+          "end": 23,
+          "quote": "반환 확인 메모 데이터 항목만 삭제해 줘."
+        }
+      ]
+    }
+  ],
+  "delete_before_state": {
+    "version": 1,
+    "initial_input_status": "accepted",
+    "initial_document_id": "DOC-000001",
+    "initial_document_digest": "c1386ab7676d9ef28cd963da1a03365f91f90f03093ea95ed1e00c01ee3e9940",
+    "initial_template_version": "1.0",
+    "initial_registered_at": "2026-12-12T02:15:24.673104+00:00",
+    "initial_analysis_status": "completed",
+    "rows": {
+      "R0001": {
+        "path": "goals.metrics",
+        "label": "신고 상태 문의 건수"
+      },
+      "R0002": {
+        "path": "release_scope.features",
+        "label": "분실 신고 접수"
+      },
+      "R0003": {
+        "path": "release_scope.features",
+        "label": "물품 반환 기록"
+      },
+      "R0004": {
+        "path": "release_scope.features",
+        "label": "분실 신고 내역 조회"
+      },
+      "R0005": {
+        "path": "release_scope.tech_stack",
+        "label": "FastAPI"
+      },
+      "R0006": {
+        "path": "release_scope.tech_stack",
+        "label": "PostgreSQL"
+      },
+      "R0007": {
+        "path": "release_scope.tech_stack",
+        "label": "서버 관리 세션"
+      },
+      "R0008": {
+        "path": "user_experience.screens",
+        "label": "분실 신고 입력 화면"
+      },
+      "R0009": {
+        "path": "user_experience.screens",
+        "label": "분실 신고 상세 화면"
+      },
+      "R0010": {
+        "path": "policies.exceptions",
+        "label": "물품 이름 또는 분실 장소가 비어 있다."
+      },
+      "R0011": {
+        "path": "policies.exceptions",
+        "label": "직원이 다른 직원의 신고 상세 주소로 접근한다."
+      },
+      "R0012": {
+        "path": "data_rules.fields",
+        "label": "물품 이름"
+      },
+      "R0013": {
+        "path": "data_rules.fields",
+        "label": "분실 장소"
+      },
+      "R0014": {
+        "path": "data_rules.fields",
+        "label": "신고자 계정 ID"
+      },
+      "R0015": {
+        "path": "data_rules.fields",
+        "label": "처리 상태"
+      },
+      "R0016": {
+        "path": "data_rules.fields",
+        "label": "반환 기록 시각"
+      },
+      "R0017": {
+        "path": "release_plan.milestones",
+        "label": "총무팀 시범 운영"
+      },
+      "R0018": {
+        "path": "release_plan.milestones",
+        "label": "전사 공개"
+      },
+      "R0019": {
+        "path": "release_plan.glossary_and_references",
+        "label": "반환 완료"
+      },
+      "R0020": {
+        "path": "release_scope.tech_stack",
+        "label": "React"
+      },
+      "R0021": {
+        "path": "data_rules.fields",
+        "label": "반환 확인 메모"
+      }
+    },
+    "cells": {
+      "overview.project_name": {
+        "value": "사내 분실물 신고 관리",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 22,
+            "end": 34,
+            "quote": "사내 분실물 신고 관리"
+          }
+        ]
+      },
+      "release_scope.project_type": {
+        "value": "사내 업무용 웹서비스",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 44,
+            "end": 55,
+            "quote": "사내 업무용 웹서비스"
+          }
+        ]
+      },
+      "overview.team_name": {
+        "value": "총무지원팀",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 60,
+            "end": 65,
+            "quote": "총무지원팀"
+          }
+        ]
+      },
+      "overview.team_members": {
+        "value": [
+          "기획 담당자",
+          "개발 담당자"
+        ],
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 70,
+            "end": 84,
+            "quote": "기획 담당자, 개발 담당자"
+          }
+        ]
+      },
+      "overview.written_on": {
+        "value": "2026-12-10",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 90,
+            "end": 100,
+            "quote": "2026-12-10"
+          }
+        ]
+      },
+      "overview.summary": {
+        "value": "직원이 사내에서 잃어버린 물품을 신고하고 총무 담당자가 반환 결과를 관리한다.",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 105,
+            "end": 148,
+            "quote": "직원이 사내에서 잃어버린 물품을 신고하고 총무 담당자가 반환 결과를 관리한다."
+          }
+        ]
+      },
+      "user_problem.target_users": {
+        "value": "신고 직원, 총무 담당자",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 175,
+            "end": 188,
+            "quote": "신고 직원, 총무 담당자"
+          }
+        ]
+      },
+      "user_problem.usage_context": {
+        "value": "직원이 공용 공간에서 물건을 잃어버렸을 때 사용한다.",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 196,
+            "end": 225,
+            "quote": "직원이 공용 공간에서 물건을 잃어버렸을 때 사용한다."
+          }
+        ]
+      },
+      "user_problem.current_method": {
+        "value": "직원이 총무팀에 메일을 보내고 총무 담당자가 신고를 수기로 정리한다.",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 233,
+            "end": 271,
+            "quote": "직원이 총무팀에 메일을 보내고 총무 담당자가 신고를 수기로 정리한다."
+          }
+        ]
+      },
+      "user_problem.pain_points": {
+        "value": "신고 직원이 반환 여부를 바로 확인하기 어렵다.",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 277,
+            "end": 303,
+            "quote": "신고 직원이 반환 여부를 바로 확인하기 어렵다."
+          }
+        ]
+      },
+      "user_problem.evidence": {
+        "value": [
+          "검증용 가정이며 최근 4주간 처리 상태 문의가 20건이었다."
+        ],
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 312,
+            "end": 345,
+            "quote": "검증용 가정이며 최근 4주간 처리 상태 문의가 20건이었다."
+          }
+        ]
+      },
+      "goals.expected_change": {
+        "value": "신고 직원이 본인 신고의 처리 상태를 직접 확인한다.",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 372,
+            "end": 401,
+            "quote": "신고 직원이 본인 신고의 처리 상태를 직접 확인한다."
+          }
+        ]
+      },
+      "goals.metrics.name@R0001": {
+        "value": "신고 상태 문의 건수",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 407,
+            "end": 418,
+            "quote": "신고 상태 문의 건수"
+          }
+        ]
+      },
+      "goals.metrics.current_value@R0001": {
+        "value": "최근 4주간 20건",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 424,
+            "end": 434,
+            "quote": "최근 4주간 20건"
+          }
+        ]
+      },
+      "goals.metrics.target_value@R0001": {
+        "value": "출시 후 첫 4주간 7건 이하",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 440,
+            "end": 456,
+            "quote": "출시 후 첫 4주간 7건 이하"
+          }
+        ]
+      },
+      "goals.metrics.measurement_method@R0001": {
+        "value": "총무지원팀이 신고 상태 문의 건수를 집계한다.",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 464,
+            "end": 489,
+            "quote": "총무지원팀이 신고 상태 문의 건수를 집계한다."
+          }
+        ]
+      },
+      "goals.metrics.measurement_timing@R0001": {
+        "value": "출시 4주 후",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 497,
+            "end": 504,
+            "quote": "출시 4주 후"
+          }
+        ]
+      },
+      "release_scope.features.name@R0002": {
+        "value": "분실 신고 접수",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 530,
+            "end": 538,
+            "quote": "분실 신고 접수"
+          }
+        ]
+      },
+      "release_scope.features.behavior_and_value@R0002": {
+        "value": "직원이 물품 이름과 분실 장소를 입력하면 서버가 확인 중 상태의 신고를 저장한다.",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 546,
+            "end": 591,
+            "quote": "직원이 물품 이름과 분실 장소를 입력하면 서버가 확인 중 상태의 신고를 저장한다."
+          }
+        ]
+      },
+      "release_scope.features.included_in_release@R0002": {
+        "value": true,
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 599,
+            "end": 601,
+            "quote": "포함"
+          }
+        ]
+      },
+      "release_scope.features.priority@R0002": {
+        "value": "P0",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 608,
+            "end": 610,
+            "quote": "P0"
+          }
+        ]
+      },
+      "release_scope.features.done_criteria@R0002": {
+        "value": [
+          "물품 이름과 분실 장소가 유효하면 확인 중 상태의 신고 한 건을 저장한다.",
+          "저장에 성공하면 신고 상세 화면을 표시한다."
+        ],
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 618,
+            "end": 688,
+            "quote": "- 물품 이름과 분실 장소가 유효하면 확인 중 상태의 신고 한 건을 저장한다.\n- 저장에 성공하면 신고 상세 화면을 표시한다."
+          }
+        ]
+      },
+      "release_scope.features.name@R0003": {
+        "value": "물품 반환 기록",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 695,
+            "end": 703,
+            "quote": "물품 반환 기록"
+          }
+        ]
+      },
+      "release_scope.features.behavior_and_value@R0003": {
+        "value": "총무 담당자가 물품을 신고 직원에게 돌려준 뒤 신고를 반환 완료로 처리한다.",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 711,
+            "end": 753,
+            "quote": "총무 담당자가 물품을 신고 직원에게 돌려준 뒤 신고를 반환 완료로 처리한다."
+          }
+        ]
+      },
+      "release_scope.features.included_in_release@R0003": {
+        "value": true,
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 761,
+            "end": 763,
+            "quote": "포함"
+          }
+        ]
+      },
+      "release_scope.features.priority@R0003": {
+        "value": "P0",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 770,
+            "end": 772,
+            "quote": "P0"
+          }
+        ]
+      },
+      "release_scope.features.done_criteria@R0003": {
+        "value": [
+          "총무 담당자만 확인 중인 신고를 반환 완료로 바꿀 수 있다.",
+          "반환 완료 상태와 반환 기록 시각을 하나의 트랜잭션으로 저장한다."
+        ],
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 780,
+            "end": 854,
+            "quote": "- 총무 담당자만 확인 중인 신고를 반환 완료로 바꿀 수 있다.\n- 반환 완료 상태와 반환 기록 시각을 하나의 트랜잭션으로 저장한다."
+          }
+        ]
+      },
+      "release_scope.features.name@R0004": {
+        "value": "분실 신고 내역 조회",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 861,
+            "end": 872,
+            "quote": "분실 신고 내역 조회"
+          }
+        ]
+      },
+      "release_scope.features.behavior_and_value@R0004": {
+        "value": "직원은 본인 신고를 조회하고 총무 담당자는 전체 신고를 조회한다.",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 880,
+            "end": 916,
+            "quote": "직원은 본인 신고를 조회하고 총무 담당자는 전체 신고를 조회한다."
+          }
+        ]
+      },
+      "release_scope.features.included_in_release@R0004": {
+        "value": true,
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 924,
+            "end": 926,
+            "quote": "포함"
+          }
+        ]
+      },
+      "release_scope.features.priority@R0004": {
+        "value": "P0",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 933,
+            "end": 935,
+            "quote": "P0"
+          }
+        ]
+      },
+      "release_scope.features.done_criteria@R0004": {
+        "value": [
+          "직원에게 본인 신고만 표시하고 총무 담당자에게 전체 신고를 표시한다.",
+          "상세 화면에 물품 이름, 분실 장소, 처리 상태를 표시한다."
+        ],
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 943,
+            "end": 1019,
+            "quote": "- 직원에게 본인 신고만 표시하고 총무 담당자에게 전체 신고를 표시한다.\n- 상세 화면에 물품 이름, 분실 장소, 처리 상태를 표시한다."
+          }
+        ]
+      },
+      "release_scope.out_of_scope": {
+        "value": [
+          "사진 첨부",
+          "자동 문자 발송",
+          "외부 배송"
+        ],
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 1029,
+            "end": 1051,
+            "quote": "사진 첨부, 자동 문자 발송, 외부 배송"
+          }
+        ]
+      },
+      "release_scope.supported_platforms": {
+        "value": [
+          "PC 웹"
+        ],
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 1060,
+            "end": 1064,
+            "quote": "PC 웹"
+          }
+        ]
+      },
+      "release_scope.tech_stack.area@R0005": {
+        "value": "백엔드",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 1073,
+            "end": 1076,
+            "quote": "백엔드"
+          }
+        ]
+      },
+      "release_scope.tech_stack.choice@R0005": {
+        "value": "FastAPI",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 1084,
+            "end": 1091,
+            "quote": "FastAPI"
+          }
+        ]
+      },
+      "release_scope.tech_stack.reason@R0005": {
+        "value": "신고 저장과 반환 처리 API를 구현한다.",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 1099,
+            "end": 1122,
+            "quote": "신고 저장과 반환 처리 API를 구현한다."
+          }
+        ]
+      },
+      "release_scope.tech_stack.area@R0006": {
+        "value": "데이터베이스",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 1131,
+            "end": 1137,
+            "quote": "데이터베이스"
+          }
+        ]
+      },
+      "release_scope.tech_stack.choice@R0006": {
+        "value": "PostgreSQL",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 1145,
+            "end": 1155,
+            "quote": "PostgreSQL"
+          }
+        ]
+      },
+      "release_scope.tech_stack.reason@R0006": {
+        "value": "처리 상태와 반환 기록 시각을 하나의 트랜잭션으로 저장한다.",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 1163,
+            "end": 1196,
+            "quote": "처리 상태와 반환 기록 시각을 하나의 트랜잭션으로 저장한다."
+          }
+        ]
+      },
+      "release_scope.tech_stack.area@R0007": {
+        "value": "인증·인가",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 1205,
+            "end": 1210,
+            "quote": "인증·인가"
+          }
+        ]
+      },
+      "release_scope.tech_stack.choice@R0007": {
+        "value": "서버 관리 세션",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 1218,
+            "end": 1226,
+            "quote": "서버 관리 세션"
+          }
+        ]
+      },
+      "release_scope.tech_stack.reason@R0007": {
+        "value": "자체 계정으로 로그인한 사용자를 식별하고 총무 담당자 권한을 서버에서 확인한다.",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 1234,
+            "end": 1278,
+            "quote": "자체 계정으로 로그인한 사용자를 식별하고 총무 담당자 권한을 서버에서 확인한다."
+          }
+        ]
+      },
+      "release_scope.service_components_and_integrations": {
+        "value": "사용자 웹 화면, 서버 API, 데이터베이스로 구성한다.",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 1295,
+            "end": 1326,
+            "quote": "사용자 웹 화면, 서버 API, 데이터베이스로 구성한다."
+          }
+        ]
+      },
+      "release_scope.access_install_and_run": {
+        "value": "사내 PC 브라우저에서 접속하고 서비스 자체 계정으로 로그인한다.",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 1339,
+            "end": 1375,
+            "quote": "사내 PC 브라우저에서 접속하고 서비스 자체 계정으로 로그인한다."
+          }
+        ]
+      },
+      "user_experience.flow": {
+        "value": "직원이 신고를 제출한다. 총무 담당자가 물품 반환 후 반환 완료로 처리한다. 직원은 신고 상세 화면에서 처리 상태를 확인한다.",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 1404,
+            "end": 1474,
+            "quote": "직원이 신고를 제출한다. 총무 담당자가 물품 반환 후 반환 완료로 처리한다. 직원은 신고 상세 화면에서 처리 상태를 확인한다."
+          }
+        ]
+      },
+      "user_experience.screens.screen_or_step@R0008": {
+        "value": "분실 신고 입력 화면",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 1480,
+            "end": 1491,
+            "quote": "분실 신고 입력 화면"
+          }
+        ]
+      },
+      "user_experience.screens.displayed_information@R0008": {
+        "value": "물품 이름과 분실 장소 입력란",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 1499,
+            "end": 1515,
+            "quote": "물품 이름과 분실 장소 입력란"
+          }
+        ]
+      },
+      "user_experience.screens.input_fields@R0008": {
+        "value": [
+          "물품 이름",
+          "분실 장소"
+        ],
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 1523,
+            "end": 1535,
+            "quote": "물품 이름, 분실 장소"
+          }
+        ]
+      },
+      "user_experience.screens.user_action@R0008": {
+        "value": "직원이 값을 입력하고 신고 버튼을 누른다.",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 1544,
+            "end": 1567,
+            "quote": "직원이 값을 입력하고 신고 버튼을 누른다."
+          }
+        ]
+      },
+      "user_experience.screens.next_screen@R0008": {
+        "value": "분실 신고 상세 화면",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 1575,
+            "end": 1586,
+            "quote": "분실 신고 상세 화면"
+          }
+        ]
+      },
+      "user_experience.screens.related_features@R0008": {
+        "value": [
+          "FEAT-001"
+        ],
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 1594,
+            "end": 1602,
+            "quote": "분실 신고 접수"
+          }
+        ]
+      },
+      "user_experience.screens.screen_or_step@R0009": {
+        "value": "분실 신고 상세 화면",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 1608,
+            "end": 1619,
+            "quote": "분실 신고 상세 화면"
+          }
+        ]
+      },
+      "user_experience.screens.displayed_information@R0009": {
+        "value": "물품 이름, 분실 장소, 처리 상태",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 1627,
+            "end": 1646,
+            "quote": "물품 이름, 분실 장소, 처리 상태"
+          }
+        ]
+      },
+      "user_experience.screens.user_action@R0009": {
+        "value": "총무 담당자는 물품을 돌려준 뒤 반환 완료 버튼을 누른다.",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 1662,
+            "end": 1694,
+            "quote": "총무 담당자는 물품을 돌려준 뒤 반환 완료 버튼을 누른다."
+          }
+        ]
+      },
+      "user_experience.screens.next_screen@R0009": {
+        "value": "분실 신고 상세 화면",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 1702,
+            "end": 1713,
+            "quote": "분실 신고 상세 화면"
+          }
+        ]
+      },
+      "user_experience.screens.related_features@R0009": {
+        "value": [
+          "FEAT-002",
+          "FEAT-003"
+        ],
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 1721,
+            "end": 1742,
+            "quote": "물품 반환 기록, 분실 신고 내역 조회"
+          }
+        ]
+      },
+      "policies.eligibility_and_permissions": {
+        "value": "로그인이 필수다. 직원은 본인 신고만 조회할 수 있다. 총무 담당자만 반환 완료로 처리할 수 있고 서버에서 역할을 확인한다.",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 1784,
+            "end": 1853,
+            "quote": "로그인이 필수다. 직원은 본인 신고만 조회할 수 있다. 총무 담당자만 반환 완료로 처리할 수 있고 서버에서 역할을 확인한다."
+          }
+        ]
+      },
+      "policies.behavior_and_state_changes": {
+        "value": "신규 신고는 확인 중으로 저장한다. 확인 중에서 반환 완료로 변경할 수 있다. 반환 완료 상태는 다시 변경할 수 없다.",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 1869,
+            "end": 1935,
+            "quote": "신규 신고는 확인 중으로 저장한다. 확인 중에서 반환 완료로 변경할 수 있다. 반환 완료 상태는 다시 변경할 수 없다."
+          }
+        ]
+      },
+      "policies.exceptions.condition@R0010": {
+        "value": "물품 이름 또는 분실 장소가 비어 있다.",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 1944,
+            "end": 1966,
+            "quote": "물품 이름 또는 분실 장소가 비어 있다."
+          }
+        ]
+      },
+      "policies.exceptions.system_response@R0010": {
+        "value": "신고를 저장하지 않는다.",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 1975,
+            "end": 1988,
+            "quote": "신고를 저장하지 않는다."
+          }
+        ]
+      },
+      "policies.exceptions.user_guidance@R0010": {
+        "value": "비어 있는 항목을 입력하라고 안내한다.",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 1997,
+            "end": 2018,
+            "quote": "비어 있는 항목을 입력하라고 안내한다."
+          }
+        ]
+      },
+      "policies.exceptions.recovery@R0010": {
+        "value": "값을 입력한 뒤 다시 신고한다.",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 2026,
+            "end": 2043,
+            "quote": "값을 입력한 뒤 다시 신고한다."
+          }
+        ]
+      },
+      "policies.exceptions.related_features@R0010": {
+        "value": [
+          "FEAT-001"
+        ],
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 2051,
+            "end": 2059,
+            "quote": "분실 신고 접수"
+          }
+        ]
+      },
+      "policies.exceptions.condition@R0011": {
+        "value": "직원이 다른 직원의 신고 상세 주소로 접근한다.",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 2068,
+            "end": 2094,
+            "quote": "직원이 다른 직원의 신고 상세 주소로 접근한다."
+          }
+        ]
+      },
+      "policies.exceptions.system_response@R0011": {
+        "value": "조회를 거부하고 신고 내용을 표시하지 않는다.",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 2103,
+            "end": 2128,
+            "quote": "조회를 거부하고 신고 내용을 표시하지 않는다."
+          }
+        ]
+      },
+      "policies.exceptions.user_guidance@R0011": {
+        "value": "조회 권한이 없다고 안내한다.",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 2137,
+            "end": 2153,
+            "quote": "조회 권한이 없다고 안내한다."
+          }
+        ]
+      },
+      "policies.exceptions.recovery@R0011": {
+        "value": "본인 신고를 선택해 다시 조회한다.",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 2161,
+            "end": 2180,
+            "quote": "본인 신고를 선택해 다시 조회한다."
+          }
+        ]
+      },
+      "policies.exceptions.related_features@R0011": {
+        "value": [
+          "FEAT-003"
+        ],
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 2188,
+            "end": 2199,
+            "quote": "분실 신고 내역 조회"
+          }
+        ]
+      },
+      "data_rules.fields.name@R0012": {
+        "value": "물품 이름",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 2240,
+            "end": 2245,
+            "quote": "물품 이름"
+          }
+        ]
+      },
+      "data_rules.fields.purpose@R0012": {
+        "value": "분실 물품을 구별한다.",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 2250,
+            "end": 2262,
+            "quote": "분실 물품을 구별한다."
+          }
+        ]
+      },
+      "data_rules.fields.source@R0012": {
+        "value": "직원 입력",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 2267,
+            "end": 2272,
+            "quote": "직원 입력"
+          }
+        ]
+      },
+      "data_rules.fields.format_and_structure@R0012": {
+        "value": "문자열",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 2280,
+            "end": 2283,
+            "quote": "문자열"
+          }
+        ]
+      },
+      "data_rules.fields.required@R0012": {
+        "value": true,
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 2291,
+            "end": 2293,
+            "quote": "필수"
+          }
+        ]
+      },
+      "data_rules.fields.related_features@R0012": {
+        "value": [
+          "FEAT-001",
+          "FEAT-003"
+        ],
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 2301,
+            "end": 2322,
+            "quote": "분실 신고 접수, 분실 신고 내역 조회"
+          }
+        ]
+      },
+      "data_rules.fields.name@R0013": {
+        "value": "분실 장소",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 2332,
+            "end": 2337,
+            "quote": "분실 장소"
+          }
+        ]
+      },
+      "data_rules.fields.purpose@R0013": {
+        "value": "물품을 잃어버린 위치를 확인한다.",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 2342,
+            "end": 2360,
+            "quote": "물품을 잃어버린 위치를 확인한다."
+          }
+        ]
+      },
+      "data_rules.fields.source@R0013": {
+        "value": "직원 입력",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 2365,
+            "end": 2370,
+            "quote": "직원 입력"
+          }
+        ]
+      },
+      "data_rules.fields.format_and_structure@R0013": {
+        "value": "문자열",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 2378,
+            "end": 2381,
+            "quote": "문자열"
+          }
+        ]
+      },
+      "data_rules.fields.required@R0013": {
+        "value": true,
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 2389,
+            "end": 2391,
+            "quote": "필수"
+          }
+        ]
+      },
+      "data_rules.fields.related_features@R0013": {
+        "value": [
+          "FEAT-001",
+          "FEAT-003"
+        ],
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 2399,
+            "end": 2420,
+            "quote": "분실 신고 접수, 분실 신고 내역 조회"
+          }
+        ]
+      },
+      "data_rules.fields.name@R0014": {
+        "value": "신고자 계정 ID",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 2430,
+            "end": 2439,
+            "quote": "신고자 계정 ID"
+          }
+        ]
+      },
+      "data_rules.fields.purpose@R0014": {
+        "value": "본인 신고 조회 권한을 확인한다.",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 2444,
+            "end": 2462,
+            "quote": "본인 신고 조회 권한을 확인한다."
+          }
+        ]
+      },
+      "data_rules.fields.source@R0014": {
+        "value": "로그인한 서비스 계정",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 2467,
+            "end": 2478,
+            "quote": "로그인한 서비스 계정"
+          }
+        ]
+      },
+      "data_rules.fields.format_and_structure@R0014": {
+        "value": "문자열",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 2486,
+            "end": 2489,
+            "quote": "문자열"
+          }
+        ]
+      },
+      "data_rules.fields.required@R0014": {
+        "value": true,
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 2497,
+            "end": 2499,
+            "quote": "필수"
+          }
+        ]
+      },
+      "data_rules.fields.related_features@R0014": {
+        "value": [
+          "FEAT-001",
+          "FEAT-003"
+        ],
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 2507,
+            "end": 2528,
+            "quote": "분실 신고 접수, 분실 신고 내역 조회"
+          }
+        ]
+      },
+      "data_rules.fields.name@R0015": {
+        "value": "처리 상태",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 2538,
+            "end": 2543,
+            "quote": "처리 상태"
+          }
+        ]
+      },
+      "data_rules.fields.purpose@R0015": {
+        "value": "신고의 반환 여부를 확인한다.",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 2548,
+            "end": 2564,
+            "quote": "신고의 반환 여부를 확인한다."
+          }
+        ]
+      },
+      "data_rules.fields.source@R0015": {
+        "value": "서버가 신고 접수와 반환 처리 결과를 기록한다.",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 2569,
+            "end": 2595,
+            "quote": "서버가 신고 접수와 반환 처리 결과를 기록한다."
+          }
+        ]
+      },
+      "data_rules.fields.format_and_structure@R0015": {
+        "value": "확인 중 또는 반환 완료",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 2603,
+            "end": 2616,
+            "quote": "확인 중 또는 반환 완료"
+          }
+        ]
+      },
+      "data_rules.fields.required@R0015": {
+        "value": true,
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 2624,
+            "end": 2626,
+            "quote": "필수"
+          }
+        ]
+      },
+      "data_rules.fields.related_features@R0015": {
+        "value": [
+          "FEAT-001",
+          "FEAT-002",
+          "FEAT-003"
+        ],
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 2634,
+            "end": 2665,
+            "quote": "분실 신고 접수, 물품 반환 기록, 분실 신고 내역 조회"
+          }
+        ]
+      },
+      "data_rules.fields.name@R0016": {
+        "value": "반환 기록 시각",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 2675,
+            "end": 2683,
+            "quote": "반환 기록 시각"
+          }
+        ]
+      },
+      "data_rules.fields.purpose@R0016": {
+        "value": "반환 후 보관 기간을 계산한다.",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 2688,
+            "end": 2705,
+            "quote": "반환 후 보관 기간을 계산한다."
+          }
+        ]
+      },
+      "data_rules.fields.source@R0016": {
+        "value": "서버가 반환 완료로 처리한 시각을 기록한다.",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 2710,
+            "end": 2734,
+            "quote": "서버가 반환 완료로 처리한 시각을 기록한다."
+          }
+        ]
+      },
+      "data_rules.fields.format_and_structure@R0016": {
+        "value": "날짜와 시각",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 2742,
+            "end": 2748,
+            "quote": "날짜와 시각"
+          }
+        ]
+      },
+      "data_rules.fields.related_features@R0016": {
+        "value": [
+          "FEAT-002"
+        ],
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 2774,
+            "end": 2782,
+            "quote": "물품 반환 기록"
+          }
+        ]
+      },
+      "data_rules.storage_and_management": {
+        "value": "반환 완료 신고는 반환 기록 시각부터 30일간 보관한 뒤 삭제한다. 확인 중인 신고는 자동 삭제 대상에서 제외한다.",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 2796,
+            "end": 2860,
+            "quote": "반환 완료 신고는 반환 기록 시각부터 45일간 보관한 뒤 삭제한다. 확인 중인 신고는 자동 삭제 대상에서 제외한다."
+          },
+          {
+            "source": "자연어 입력",
+            "digest": "7bfcd91880b131e19826529b0977a5ccf238f7a807467cdf84021b0b870aa912",
+            "start": 0,
+            "end": 34,
+            "quote": "반환 완료 신고의 보관 기간만 45일에서 30일로 변경해 줘."
+          },
+          {
+            "source": "자연어 입력",
+            "digest": "7bfcd91880b131e19826529b0977a5ccf238f7a807467cdf84021b0b870aa912",
+            "start": 35,
+            "end": 84,
+            "quote": "확인 중인 신고는 자동 삭제 대상에서 제외하는 기존 조건과 나머지 요구사항은 유지해 줘."
+          }
+        ]
+      },
+      "data_rules.input_validation": {
+        "value": "물품 이름과 분실 장소의 앞뒤 공백을 제거하고 두 값이 모두 있는지 검사한다.\n반환 기록 시각: 반환 완료 시 필수",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 2871,
+            "end": 2914,
+            "quote": "물품 이름과 분실 장소의 앞뒤 공백을 제거하고 두 값이 모두 있는지 검사한다."
+          },
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 2667,
+            "end": 2766,
+            "quote": "데이터 항목: 반환 기록 시각\n용도: 반환 후 보관 기간을 계산한다.\n출처: 서버가 반환 완료로 처리한 시각을 기록한다.\n형식·구조: 날짜와 시각\n필수 여부: 반환 완료 시 필수"
+          }
+        ]
+      },
+      "data_rules.error_and_integrity_handling": {
+        "value": "반환 완료 상태와 반환 기록 시각을 한 트랜잭션으로 저장한다. 저장에 실패하면 기존 상태와 시각을 유지한다.",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 2932,
+            "end": 2992,
+            "quote": "반환 완료 상태와 반환 기록 시각을 한 트랜잭션으로 저장한다. 저장에 실패하면 기존 상태와 시각을 유지한다."
+          }
+        ]
+      },
+      "release_plan.milestones.stage@R0017": {
+        "value": "총무팀 시범 운영",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 3014,
+            "end": 3023,
+            "quote": "총무팀 시범 운영"
+          }
+        ]
+      },
+      "release_plan.milestones.schedule@R0017": {
+        "value": "개발 종료 후 5영업일 이내",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 3028,
+            "end": 3043,
+            "quote": "개발 종료 후 5영업일 이내"
+          }
+        ]
+      },
+      "release_plan.milestones.owner@R0017": {
+        "value": "총무지원팀",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 3048,
+            "end": 3053,
+            "quote": "총무지원팀"
+          }
+        ]
+      },
+      "release_plan.milestones.deliverable@R0017": {
+        "value": "시범 운영용 웹서비스와 운영 안내서",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 3059,
+            "end": 3078,
+            "quote": "시범 운영용 웹서비스와 운영 안내서"
+          }
+        ]
+      },
+      "release_plan.milestones.completion_criteria@R0017": {
+        "value": "신고 접수, 반환 처리, 역할별 조회 시나리오가 모두 통과한다.",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 3089,
+            "end": 3124,
+            "quote": "신고 접수, 반환 처리, 역할별 조회 시나리오가 모두 통과한다."
+          }
+        ]
+      },
+      "release_plan.milestones.stage@R0018": {
+        "value": "전사 공개",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 3130,
+            "end": 3135,
+            "quote": "전사 공개"
+          }
+        ]
+      },
+      "release_plan.milestones.schedule@R0018": {
+        "value": "시범 운영 완료 후 2주 이내",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 3140,
+            "end": 3156,
+            "quote": "시범 운영 완료 후 2주 이내"
+          }
+        ]
+      },
+      "release_plan.milestones.owner@R0018": {
+        "value": "사내시스템팀",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 3161,
+            "end": 3167,
+            "quote": "사내시스템팀"
+          }
+        ]
+      },
+      "release_plan.milestones.deliverable@R0018": {
+        "value": "전 직원용 웹서비스와 이용 안내서",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 3173,
+            "end": 3191,
+            "quote": "전 직원용 웹서비스와 이용 안내서"
+          }
+        ]
+      },
+      "release_plan.milestones.completion_criteria@R0018": {
+        "value": "시범 운영에서 발견한 신고 저장 오류와 권한 오류를 해결하고 재검증한다.",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 3202,
+            "end": 3242,
+            "quote": "시범 운영에서 발견한 신고 저장 오류와 권한 오류를 해결하고 재검증한다."
+          }
+        ]
+      },
+      "release_plan.pre_launch_checks": {
+        "value": [
+          "빈 입력 저장 차단, 타인 신고 조회 차단, 반환 완료 재처리 차단을 확인한다."
+        ],
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 3253,
+            "end": 3297,
+            "quote": "빈 입력 저장 차단, 타인 신고 조회 차단, 반환 완료 재처리 차단을 확인한다."
+          }
+        ]
+      },
+      "release_plan.post_launch_checks": {
+        "value": [
+          "출시 4주 후 신고 상태 문의 건수를 집계한다."
+        ],
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 3307,
+            "end": 3333,
+            "quote": "출시 4주 후 신고 상태 문의 건수를 집계한다."
+          }
+        ]
+      },
+      "release_plan.glossary_and_references.name@R0019": {
+        "value": "반환 완료",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 3339,
+            "end": 3344,
+            "quote": "반환 완료"
+          }
+        ]
+      },
+      "release_plan.glossary_and_references.definition@R0019": {
+        "value": "총무 담당자가 물품을 신고 직원에게 돌려주고 반환 결과를 저장한 상태다.",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 3349,
+            "end": 3389,
+            "quote": "총무 담당자가 물품을 신고 직원에게 돌려주고 반환 결과를 저장한 상태다."
+          }
+        ]
+      },
+      "release_scope.tech_stack.choice@R0020": {
+        "value": "React",
+        "evidence": [
+          {
+            "source": "사용자 제안 승인",
+            "digest": "426f47c04185ce29d88079d36c3ba0ed3141a4f2ecb5cf9ceb3eed1446fdeff7",
+            "start": 0,
+            "end": 17,
+            "quote": "/approve P0001 T1"
+          }
+        ]
+      },
+      "release_scope.tech_stack.area@R0020": {
+        "value": "frontend",
+        "evidence": [
+          {
+            "source": "사용자 제안 승인",
+            "digest": "426f47c04185ce29d88079d36c3ba0ed3141a4f2ecb5cf9ceb3eed1446fdeff7",
+            "start": 0,
+            "end": 17,
+            "quote": "/approve P0001 T1"
+          }
+        ]
+      },
+      "release_scope.tech_stack.reason@R0020": {
+        "value": "필수로 지정된 사용자 UI·프론트엔드 영역을 구현하기 위한 후보입니다.",
+        "evidence": [
+          {
+            "source": "사용자 제안 승인",
+            "digest": "426f47c04185ce29d88079d36c3ba0ed3141a4f2ecb5cf9ceb3eed1446fdeff7",
+            "start": 0,
+            "end": 17,
+            "quote": "/approve P0001 T1"
+          }
+        ]
+      },
+      "data_rules.fields.name@R0021": {
+        "value": "반환 확인 메모",
+        "evidence": [
+          {
+            "source": "자연어 입력",
+            "digest": "21b610c1ef1c6a15d6e1c444c5468d1fec9c08064afbc8f9dd3ff4e5bedad8d2",
+            "start": 0,
+            "end": 23,
+            "quote": "반환 확인 메모 데이터 항목을 추가해 줘."
+          }
+        ]
+      },
+      "data_rules.fields.purpose@R0021": {
+        "value": "반환 확인 기록",
+        "evidence": [
+          {
+            "source": "자연어 입력",
+            "digest": "21b610c1ef1c6a15d6e1c444c5468d1fec9c08064afbc8f9dd3ff4e5bedad8d2",
+            "start": 24,
+            "end": 36,
+            "quote": "용도는 반환 확인 기록"
+          }
+        ]
+      },
+      "data_rules.fields.source@R0021": {
+        "value": "총무 담당자 입력",
+        "evidence": [
+          {
+            "source": "자연어 입력",
+            "digest": "21b610c1ef1c6a15d6e1c444c5468d1fec9c08064afbc8f9dd3ff4e5bedad8d2",
+            "start": 38,
+            "end": 51,
+            "quote": "출처는 총무 담당자 입력"
+          }
+        ]
+      },
+      "data_rules.fields.format_and_structure@R0021": {
+        "value": "문자열",
+        "evidence": [
+          {
+            "source": "자연어 입력",
+            "digest": "21b610c1ef1c6a15d6e1c444c5468d1fec9c08064afbc8f9dd3ff4e5bedad8d2",
+            "start": 53,
+            "end": 60,
+            "quote": "형식은 문자열"
+          }
+        ]
+      },
+      "data_rules.fields.required@R0021": {
+        "value": false,
+        "evidence": [
+          {
+            "source": "자연어 입력",
+            "digest": "21b610c1ef1c6a15d6e1c444c5468d1fec9c08064afbc8f9dd3ff4e5bedad8d2",
+            "start": 62,
+            "end": 72,
+            "quote": "필수 여부는 아니오"
+          }
+        ]
+      },
+      "data_rules.fields.related_features@R0021": {
+        "value": [
+          "FEAT-002"
+        ],
+        "evidence": [
+          {
+            "source": "자연어 입력",
+            "digest": "21b610c1ef1c6a15d6e1c444c5468d1fec9c08064afbc8f9dd3ff4e5bedad8d2",
+            "start": 74,
+            "end": 92,
+            "quote": "관련 기능은 물품 반환 기록이야."
+          }
+        ]
+      }
+    },
+    "questions": [],
+    "changes": [
+      {
+        "target": {
+          "path": "release_scope.tech_stack.choice",
+          "item": "R0020"
+        },
+        "before": null,
+        "after": "React",
+        "evidence": [
+          {
+            "source": "사용자 제안 승인",
+            "digest": "426f47c04185ce29d88079d36c3ba0ed3141a4f2ecb5cf9ceb3eed1446fdeff7",
+            "start": 0,
+            "end": 17,
+            "quote": "/approve P0001 T1"
+          }
+        ]
+      },
+      {
+        "target": {
+          "path": "release_scope.tech_stack.area",
+          "item": "R0020"
+        },
+        "before": null,
+        "after": "frontend",
+        "evidence": [
+          {
+            "source": "사용자 제안 승인",
+            "digest": "426f47c04185ce29d88079d36c3ba0ed3141a4f2ecb5cf9ceb3eed1446fdeff7",
+            "start": 0,
+            "end": 17,
+            "quote": "/approve P0001 T1"
+          }
+        ]
+      },
+      {
+        "target": {
+          "path": "release_scope.tech_stack.reason",
+          "item": "R0020"
+        },
+        "before": null,
+        "after": "필수로 지정된 사용자 UI·프론트엔드 영역을 구현하기 위한 후보입니다.",
+        "evidence": [
+          {
+            "source": "사용자 제안 승인",
+            "digest": "426f47c04185ce29d88079d36c3ba0ed3141a4f2ecb5cf9ceb3eed1446fdeff7",
+            "start": 0,
+            "end": 17,
+            "quote": "/approve P0001 T1"
+          }
+        ]
+      },
+      {
+        "target": {
+          "path": "data_rules.storage_and_management",
+          "item": null
+        },
+        "before": "반환 완료 신고는 반환 기록 시각부터 45일간 보관한 뒤 삭제한다. 확인 중인 신고는 자동 삭제 대상에서 제외한다.",
+        "after": "반환 완료 신고는 반환 기록 시각부터 30일간 보관한 뒤 삭제한다. 확인 중인 신고는 자동 삭제 대상에서 제외한다.",
+        "evidence": [
+          {
+            "source": "05-lost-property-report.txt",
+            "digest": "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface",
+            "start": 2796,
+            "end": 2860,
+            "quote": "반환 완료 신고는 반환 기록 시각부터 45일간 보관한 뒤 삭제한다. 확인 중인 신고는 자동 삭제 대상에서 제외한다."
+          },
+          {
+            "source": "자연어 입력",
+            "digest": "7bfcd91880b131e19826529b0977a5ccf238f7a807467cdf84021b0b870aa912",
+            "start": 0,
+            "end": 34,
+            "quote": "반환 완료 신고의 보관 기간만 45일에서 30일로 변경해 줘."
+          },
+          {
+            "source": "자연어 입력",
+            "digest": "7bfcd91880b131e19826529b0977a5ccf238f7a807467cdf84021b0b870aa912",
+            "start": 35,
+            "end": 84,
+            "quote": "확인 중인 신고는 자동 삭제 대상에서 제외하는 기존 조건과 나머지 요구사항은 유지해 줘."
+          }
+        ]
+      }
+    ],
+    "documents": [
+      "3809275ab19e43c10d6bd9d37347c640a95c6e08e087333ebe2e32e709ccface"
+    ],
+    "pending_declarations": [],
+    "focus": null,
+    "next_row": 22,
+    "next_question": 1,
+    "public_ids": {
+      "R0002": "FEAT-001",
+      "R0003": "FEAT-002",
+      "R0004": "FEAT-003",
+      "R0008": "SCR-001",
+      "R0009": "SCR-002"
+    },
+    "next_feature_id": 4,
+    "next_screen_id": 3,
+    "retired_public_ids": [],
+    "deferred_required": [],
+    "resolved_required": [],
+    "pending_answer_notes": [],
+    "technology_decisions": {},
+    "required_answer_history": [],
+    "question_priorities": {},
+    "deferred_questions": [],
+    "advisory_batches": [
+      {
+        "id": "P0001",
+        "base_digest": "b01831714f6a99078a68f8e9f19cccdf66bfc3a1cc26ce3feb0a529e9d638982",
+        "draft": {
+          "completion": [],
+          "technology": [
+            {
+              "choice": "React",
+              "area": "frontend",
+              "reason": "필수로 지정된 사용자 UI·프론트엔드 영역을 구현하기 위한 후보입니다."
+            }
+          ],
+          "project_type": null,
+          "flow": null,
+          "exceptions": [],
+          "exception_links": [],
+          "patches": [],
+          "delivery_details": []
+        },
+        "status": "approved",
+        "selected": [
+          "T1"
+        ],
+        "decision_text": "/approve P0001 T1",
+        "rejected_items": [],
+        "invalidated_items": [],
+        "decision_history": [
+          "/approve P0001 T1"
+        ],
+        "active_review_digest": null,
+        "completion_repairs": [],
+        "approval_review_digest": null,
+        "approval_review": null,
+        "review_digest": "25ff43ea16174c71e9358ba0bc0521cdff03cbae82b60d47a6b418d5d3936343",
+        "delivery_updates": [],
+        "reviewed_patch_ids": [],
+        "revision_of": null,
+        "revision_reason": null,
+        "revision_evidence": [],
+        "proposal_policy_version": "required-or-requested-v1",
+        "recommendation_request": null
+      }
+    ],
+    "dynamic_question_reasons": {},
+    "assessment_pending": false,
+    "source_review_status": "verified",
+    "source_review_issues": [],
+    "proposal_generation_status": "pending",
+    "proposal_generation_digest": "b01831714f6a99078a68f8e9f19cccdf66bfc3a1cc26ce3feb0a529e9d638982",
+    "proposal_error_codes": [],
+    "source_review_digest": "89d97a9310013623172f584e6c6f02dca600a911292df90b33b5738cb3b5fa87",
+    "source_review_version": "18.80",
+    "retired_optional_questions": [],
+    "input_requests": []
+  },
+  "delete_after_document": {
+    "overview": {
+      "project_name": "사내 분실물 신고 관리",
+      "team_name": "총무지원팀",
+      "team_members": [
+        "기획 담당자",
+        "개발 담당자"
+      ],
+      "written_on": "2026-12-10",
+      "summary": "직원이 사내에서 잃어버린 물품을 신고하고 총무 담당자가 반환 결과를 관리한다."
+    },
+    "user_problem": {
+      "target_users": "신고 직원, 총무 담당자",
+      "usage_context": "직원이 공용 공간에서 물건을 잃어버렸을 때 사용한다.",
+      "current_method": "직원이 총무팀에 메일을 보내고 총무 담당자가 신고를 수기로 정리한다.",
+      "pain_points": "신고 직원이 반환 여부를 바로 확인하기 어렵다.",
+      "evidence": [
+        "검증용 가정이며 최근 4주간 처리 상태 문의가 20건이었다."
+      ]
+    },
+    "goals": {
+      "expected_change": "신고 직원이 본인 신고의 처리 상태를 직접 확인한다.",
+      "metrics": [
+        {
+          "name": "신고 상태 문의 건수",
+          "current_value": "최근 4주간 20건",
+          "target_value": "출시 후 첫 4주간 7건 이하",
+          "measurement_method": "총무지원팀이 신고 상태 문의 건수를 집계한다.",
+          "measurement_timing": "출시 4주 후"
+        }
+      ]
+    },
+    "release_scope": {
+      "features": [
+        {
+          "id": "FEAT-001",
+          "name": "분실 신고 접수",
+          "behavior_and_value": "직원이 물품 이름과 분실 장소를 입력하면 서버가 확인 중 상태의 신고를 저장한다.",
+          "priority": "P0",
+          "included_in_release": true,
+          "done_criteria": [
+            "물품 이름과 분실 장소가 유효하면 확인 중 상태의 신고 한 건을 저장한다.",
+            "저장에 성공하면 신고 상세 화면을 표시한다."
+          ]
+        },
+        {
+          "id": "FEAT-002",
+          "name": "물품 반환 기록",
+          "behavior_and_value": "총무 담당자가 물품을 신고 직원에게 돌려준 뒤 신고를 반환 완료로 처리한다.",
+          "priority": "P0",
+          "included_in_release": true,
+          "done_criteria": [
+            "총무 담당자만 확인 중인 신고를 반환 완료로 바꿀 수 있다.",
+            "반환 완료 상태와 반환 기록 시각을 하나의 트랜잭션으로 저장한다."
+          ]
+        },
+        {
+          "id": "FEAT-003",
+          "name": "분실 신고 내역 조회",
+          "behavior_and_value": "직원은 본인 신고를 조회하고 총무 담당자는 전체 신고를 조회한다.",
+          "priority": "P0",
+          "included_in_release": true,
+          "done_criteria": [
+            "직원에게 본인 신고만 표시하고 총무 담당자에게 전체 신고를 표시한다.",
+            "상세 화면에 물품 이름, 분실 장소, 처리 상태를 표시한다."
+          ]
+        }
+      ],
+      "out_of_scope": [
+        "사진 첨부",
+        "자동 문자 발송",
+        "외부 배송"
+      ],
+      "supported_platforms": [
+        "PC 웹"
+      ],
+      "project_type": "사내 업무용 웹서비스",
+      "tech_stack": [
+        {
+          "area": "백엔드",
+          "choice": "FastAPI",
+          "reason": "신고 저장과 반환 처리 API를 구현한다.",
+          "origin": "explicit"
+        },
+        {
+          "area": "데이터베이스",
+          "choice": "PostgreSQL",
+          "reason": "처리 상태와 반환 기록 시각을 하나의 트랜잭션으로 저장한다.",
+          "origin": "explicit"
+        },
+        {
+          "area": "인증·인가",
+          "choice": "서버 관리 세션",
+          "reason": "자체 계정으로 로그인한 사용자를 식별하고 총무 담당자 권한을 서버에서 확인한다.",
+          "origin": "explicit"
+        },
+        {
+          "area": "frontend",
+          "choice": "React",
+          "reason": "필수로 지정된 사용자 UI·프론트엔드 영역을 구현하기 위한 후보입니다.",
+          "origin": "approved_proposal"
+        }
+      ],
+      "service_components_and_integrations": "사용자 웹 화면, 서버 API, 데이터베이스로 구성한다.",
+      "access_install_and_run": "사내 PC 브라우저에서 접속하고 서비스 자체 계정으로 로그인한다."
+    },
+    "user_experience": {
+      "flow": "직원이 신고를 제출한다. 총무 담당자가 물품 반환 후 반환 완료로 처리한다. 직원은 신고 상세 화면에서 처리 상태를 확인한다.",
+      "screens": [
+        {
+          "id": null,
+          "screen_or_step": "분실 신고 입력 화면",
+          "displayed_information": "물품 이름과 분실 장소 입력란",
+          "input_fields": [
+            "물품 이름",
+            "분실 장소"
+          ],
+          "user_action": "직원이 값을 입력하고 신고 버튼을 누른다.",
+          "next_screen": "분실 신고 상세 화면",
+          "related_features": [
+            "FEAT-001"
+          ]
+        },
+        {
+          "id": null,
+          "screen_or_step": "분실 신고 상세 화면",
+          "displayed_information": "물품 이름, 분실 장소, 처리 상태",
+          "input_fields": [],
+          "user_action": "총무 담당자는 물품을 돌려준 뒤 반환 완료 버튼을 누른다.",
+          "next_screen": "분실 신고 상세 화면",
+          "related_features": [
+            "FEAT-002",
+            "FEAT-003"
+          ]
+        }
+      ],
+      "design_links": []
+    },
+    "policies": {
+      "eligibility_and_permissions": "로그인이 필수다. 직원은 본인 신고만 조회할 수 있다. 총무 담당자만 반환 완료로 처리할 수 있고 서버에서 역할을 확인한다.",
+      "behavior_and_state_changes": "신규 신고는 확인 중으로 저장한다. 확인 중에서 반환 완료로 변경할 수 있다. 반환 완료 상태는 다시 변경할 수 없다.",
+      "exceptions": [
+        {
+          "condition": "물품 이름 또는 분실 장소가 비어 있다.",
+          "system_response": "신고를 저장하지 않는다.",
+          "user_guidance": "비어 있는 항목을 입력하라고 안내한다.",
+          "recovery": "값을 입력한 뒤 다시 신고한다.",
+          "related_features": [
+            "FEAT-001"
+          ]
+        },
+        {
+          "condition": "직원이 다른 직원의 신고 상세 주소로 접근한다.",
+          "system_response": "조회를 거부하고 신고 내용을 표시하지 않는다.",
+          "user_guidance": "조회 권한이 없다고 안내한다.",
+          "recovery": "본인 신고를 선택해 다시 조회한다.",
+          "related_features": [
+            "FEAT-003"
+          ]
+        }
+      ],
+      "open_considerations": []
+    },
+    "data_rules": {
+      "fields": [
+        {
+          "name": "물품 이름",
+          "purpose": "분실 물품을 구별한다.",
+          "source": "직원 입력",
+          "format_and_structure": "문자열",
+          "required": true,
+          "related_features": [
+            "FEAT-001",
+            "FEAT-003"
+          ]
+        },
+        {
+          "name": "분실 장소",
+          "purpose": "물품을 잃어버린 위치를 확인한다.",
+          "source": "직원 입력",
+          "format_and_structure": "문자열",
+          "required": true,
+          "related_features": [
+            "FEAT-001",
+            "FEAT-003"
+          ]
+        },
+        {
+          "name": "신고자 계정 ID",
+          "purpose": "본인 신고 조회 권한을 확인한다.",
+          "source": "로그인한 서비스 계정",
+          "format_and_structure": "문자열",
+          "required": true,
+          "related_features": [
+            "FEAT-001",
+            "FEAT-003"
+          ]
+        },
+        {
+          "name": "처리 상태",
+          "purpose": "신고의 반환 여부를 확인한다.",
+          "source": "서버가 신고 접수와 반환 처리 결과를 기록한다.",
+          "format_and_structure": "확인 중 또는 반환 완료",
+          "required": true,
+          "related_features": [
+            "FEAT-001",
+            "FEAT-002",
+            "FEAT-003"
+          ]
+        },
+        {
+          "name": "반환 기록 시각",
+          "purpose": "반환 후 보관 기간을 계산한다.",
+          "source": "서버가 반환 완료로 처리한 시각을 기록한다.",
+          "format_and_structure": "날짜와 시각",
+          "required": null,
+          "related_features": [
+            "FEAT-002"
+          ]
+        }
+      ],
+      "storage_and_management": "반환 완료 신고는 반환 기록 시각부터 30일간 보관한 뒤 삭제한다. 확인 중인 신고는 자동 삭제 대상에서 제외한다.",
+      "input_validation": "물품 이름과 분실 장소의 앞뒤 공백을 제거하고 두 값이 모두 있는지 검사한다.\n반환 기록 시각: 반환 완료 시 필수",
+      "error_and_integrity_handling": "반환 완료 상태와 반환 기록 시각을 한 트랜잭션으로 저장한다. 저장에 실패하면 기존 상태와 시각을 유지한다."
+    },
+    "release_plan": {
+      "milestones": [
+        {
+          "stage": "총무팀 시범 운영",
+          "schedule": "개발 종료 후 5영업일 이내",
+          "owner": "총무지원팀",
+          "deliverable": "시범 운영용 웹서비스와 운영 안내서",
+          "completion_criteria": "신고 접수, 반환 처리, 역할별 조회 시나리오가 모두 통과한다."
+        },
+        {
+          "stage": "전사 공개",
+          "schedule": "시범 운영 완료 후 2주 이내",
+          "owner": "사내시스템팀",
+          "deliverable": "전 직원용 웹서비스와 이용 안내서",
+          "completion_criteria": "시범 운영에서 발견한 신고 저장 오류와 권한 오류를 해결하고 재검증한다."
+        }
+      ],
+      "pre_launch_checks": [
+        "빈 입력 저장 차단, 타인 신고 조회 차단, 반환 완료 재처리 차단을 확인한다."
+      ],
+      "post_launch_checks": [
+        "출시 4주 후 신고 상태 문의 건수를 집계한다."
+      ],
+      "glossary_and_references": [
+        {
+          "name": "반환 완료",
+          "definition": "총무 담당자가 물품을 신고 직원에게 돌려주고 반환 결과를 저장한 상태다.",
+          "url": null
+        }
+      ]
+    }
+  }
+}

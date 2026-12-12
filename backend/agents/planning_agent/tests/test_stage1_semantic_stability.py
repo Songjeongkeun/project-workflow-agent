@@ -1,4 +1,4 @@
-"""1단계 A-02~A-05의 교정 범위·조건부 필수·부분 검증 회귀 검사. API 호출 없음."""
+# 1단계 A-02~A-05의 교정 범위·조건부 필수·부분 검증 회귀 검사. API 호출 없음.
 import unittest
 from pathlib import Path
 from types import SimpleNamespace

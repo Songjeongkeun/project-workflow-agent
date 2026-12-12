@@ -1,4 +1,4 @@
-"""Official TXT registration policy and existing LLM extraction regression."""
+# 최초 분석 등록 동작을 검증한다.
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -47,8 +47,8 @@ def test_official_form_validation_only():
     assert validate_template(filled()) is None
 
 
+# 최초 등록 테스트에서 사용할 고정 모델 응답을 만든다.
 def model_draft():
-    """Scripted model response, never used by production extraction."""
     def field(path,value,quote,key=None):
         return StructuredField(path=path,local_key=key,value=value,quotes=[quote])
     F='release_scope.features.'
@@ -219,8 +219,8 @@ def test_registration_survives_model_failure_in_existing_ingestion(project,tmp_p
     assert len(project.input_path.read_text(encoding='utf-8').splitlines())==1
 
 
+# 모델 응답은 가짜 응답으로 주되 실제 추출·검증·저장 흐름을 실행한다.
 def test_successful_analysis_persistence_and_chat_route(project,tmp_path,monkeypatch):
-    """Simulate the graph boundary and model responses; use real extraction/validation/storage."""
     import sys
     doc=upload(tmp_path,filled())
     def invoke(processor,state,text,**kw):

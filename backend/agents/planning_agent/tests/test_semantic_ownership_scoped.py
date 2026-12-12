@@ -1,8 +1,4 @@
-"""Real recorded initial/failed recheck; explicitly simulated independent and final replies.
-
-No API or credentials are used. Tests exercise production coordinator, validator,
-scoped classification, and final review, not a replacement successful GPT run.
-"""
+# 의미 소유 범위 범위별 동작을 검증한다.
 from copy import deepcopy
 from collections import defaultdict
 from types import SimpleNamespace
@@ -17,8 +13,6 @@ from extraction.structured_initial import ingest_initial
 from tests.test_semantic_ownership_candidate import recorded
 
 
-# Exact criterion positions in the recorded first repair. Test-only simulated
-# semantic receipts, not a claim of a successful live model judgment.
 M = {23:[0,3,5],37:[2],44:[2],75:[2],76:[2],81:[1,2],87:[1,3],95:[4],96:[5],
      97:[2],98:[2],101:[6],102:[6],103:[6],105:[7],106:[7],107:[7],108:[7],
      111:[5],112:[5],113:[5],115:[4],116:[4],117:[4],118:[4],121:[5],122:[5],123:[5],
@@ -119,16 +113,12 @@ class Replay:
             rows.append(c)
         extra=[]
         if not scoped:
-            # Keep the independently discovered E0 condition from the recorded
-            # audit in the final review, with a current-candidate binding.
             saved=self.receipt.additional_conditions[0].model_copy(deep=True)
             saved.check.decision='covered'; saved.check.missing_feature_ids=[]
             saved.check.bindings=[CriterionBinding(feature_id='FEAT-001',criterion_index=11,
                 criterion_quote=doc['FEAT-001']['done_criteria'][11])]
             extra.append(saved)
             if self.mode=='new_missing':
-                # A real source condition not present in the candidate's done
-                # criteria: the screen transition, previously classified other.
                 fact=by_id['S78-F0']
                 assert not any('예약 내역 화면' in x for x in doc['FEAT-001']['done_criteria'])
                 extra.append(SupplementalCondition(source_ref=fact['source_ref'],
@@ -168,7 +158,7 @@ def test_scoped_reconciliation_preserves_source_identity_and_candidate_specific_
     assert len(scope_coverage[1]['source_conditions']) < len(f['completion']['facts'])
     assert set(scope_coverage[1]['candidate_requirements'])=={'release_scope'}
     assert scope_coverage[1]['source_text']==source.text
-    assert r.completion_auditor.reviews==original_reviews  # no partial full receipt
+    assert r.completion_auditor.reviews==original_reviews
     assert t.export(before.state)==original_doc
     inv=next(iter(r.completion_auditor.inventories.values()))
     assert [x for x in condition_records(inv) if x['fact_id'] not in ('S165-F0','S166-F0')]==[x for x in condition_records(next(iter(original.values()))) if x['fact_id'] not in ('S165-F0','S166-F0')]

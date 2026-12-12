@@ -78,6 +78,7 @@ def verification_next_action(state):
 def blocker_details(template,state):
     doc=template.export(state);h=handoff_status(template,state);names=feature_names(template,state)
     result=[]
+    # 인계 보류 이유와 다음 작업을 목록에 추가한다.
     def add(code,reason,next_action):
         result.append({'code':code,'reason':reason,'next_action':next_action})
     if state.initial_input_status == 'accepted' and state.initial_analysis_status != 'completed':
@@ -174,16 +175,19 @@ _FIELD_LABELS = {
 
 
 # 값이 있는 섹션 필드만 사용자용 표시 행으로 구성한다.
-def section_lines(title, value, *, names=None):
+def section_lines(title, value, *, names=None, input_validation=None):
     names=names or {}
     if value is None or value=='' or value==[] or value=={}:return []
     if isinstance(value,dict):
         lines=[]
         for k,v in value.items():
             if k=='id':continue
+            if k=='required' and v is None and 'purpose' in value:
+                from core.data_requirement_read import required_display
+                v=required_display(value, input_validation)
             if k=='related_features':v=[names.get(i,i) for i in v]
             if k=='origin':v={'explicit':'사용자 확정','approved':'제안 승인'}.get(v,v)
-            lines.extend(section_lines(_FIELD_LABELS.get(k,k),v,names=names))
+            lines.extend(section_lines(_FIELD_LABELS.get(k,k),v,names=names,input_validation=input_validation))
         return [title,*['  '+line for line in lines]] if lines else []
     if isinstance(value,list):
         if all(isinstance(v,dict) for v in value):
@@ -195,7 +199,10 @@ def section_lines(title, value, *, names=None):
                 
                 
                 detail={k:item for k,item in v.items() if k!=identity}
-                lines.extend(section_lines(str(i)+'. '+str(label),detail,names=names))
+                if 'purpose' in v and 'required' in v and v['required'] is None:
+                    from core.data_requirement_read import required_display
+                    detail['required'] = required_display(v, input_validation)
+                lines.extend(section_lines(str(i)+'. '+str(label),detail,names=names,input_validation=input_validation))
             return [title,*lines] if lines else []
         return [title+': '+', '.join(str(v) for v in value)]
     if type(value) is bool:value='예' if value else '아니요'
@@ -227,7 +234,7 @@ def requirements_message(template,state):
     ux=doc['user_experience']
     for k,title in [('flow','사용 흐름'),('screens','화면 구성'),('design_links','디자인 참고 링크')]:lines+=section_lines(title,ux[k],names=names)
     lines+=section_lines('기능 정책 및 예외',doc['policies'],names=names)
-    lines+=section_lines('데이터 항목',doc['data_rules']['fields'],names=names)
+    lines+=section_lines('데이터 항목',doc['data_rules']['fields'],names=names,input_validation=doc['data_rules']['input_validation'])
     for k,title in [('storage_and_management','보관 정책'),('input_validation','입력 검증'),('error_and_integrity_handling','무결성 정책')]:lines+=section_lines(title,doc['data_rules'][k],names=names)
     lines+=section_lines('출시 계획 및 검증',doc['release_plan'],names=names)
     return '\n'.join(lines)
@@ -285,6 +292,7 @@ def gpt_usage_limit_message(reason, *, retry_input_id=None):
     return f'현재 실행의 GPT {limit}에 도달했어요. {recovery}'
 
 
+# 변경 결과와 현재 검토 상태를 사용자에게 표시할 메시지로 구성한다.
 def result_message(template,before,result,command=None):
     state=result.state;changed=template.export(before)!=template.export(state)
     name=(command or '').split(' ',1)[0]
@@ -379,6 +387,7 @@ def artifact_rows(project,state):
     status=document_status(requirements)
     handoff=handoff_status(project.template,state)['status']
 
+    # 산출물의 실제 경로와 최신성 및 상태 정보를 만든다.
     def row(kind,path,available,*,current,status_value):
         resolved=path.resolve()
         return {'type':kind,'filename':resolved.name,'path':str(resolved),

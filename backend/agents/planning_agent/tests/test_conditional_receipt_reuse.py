@@ -1,4 +1,4 @@
-"""CONSISTENCY01 actual recorded responses; no live API or invented success receipts."""
+# 조건부 검토 기록 재사용 동작을 검증한다.
 from collections import defaultdict
 from copy import deepcopy
 import json
@@ -122,9 +122,6 @@ def test_real_accuracy_receipts_reuse_existing_proof(recorded,n):
 
 @pytest.mark.parametrize('n',[0,1])
 def test_actual_accuracy_call_accepts_recorded_receipt_first_attempt(recorded,n):
-    # The first accuracy response uses a different description/issue ID from
-    # the retried response. No subsequent adjudication for that first ID was
-    # recorded, so replay only its actual accuracy-call boundary here.
     f,s,t,_,candidate,draft,*_=recorded
     r,m,b,events=make_reviewer(recorded,accuracy=n)
     c=CoverageVerdict.model_validate(f['coverage'])
@@ -149,7 +146,7 @@ def test_full_review_replays_recorded_second_accuracy_and_actual_adjudication(re
     assert b.remaining==5
     assert not result.valid and len(result.issues)==46
     assert previous_id not in {issue_id(i) for i in result.issues}
-    assert result.issues[0].kind=='unsupported' # actual incorrect data link retained
+    assert result.issues[0].kind=='unsupported'
     assert len([i for i in result.issues if i._completion_gap])==45
     assert any(e=='structured_semantic_accuracy_conditional_proof' for e,d in events)
     entry=next(z for z in r.ledger if z['source_ref']==161)
@@ -173,7 +170,7 @@ def test_real_failed_rechecks_reuse_proof_but_keep_other_findings(recorded,n):
     assert first.status=='false_positive' and first.locations==[CoverageTarget(path=CRITERIA,item='R0005')]
     assert v.issue_checks[1:]==raw.issue_checks[1:] and v.change_checks==raw.change_checks and v.issues==raw.issues
     assert raw.model_dump(mode='json')==snapshot
-    assert not any(c['path']==REQUIRED for c in changes) # null->null never an applied correction
+    assert not any(c['path']==REQUIRED for c in changes)
     result=r.recheck(after,new,changes,prior.issues,**args)
     assert [p for p,_ in m.calls]==['inventory','completion','recheck'] and b.remaining==5
     assert not result.valid and all(issue_id(i)!=first.issue_id for i in result.issues)
@@ -197,7 +194,6 @@ def test_accuracy_invalid_receipts_not_waived(recorded,fault):
     elif fault=='confirmed_with_location': check.status='confirmed'
     result=accuracy_normalized(recorded,coverage=c,raw=v)
     assert result is v
-    # Wrong row could be a readable true value, but never normalized into this proof.
     if fault!='wrong_row': assert accuracy_errors(result,c,s.text,t,draft,candidate.state)
 
 

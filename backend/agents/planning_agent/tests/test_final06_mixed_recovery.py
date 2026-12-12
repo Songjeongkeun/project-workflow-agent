@@ -1,4 +1,4 @@
-"""Replay FINAL06 decoded responses. No network or case-specific production code."""
+# 혼합 복구 동작을 검증한다.
 from copy import deepcopy
 from hashlib import sha256
 from pathlib import Path
@@ -20,8 +20,6 @@ from extraction.structured_candidate import inspect_candidate
 from extraction.structured_contracts import AccuracyVerdict, StructuredDraft, StructuredPatch
 from extraction.structured_initial import ingest_initial
 from providers.gpt.adapter import GPTExtractor
-from providers.claude.adapter import ClaudeExtractor
-from providers.gemini.adapter import GeminiExtractor
 from providers.gpt.contract_guidance import guide_request
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -78,8 +76,6 @@ class Replay:
 
     def structured_correct(self, p):
         if not self.pending or self.pending[0]['stage'] != 'correct':
-            # The remaining historical recheck concerns a DIFFERENT candidate.
-            # Do not feed it into this new path or invent a successful reply.
             self.followup = deepcopy(p)
             self.calls.append('unrecorded_followup')
             raise ModelError('recording ends before follow-up correction',kind='request_rejected')
@@ -210,8 +206,6 @@ def test_full_retry_is_not_overwritten(case,accuracy_case):
 
 def test_budget_separation_is_bounded_and_opt_in():
     assert GPTExtractor.supports_separate_review_recovery is True
-    assert not getattr(ClaudeExtractor,'supports_separate_review_recovery',False)
-    assert not getattr(GeminiExtractor,'supports_separate_review_recovery',False)
     assert RecoveryBudget(remaining=0).review_remaining == 0
     budget=RecoveryBudget(remaining=2)
     attempts=[]

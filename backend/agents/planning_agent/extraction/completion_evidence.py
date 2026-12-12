@@ -1,11 +1,4 @@
-"""Independent semantic challenge of structurally valid completion bindings.
-
-Exact source/criterion references are necessary, not a proof of entailment.
-The managed providers therefore challenge the proposed evidence once, just
-before the candidate would otherwise be accepted. No lexical similarity rule
-or automatic edit is used. A disagreement is unresolved, not permission to
-change a requirement or to mark it covered.
-"""
+# 구조 검사를 통과한 완료 기준 연결도 실제 근거가 그 내용을 뒷받침하는지 별도로 검토한다.
 from __future__ import annotations
 
 from hashlib import sha256
@@ -17,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, StrictStr
 from core.model_runtime import ModelError, run_model_stage
 
 
+# 완료 기준 근거 연결에서 발견한 오류를 담는다.
 class CompletionBindingProblem(BaseModel):
     model_config = ConfigDict(extra='forbid')
     binding_id: StrictStr
@@ -24,6 +18,7 @@ class CompletionBindingProblem(BaseModel):
     reason: StrictStr
 
 
+# 완료 기준 근거 연결에 대한 검토 결과를 담는다.
 class CompletionBindingReview(BaseModel):
     model_config = ConfigDict(extra='forbid')
     supported_ids: list[StrictStr]
@@ -37,13 +32,8 @@ BINDING_REVIEW_PROMPT = '''작업: 최종 확정 직전의 완료 기준 근거�
 입력에 있는 모든 binding_id를 supported_ids와 problems 중 정확히 한 곳에 한 번만 반환한다. 문제가 없으면 problems=[]다. 원문 전체나 기준 전문을 응답에 반복하지 않는다.'''
 
 
+# 검증된 사실과 완료 기준을 기능별로 묶고, 중복 인용을 줄여 독립 검토 입력을 만든다.
 def binding_review_payload(source_text, segments, facts, checks, active):
-    """Catalog actual evidence only; deduplicate repeated facts/criterion text.
-
-    Called only after receipt_errors has validated all IDs, indices and quotes.
-    Group each fact's bindings by feature, as multiple criteria may jointly
-    establish one fact. Do not send the previous review's opinion or reason.
-    """
     by_fact = {f['fact_id']: f for f in facts}
     source_facts = {}
     features = {}
@@ -82,6 +72,7 @@ def binding_review_payload(source_text, segments, facts, checks, active):
     }
 
 
+# 독립 근거 검토가 요청한 연결을 빠짐없이 판정했는지 검사한다.
 def binding_review_errors(review, payload):
     expected = {row['binding_id'] for row in payload['bindings']}
     ids = [*review.supported_ids, *(p.binding_id for p in review.problems)]
@@ -96,6 +87,7 @@ def binding_review_errors(review, payload):
 STAGE = 'completion_binding_semantics'
 
 
+# 완료 기준 연결의 실제 의미를 독립 검토하고 결과를 반환한다.
 def verify_completion_bindings(model, payload, *, cache, budget, trace=None):
     if not payload['bindings']:
         return
@@ -105,8 +97,7 @@ def verify_completion_bindings(model, payload, *, cache, budget, trace=None):
                            kind='request_rejected', issues=['completion_binding_review_adapter_missing'])
         error.failed_stage = STAGE
         raise error
-    # Only identical source context, claims, feature metadata and actual bound
-    # criterion texts may reuse the independent verdict in this auditor.
+    # 원문 문맥, 주장, 기능 정보, 연결된 완료 기준의 실제 문구가 모두 같을 때만 독립 판정을 재사용한다.
     key = sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
     if key not in cache:
         if trace:
@@ -114,8 +105,7 @@ def verify_completion_bindings(model, payload, *, cache, budget, trace=None):
                   'fact_count': len(payload['source_facts']),
                   'criterion_count': sum(len(f['criteria']) for f in payload['feature_catalog']),
                   'payload_chars': len(json.dumps(payload, ensure_ascii=False, separators=(',', ':')))})
-        # At most one shared-budget retry for a malformed response. Semantic
-        # disagreements are valid answers and never trigger schema retries.
+        # 잘못된 응답 형식은 공유 예산 내에서 한 번까지만 재시도한다. 의미상 이견은 유효한 판정이다.
         reserve = max(0, budget.remaining - 1)
         cache[key] = run_model_stage(method, payload, CompletionBindingReview, STAGE,
                                      trace=trace, budget=budget,
@@ -124,9 +114,7 @@ def verify_completion_bindings(model, payload, *, cache, budget, trace=None):
     elif trace:
         trace('completion_binding_review_reused', {'binding_count': len(payload['bindings'])})
     verdict = cache[key]
-    # No authority to edit a candidate follows from a disagreement. Preserve
-    # the existing caller's failed-final-review policy; stop rather than start
-    # another unrelated correction/retry loop.
+    # 이견이 생겨도 후보를 수정할 권한은 생기지 않는다. 기존 최종 검토 실패 흐름에 따라 멈춘다.
     if verdict.problems:
         by_id = {row['binding_id']: row for row in payload['bindings']}
         details = [{**by_id[p.binding_id], 'status': p.status, 'reason': p.reason}

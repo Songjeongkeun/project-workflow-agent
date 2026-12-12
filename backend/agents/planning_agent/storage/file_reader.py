@@ -9,7 +9,7 @@ from pathlib import Path
 SUPPORTED_SUFFIXES = {'.txt'}
 
 
-# `DocumentInput`의 text · name · raw · evidence_offset · review_notes 필드와 검증 계약을 정의한다.
+# 등록한 문서의 텍스트와 원본 및 근거 위치를 담는다.
 @dataclass(frozen=True)
 class DocumentInput:
     text: str

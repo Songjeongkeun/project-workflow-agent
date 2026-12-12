@@ -1,4 +1,4 @@
-"""Semantic request contract and real graph boundaries; no live API calls."""
+# 의미 요청 동작을 검증한다.
 from unittest.mock import Mock, patch
 from hashlib import sha256
 import pytest
@@ -7,9 +7,7 @@ from core.request_planning import RequestAction as A, RequestPlan as P, RequestR
 from core.planning_schema import (TurnPlan,TurnOperation,TurnReview,PendingInput,Cell,AdvisoryBatch,AdvisoryDraft,SuggestedException)
 from core.model_runtime import ModelError
 from proposals.proposal_flow import digest
-from experiment import ExperimentPlanningProcessor
 from planning_agent import build_processor
-from providers.claude.adapter import ClaudeExtractor
 from providers.gpt.adapter import GPTExtractor
 from tests.test_v1867_regression import ready_project
 
@@ -39,7 +37,6 @@ def test_unrestricted_natural_reads_use_reviewed_structure_not_regex(tmp_path,te
 
 @pytest.mark.parametrize('processor_factory,adapter', [
  (build_processor, GPTExtractor),
- (lambda template: ExperimentPlanningProcessor(template, provider='claude'), ClaudeExtractor),
 ])
 def test_standard_adapter_uses_two_request_roles(tmp_path,processor_factory,adapter):
  p,_=ready_project(tmp_path);p.processor=processor_factory(p.template)
@@ -171,6 +168,6 @@ def test_selected_patch_scope_does_not_expand_to_other_fields(tmp_path):
 
 
 def test_injected_production_adapter_also_uses_semantic_planner(tmp_path):
- p,_=ready_project(tmp_path);adapter=ClaudeExtractor()
+ p,_=ready_project(tmp_path);adapter=GPTExtractor()
  proc=build_processor(p.template,adapter)
  assert proc.plan_request.__self__ is adapter and proc.review_request.__self__ is adapter

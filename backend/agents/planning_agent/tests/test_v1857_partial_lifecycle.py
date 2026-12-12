@@ -1,4 +1,4 @@
-"""18.57 offline regression: durable item decisions and bounded recovery."""
+# 부분 처리 흐름 동작을 검증한다.
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -112,14 +112,12 @@ def test_real_candidate_selective_repair_preserves_other_features():
     replay=regeneration_replay()
     captured=AdvisoryDraft.model_validate(replay['candidate'])
     verdict=CompletionReview.model_validate(replay['verdict'])
-    # The model's corrected answer is simulated, not a live semantic verdict.
     corrected=captured.model_copy(deep=True)
     conflict=verdict.conflicts[0]
     target=next(c for c in corrected.completion if c.feature_id==conflict.feature_id)
     target.criteria[conflict.criterion_index]='확정된 입력 검증, 권한, 중복 방지와 예약 가능 조건을 모두 충족한 경우에만 신청이 정상 접수된다.'
     other=next(c for c in corrected.completion if c.feature_id!=conflict.feature_id)
     other.criteria=['unrelated changed content']
-    # Recreate old regeneration path, rather than the new migration path.
     before=t.export(s); r=TurnResult(state=s)
     model=Mock(side_effect=[ModelError('grammar',kind='provider_schema_complexity'),captured,corrected])
     reviewer=Mock(side_effect=[verdict,CompletionReview(conflicts=[])])

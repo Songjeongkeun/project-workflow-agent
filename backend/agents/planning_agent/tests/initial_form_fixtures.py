@@ -1,4 +1,4 @@
-"""기존 기록 응답의 원문/근거를 유지하면서 실제 최초 TXT 양식에 넣는 회귀 테스트 도우미."""
+# 기존 기록 응답의 원문/근거를 유지하면서 실제 최초 TXT 양식에 넣는 회귀 테스트 도우미.
 from pathlib import Path
 
 from core.planning_logic import review_segments

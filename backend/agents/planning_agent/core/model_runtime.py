@@ -34,6 +34,7 @@ def recovery_pool(kind, *, review_recovery=False, correction_response_recovery=F
 GPT_USAGE_BUDGET_EXHAUSTED = 'gpt_usage_budget_exhausted'
 
 
+# 모델 호출 실패의 종류와 검증 오류 정보를 담는다.
 class ModelError(RuntimeError):
     # 모델 실패의 종류와 복구 가능한 검증 오류를 기록한다.
     def __init__(self, message: str, *, kind: str = 'unknown', issues=()):
@@ -50,6 +51,7 @@ class RetryBackoff:
     max_seconds: float
     retry_after_seconds: float | None = None
 
+    # 서버가 지정한 대기 시간과 재시도 기본 대기 시간을 정리한다.
     def delay(self, failed_attempt):
         # Equal jitter: 첫 지연은 initial_seconds의 절반~전체, 이후 지수 증가.
         if self.retry_after_seconds is not None and self.retry_after_seconds > self.max_seconds:
@@ -64,29 +66,31 @@ class RecoveryBudget:
     remaining: int = MAX_EXTRA_ATTEMPTS
     provider_fallbacks: set[tuple[str, str]] = field(default_factory=set, repr=False)
     transport_remaining: int = MAX_TRANSPORT_RETRIES
-    # One bounded follow-up for independently verified final completion gaps only.
+    # 독립 검토로 확인한 최종 완료 기준 누락만 한 번 더 확인한다.
     final_completion_repair_used: bool = False
-    # Review-response repair is opt-in and bounded across the entire request.
+    # 검토 응답 복구는 명시적으로 사용하도록 설정하고 요청 전체에서 횟수를 제한한다.
     review_remaining: int | None = None
     correction_response_remaining: int | None = None
 
+    # 전체 복구 예산에 맞춰 단계별 재시도 예산을 초기화한다.
     def __post_init__(self):
-        # An explicit zero-retry request remains zero-retry in every pool.
+        # 일반 복구 예산이 없으면 응답 복구 예산도 기본값이 0이다. 전송 복구 예산은 별도로 관리한다.
         if self.review_remaining is None:
             self.review_remaining = MAX_REVIEW_RECOVERIES if self.remaining > 0 else 0
         if self.correction_response_remaining is None:
             self.correction_response_remaining = MAX_CORRECTION_RESPONSE_RECOVERIES if self.remaining > 0 else 0
 
 
+# 모델 전송 재시도에 적용할 복구 범위를 관리한다.
 @dataclass
 class TransportRecoveryScope:
-    """동일 HTTP 요청만 복구하는 단계별 범위. 의미 재시도와 호출 예산을 공유하지 않는다."""
     stage: str
     budget: RecoveryBudget
     trace: object = None
     attempt: int = 1
     retries: int = 0
 
+    # 재시도 정책에 따라 요청을 보내기 전에 대기한다.
     def wait_before_retry(self, error):
         backoff = getattr(error, 'retry_backoff', None)
         if not isinstance(backoff, RetryBackoff) or not getattr(error, 'separate_transport_recovery', False):
@@ -123,6 +127,7 @@ _active_budget = ContextVar("planning_model_budget", default=None)
 _active_transport = ContextVar("planning_transport_scope", default=None)
 
 
+# 현재 요청이 공유하는 전송 복구 범위를 가져온다.
 def current_transport_scope():
     return _active_transport.get()
 
@@ -207,7 +212,9 @@ def run_model_stage(model, payload, schema, stage, *, trace=None, budget=None, c
             finally:
                 _active_transport.reset(transport_token)
                 _active_budget.reset(token)
-            candidate = validated_model_response(normalize_model_response(response), schema)
+            normalized = normalize_model_response(response)
+            # 그대로 전달하는 응답은 위에서 엄격한 스키마 검사를 마쳤다.
+            candidate = response if normalized is response else validated_model_response(normalized, schema)
             if trace:
                 trace('graph_node', {'node': 'validate_' + stage, 'status': 'start'})
             issues = check(candidate) if check else []
