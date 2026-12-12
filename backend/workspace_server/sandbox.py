@@ -74,8 +74,8 @@ def run(root: Path, project_id: int, args: list[str]) -> dict:
 # ---- 배포 전 docker-compose.yml 검사 ----
 
 # 이 중 하나라도 있으면 컨테이너가 서버 자체를 다룰 수 있다
-BAD_SERVICE_KEYS = ("privileged", "network_mode", "pid", "ipc", "userns_mode",
-                    "cap_add", "devices", "security_opt", "cgroup_parent")
+BAD_SERVICE_KEYS = ("privileged", "network_mode", "pid", "ipc", "userns_mode", "uts", "cgroup",
+                    "cap_add", "devices", "device_cgroup_rules", "security_opt", "cgroup_parent")
 
 
 def compose_problems(cfg: dict, folder: Path, port: int) -> list[str]:

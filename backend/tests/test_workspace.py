@@ -261,6 +261,11 @@ def test_compose_check_blocks_host_access(tmp_path):
     # privileged, 서버 / 붙이기, 저장소 밖 빌드, 다른 포트, driver_opts 우회
     assert len(sandbox.compose_problems(bad, tmp_path, 9003)) == 5
 
+    # 장치 접근 규칙, 서버의 cgroup·호스트 이름 공유
+    bad = {"services": {"web": {"build": {"context": str(tmp_path)},
+                                "device_cgroup_rules": ["b 8:* rmw"], "cgroup": "host", "uts": "host"}}}
+    assert sandbox.compose_problems(bad, tmp_path, 9003) == ["web.uts", "web.cgroup", "web.device_cgroup_rules"]
+
 
 def test_compose_check_blocks_server_files(tmp_path):
     """서버 파일(.env 등)을 환경 변수·secret·빌드 재료로 끌어오는 설정을 거부한다."""
