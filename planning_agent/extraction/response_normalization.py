@@ -179,6 +179,15 @@ def normalize_turn_review(review, template, before, candidate, aliases=None):
     result.reviewed_targets=unique(keys)
     for receipt in result.field_reviews:
         receipt.target.item=canonical_item(receipt.target.path,receipt.target.item)
+        # 내보낸 빈 목록([])과 내부에서 명시적으로 제거된 목록(None)은 같은
+        # 삭제 결과를 나타낸다. 항목별 삭제 근거 검사는 field_audit가 그대로 수행한다.
+        key = Target(path=receipt.target.path, item=receipt.target.item).key()
+        prior = before.cells.get(key)
+        if (receipt.status == 'cleared' and receipt.value == []
+                and template.fields.get(receipt.target.path) == 'list'
+                and prior is not None and isinstance(prior.value, list)
+                and key not in candidate.cells):
+            receipt.value = None
         if not receipt.items and not isinstance(receipt.value,list):
             receipt.value=canonical_value(receipt.target.path,receipt.target.item,receipt.value)
         elif template.fields.get(receipt.target.path)=='text' and not receipt.items:
@@ -187,9 +196,122 @@ def normalize_turn_review(review, template, before, candidate, aliases=None):
         audit.item=canonical_item('data_rules.fields.name',audit.item)
         for check in audit.checks:
             check.value=canonical_value('data_rules.fields.'+check.field,audit.item,check.value)
+            # 조건부 필수의 근거는 기존 purpose 또는 명시 이름을 가진 입력 검증 규칙에 있다.
+            # 변경되지 않은 조건을 인용한 null 영수증만 내부 감사 계약으로 정규화한다.
+            if check.field == 'required':
+                _normalize_preserved_conditional_required(check, audit.item, before, candidate)
     result.field_reviews=unique_models(result.field_reviews)
     result.data_reviews=unique_models(result.data_reviews)
     return result
+
+# 기존 조건부 필수 규칙과 필수 여부 값이 충돌하지 않도록 정리한다.
+def _normalize_preserved_conditional_required(check, item, before, candidate):
+    from core.data_requirement_read import conditional_statements, named_conditional_lines
+    from core.planning_logic import locate
+    import re
+
+    if (check.status not in ('not_stated', 'stated') or check.value is not None
+            or check.source_refs or not check.quotes):
+        return
+    required_key = f'data_rules.fields.required@{item}'
+    old_required, new_required = before.cells.get(required_key), candidate.cells.get(required_key)
+    if old_required != new_required or (new_required and new_required.value is not None):
+        return
+    old_row, new_row = before.rows.get(item), candidate.rows.get(item)
+    if not old_row or not new_row or old_row.label != new_row.label:
+        return
+    sources = []
+    purpose_key = f'data_rules.fields.purpose@{item}'
+    old_purpose = before.cells.get(purpose_key)
+    if old_purpose and old_purpose == candidate.cells.get(purpose_key):
+        sources.append((conditional_statements({'required': None, 'purpose': old_purpose.value}), old_purpose.evidence, False))
+    old_policy, new_policy = before.cells.get('data_rules.input_validation'), candidate.cells.get('data_rules.input_validation')
+    if old_policy and new_policy:
+        old_lines = named_conditional_lines(old_row.label, old_policy.value)
+        new_lines = named_conditional_lines(new_row.label, new_policy.value)
+        if old_lines and old_lines == new_lines:
+            conditions = conditional_statements({'required': None, 'name': old_row.label}, '\n'.join(old_lines))
+            sources.append((conditions, old_policy.evidence, True))
+    for quote in check.quotes:
+        body = re.sub(r'^\s*필수\s*여부\s*[:：]\s*', '', quote).strip().rstrip('.。')
+        if body.startswith(old_row.label + ':'):
+            body = body[len(old_row.label)+1:].strip()
+        if not any(any(' '.join(body.split()) == ' '.join(condition.split()) for _, condition in conditions)
+                   and any(ref.start >= 0 and ref.end-ref.start == len(ref.quote)
+                           and (locate(ref.quote, quote) is not None or (named and locate(ref.quote, body) is not None
+                                and (locate(ref.quote, old_row.label) is not None
+                                     or locate(ref.quote, '필수 여부: '+body) is not None)))
+                           for ref in evidence) for conditions, evidence, named in sources):
+            return
+    check.status = 'not_stated'
+    check.quotes = []
+
+
+# 숫자 하나만 바꾸는 정확한 부분 교체를 식별한다. 다른 문장/조건 변경은 허용하지 않는다.
+def numeric_fragment_change(op, before):
+    import re
+    from core.planning_schema import Target
+    from core.planning_logic import replace_text_fragment, Rejected
+
+    if op.action != 'replace' or not op.previous_text or not isinstance(op.value, str):
+        return None
+    old = before.cells.get(Target(path=op.path, item=op.item).key())
+    if not old or not isinstance(old.value, str):
+        return None
+    try:
+        revised = replace_text_fragment(old.value, op.previous_text, op.value)
+    except Rejected:
+        return None
+    pattern = r'\d+(?:[.,]\d+)*'
+    old_numbers = re.findall(pattern, old.value)
+    new_numbers = re.findall(pattern, revised)
+    if (len(old_numbers) != len(new_numbers)
+            or re.split(pattern, old.value) != re.split(pattern, revised)):
+        return None
+    changes = [(a, b) for a, b in zip(old_numbers, new_numbers) if a != b]
+    return changes[0] if len(changes) == 1 else None
+
+
+# 명시적인 사용자 확인 답변이 해당 숫자 변경의 근거인지 확인한다.
+def confirmed_numeric_support(op, anchor_op, before, text):
+    import re
+    from core.planning_logic import locate, replace_text_fragment, Rejected
+    from core.planning_schema import Target
+
+    change = numeric_fragment_change(anchor_op, before)
+    if not change or numeric_fragment_change(op, before) != change:
+        return False
+    row = before.rows.get(anchor_op.item or '')
+    if not row or not locate(text, row.label):
+        return False
+    if not re.search(r'변경|수정|정정|바꾸|바꿔|늘려|줄여|높여|낮춰|조정|change|replace|update', text, re.I):
+        return False
+    new_number = change[1]
+    if not any(locate(quote, new_number) is not None for quote in op.quotes):
+        return False
+    if not any(locate(quote, new_number) is not None and locate(quote, row.label) is not None
+               for quote in anchor_op.quotes):
+        return False
+    if op.item == anchor_op.item:
+        return True
+    # 다른 행의 우연히 같은 숫자는 변경하지 않는다. 공통 정책의 같은 줄에
+    # 실제 대상 이름과 변경값이 존재할 때만 종속 변경을 허용한다.
+    if op.item is not None:
+        return False
+    old = before.cells.get(Target(path=op.path).key())
+    if not old or not isinstance(old.value, str):
+        return False
+    try:
+        revised = replace_text_fragment(old.value, op.previous_text, op.value)
+    except Rejected:
+        return False
+    old_lines, new_lines = old.value.splitlines(), revised.splitlines()
+    if len(old_lines) != len(new_lines):
+        return False
+    changed_lines = [(a, b) for a, b in zip(old_lines, new_lines) if a != b]
+    return (len(changed_lines) == 1 and locate(changed_lines[0][0], row.label) is not None
+            and locate(changed_lines[0][1], row.label) is not None)
+
 
 # 질문 답변에 따라 추가로 생성된 작업을 안전한 형태로 만듦. 기존 내용의 무단 교체/삭제는 차단
 # 추가 근거 작업을 기존 변경 작업 계약에 맞게 정리한다.

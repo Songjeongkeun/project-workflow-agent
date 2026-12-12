@@ -1,4 +1,5 @@
-"""최초 TXT의 파일 및 양식만 검사한다. 요구사항 추출은 기존 Agent가 담당한다."""
+# 공식 TXT의 양식과 입력 위치를 검사한다.
+from dataclasses import dataclass
 from pathlib import Path
 import re
 
@@ -13,12 +14,13 @@ _FIELD = re.compile(r'^([^:：\[\]\r\n]+?)\s*[:：](.*)$')
 _UNKNOWN_LABEL = re.compile(r'^[가-힣][가-힣 \t·/()0-9_-]{0,32}\s*[:：](?:[ \t]+|$)')
 
 
+# 공식 입력 양식의 구조가 올바르지 않을 때 사용하는 오류다.
 class TemplateFormatError(ValueError):
-    """사용자가 수정할 수 있는 최초 양식 오류."""
+    pass
 
 
+# 공식 입력 양식에서 검증에 사용할 항목 구조를 읽는다.
 def _form_spec():
-    """공식 TXT 자체에서 제목, 섹션 및 필드 순서를 읽는다. 값/JSON 매핑은 하지 않는다."""
     title, *lines = _TEMPLATE_PATH.read_text(encoding='utf-8-sig').strip().splitlines()
     sections = {}
     blocks = None
@@ -44,8 +46,35 @@ def _form_spec():
     return title, sections
 
 
-def validate_template(text: str) -> None:
-    """제목, 섹션, 레이블 순서와 반복 블록만 검사. 입력값의 의미는 검사하지 않는다."""
+# 원문 항목의 이름과 값이 위치한 범위를 담는다.
+@dataclass(frozen=True)
+class FormField:
+    section: str
+    block: int
+    occurrence: int
+    label: str
+    line: int
+    start: int
+    value_start: int
+    inline_end: int
+    end: int
+    followed: bool
+
+    # 항목의 원문 값 전체를 가져온다.
+    def raw(self, text: str) -> str:
+        return text[self.value_start:self.end]
+
+    # 항목명과 같은 줄에 작성한 값을 가져온다.
+    def inline(self, text: str) -> str:
+        return text[self.value_start:self.inline_end].strip()
+
+    # 항목명 다음 줄에 이어서 작성한 값을 가져온다.
+    def continuation(self, text: str) -> list[str]:
+        return [line.strip() for line in text[self.inline_end:self.end].splitlines() if line.strip()]
+
+
+# 공식 양식의 구역과 항목을 실제 원문 위치와 연결한다.
+def scan_template(text: str) -> tuple[FormField, ...]:
     if not isinstance(text, str) or not text.strip() or '\x00' in text:
         raise TemplateFormatError('읽을 수 있는 TXT 내용이 없어요.')
     title, sections = _form_spec()
@@ -54,57 +83,82 @@ def validate_template(text: str) -> None:
     seen = []
     fields = {}
     current = None
-    active = False
-    lines = text.strip().splitlines()
+    active = None
+    trimmed = text.strip()
+    offset = len(text) - len(text.lstrip())
+    lines = trimmed.splitlines(keepends=True)
     if lines[0].strip() != title:
         raise TemplateFormatError(f'첫 제목은 "{title}"여야 해요.')
-    for number, line in enumerate(lines[1:], 2):
+    offset += len(lines[0])
+    # 레이블 경계가 나타날 때만 직전 본문을 닫는다. 본문의 들여쓰기와 줄바꿈은 보존한다.
+    def close(end, followed):
+        nonlocal active
+        if active is not None:
+            active.extend((end, followed))
+            active = None
+
+    for number, raw in enumerate(lines[1:], 2):
+        start = offset
+        offset += len(raw)
+        line = raw.rstrip('\r\n\v\f\x1c\x1d\x1e\x85\u2028\u2029')
         stripped = line.strip()
         if not stripped:
             continue
         if not line[0].isspace() and stripped in sections:
             if len(seen) >= len(headers) or stripped != headers[len(seen)]:
                 raise TemplateFormatError(f'{number}행: 섹션 순서 또는 중복을 확인해 주세요.')
+            close(start, True)
             current = stripped
             seen.append(current)
             fields[current] = []
-            active = False
             continue
         match = _FIELD.fullmatch(line) if not line[0].isspace() else None
         label = match.group(1).strip() if match else None
         if label in labels:
             if current is None:
                 raise TemplateFormatError(f'{number}행: 섹션 앞에 필드를 작성할 수 없어요.')
-            fields[current].append((label, number))
-            active = True
+            close(start, True)
+            active = [label, number, start, start + match.start(2), start + len(line)]
+            fields[current].append(active)
         elif not line[0].isspace() and re.fullmatch(r'\[\d{2}(?:\s+[^\]]+)?\]', stripped):
             raise TemplateFormatError(f'{number}행: 공식 양식에 없는 섹션이에요.')
-        elif not active:
+        elif active is None:
             raise TemplateFormatError(f'{number}행: 필드 이름 뒤에 내용을 작성해 주세요.')
         elif not line[0].isspace() and _UNKNOWN_LABEL.match(line):
             raise TemplateFormatError(f'{number}행: 공식 양식에 없는 필드예요. 본문이라면 들여쓰기해 주세요.')
+    close(offset, False)
     if seen != headers:
         raise TemplateFormatError('누락된 섹션: ' + ', '.join(headers[len(seen):]))
+    result = []
     for section, blocks in sections.items():
         actual = fields[section]
         index = 0
-        for block in blocks:
+        for block_index, block in enumerate(blocks):
+            occurrence = 0
             while True:
                 for label in block:
                     if index == len(actual):
                         raise TemplateFormatError(f'{section}의 "{label}:" 항목이 누락됐어요.')
-                    found, number = actual[index]
+                    found, number, *positions = actual[index]
                     if found != label:
                         raise TemplateFormatError(f'{number}행: "{label}:" 항목의 순서나 누락·중복을 확인해 주세요.')
+                    result.append(FormField(section, block_index, occurrence, found, number, *positions))
                     index += 1
                 if block[0] not in _REPEAT_STARTS or index == len(actual) or actual[index][0] != block[0]:
                     break
+                occurrence += 1
         if index != len(actual):
             raise TemplateFormatError(f'{actual[index][1]}행: 중복되거나 위치가 잘못된 필드예요.')
+    return tuple(result)
 
 
+# 입력 TXT가 요구하는 양식 구조를 갖췄는지 검증한다.
+def validate_template(text: str) -> None:
+    scan_template(text)
+
+
+# 최초 입력 문서가 공식 양식의 등록 조건을 만족하는지 확인한다.
 def validate_initial_document(document: DocumentInput) -> None:
-    """실제 TXT와 원문 좌표를 검증하고 공식 양식 여부만 판단한다."""
     if not isinstance(document, DocumentInput):
         raise TemplateFormatError('최초 요구사항은 실제 TXT 파일로 등록해 주세요.')
     if not document.name or Path(document.name).suffix.lower() != '.txt':
@@ -121,43 +175,28 @@ def validate_initial_document(document: DocumentInput) -> None:
 # 검증을 마친 최초 TXT에서 기능별로 명시된 완료 기준을 읽는다.
 def feature_completion_blocks(text: str) -> dict[str, list[str]]:
     try:
-        validate_template(text)
-        _, sections = _form_spec()
+        fields = scan_template(text)
     except (ValueError, OSError):
         return {}
-    labels = {label for blocks in sections.values() for block in blocks for label in block}
     blocks = {}
     feature = None
-    in_criteria = False
-    inline = False
-    for line in text.strip().splitlines()[1:]:
-        value = line.strip()
-        if not value:
+    for field in fields:
+        if field.section != '[03 주요 기능 및 출시 범위]':
             continue
-        if not line[0].isspace() and value in sections:
-            feature = None
-            in_criteria = False
-            continue
-        field = _FIELD.fullmatch(line) if not line[0].isspace() else None
-        label = field[1].strip() if field else None
-        if label in labels:
-            in_criteria = label == '완료 기준' and feature is not None
-            if label == '기능명':
-                feature = field[2].strip()
-                if not feature or feature in blocks:
-                    return {}
-                blocks[feature] = []
-            elif in_criteria:
-                criterion = field[2].strip()
-                inline = bool(criterion)
-                if inline:
-                    blocks[feature].append(criterion)
-            continue
-        if in_criteria:
-            bullet = re.fullmatch(r'(?:[-*•]|[0-9]+[.)])\s+(.+)', value)
-            if inline or not bullet:
+        if field.label == '기능명':
+            feature = field.inline(text)
+            if not feature or feature in blocks:
                 return {}
-            blocks[feature].append(bullet[1].strip())
+            blocks[feature] = []
+        elif field.label == '완료 기준' and feature is not None:
+            criterion = field.inline(text)
+            if criterion:
+                blocks[feature].append(criterion)
+            for value in field.continuation(text):
+                bullet = re.fullmatch(r'(?:[-*•]|[0-9]+[.)])\s+(.+)', value)
+                if criterion or not bullet:
+                    return {}
+                blocks[feature].append(bullet[1].strip())
     if any(not values or len(set(values)) != len(values) for values in blocks.values()):
         return {}
     return blocks
@@ -180,32 +219,16 @@ def inline_initial_fields(text: str) -> dict[str, str]:
         '[06 데이터 요소 및 처리 규칙]': {'저장 및 관리 규칙'},
     }
     try:
-        validate_template(text)
-        _, sections = _form_spec()
+        fields = scan_template(text)
     except (ValueError, OSError):
         return {}
-    labels = {label for blocks in sections.values() for block in blocks for label in block}
-    lines = [line for line in text.splitlines() if line.strip()]
-    section = None
-    result = {}
-    for line, following in zip(lines, lines[1:]):
-        if not line[0].isspace() and line.strip() in sections:
-            section = line.strip()
-        if section not in selected or line[0].isspace():
-            continue
-        match = _FIELD.fullmatch(line)
-        if not match or match[1].strip() not in selected[section] or following[0].isspace():
-            continue
-        next_field = _FIELD.fullmatch(following)
-        if following.strip() in sections or (next_field and next_field[1].strip() in labels):
-            value = match[2].strip()
-            if value:
-                result[match[1].strip()] = value
-    return result
+    return {field.label: field.inline(text) for field in fields
+            if field.label in selected.get(field.section, ()) and field.followed
+            and not field.continuation(text) and field.inline(text)}
 
 
+# 양식 제목과 항목 같은 구조 부분의 원문 위치를 찾는다.
 def structural_source_refs(text: str, segments: list[str], *, label_only=False) -> set[int]:
-    """검증된 전체 양식에서 값이 없는 구조 표기만 찾는다. 원문/번호/값은 변경하지 않는다."""
     from core.planning_logic import review_segments
 
     try:
@@ -223,6 +246,7 @@ def structural_source_refs(text: str, segments: list[str], *, label_only=False) 
     if [part for parts in by_line for part in parts] != segments:
         return set()
 
+    # 해당 줄이 공식 양식의 구역이나 항목 경계인지 검사한다.
     def boundary(line):
         if not line or line[0].isspace():
             return False
@@ -256,8 +280,8 @@ def structural_source_refs(text: str, segments: list[str], *, label_only=False) 
     return result
 
 
+# 양식의 구조 부분을 원문 검토 번호와 연결한다.
 def indexed_structural_refs(payload: dict, *, label_only=False) -> set[int]:
-    """검토 입력의 원문 번호와 실제 전체 양식이 일치하는 경우에만 구조 번호를 반환한다."""
     from core.planning_logic import review_segments
 
     source = payload.get('source_text')

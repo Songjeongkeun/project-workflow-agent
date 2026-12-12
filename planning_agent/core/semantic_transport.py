@@ -68,38 +68,50 @@ SOURCE_INSTRUCTION = (
 )
 
 
+# 원문 구간과 공백을 정확히 복원한다. 원문은 축약하거나 재서술하지 않는다.
+def restore_partitioned_source(body, gaps):
+    segments = body['source_segments']
+    return gaps[0] + ''.join(row['text'] + gap for row, gap in zip(segments, gaps[1:], strict=True))
+
+
 # 전송 형식에서 원문과 기존 의미 검토용 값 참조를 정확하게 복원한다.
 def expand_recheck_source(wire):
     restored = expand_shared_values(wire['payload'], wire['shared_values']) if wire['shared_values'] else deepcopy(wire['payload'])
-    gaps = wire['source_gaps']
-    segments = restored['source_segments']
-    restored['source_text'] = gaps[0] + ''.join(row['text'] + gap for row, gap in zip(segments, gaps[1:], strict=True))
+    restored['source_text'] = restore_partitioned_source(restored, wire['source_gaps'])
     return restored
 
 
-# 번호가 붙은 원문 구간이 완전할 때 중복 전송을 줄인다.
-def compact_recheck_source(payload, wire, instruction):
+# 모든 번호/구간이 실제 원문과 일치할 때만 공백 목록을 만든다.
+def source_partition_gaps(payload):
     from core.planning_logic import review_segments
 
     source = payload.get('source_text')
     segments = payload.get('source_segments')
-    if (payload.get('review_phase') != 'recheck' or payload.get('recovery_feedback')
-            or 'transport_format' in payload or not isinstance(source, str)
-            or not isinstance(segments, list) or not segments
+    if (not isinstance(source, str) or not isinstance(segments, list) or not segments
             or segments != [{'index': i, 'text': text} for i, text in enumerate(review_segments(source))]):
-        return wire, instruction
-
+        return None
     gaps = []
     cursor = 0
     for row in segments:
         start = source.find(row['text'], cursor)
         if start < 0 or source[cursor:start].strip():
-            return wire, instruction
+            return None
         gaps.append(source[cursor:start])
         cursor = start + len(row['text'])
     if source[cursor:].strip():
-        return wire, instruction
+        return None
     gaps.append(source[cursor:])
+    return gaps
+
+
+# 번호가 붙은 원문 구간이 완전할 때 중복 전송을 줄인다.
+def compact_recheck_source(payload, wire, instruction):
+    if (payload.get('review_phase') != 'recheck' or payload.get('recovery_feedback')
+            or 'transport_format' in payload):
+        return wire, instruction
+    gaps = source_partition_gaps(payload)
+    if gaps is None:
+        return wire, instruction
 
     shared = wire is not payload and wire.get('transport_format') == FORMAT
     body = dict(wire['payload'] if shared else payload)

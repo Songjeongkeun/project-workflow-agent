@@ -8,7 +8,6 @@ import pytest
 
 from core.model_runtime import ModelError, RecoveryBudget, run_model_stage
 from core.planning_schema import ProjectState, Template
-from experiment import ExperimentPlanningProcessor
 from main import Project, main, parse_args
 from planning_agent import PlanningProcessor, build_processor
 from providers.factory import create_extractor
@@ -27,7 +26,7 @@ def template():
 
 
 @pytest.mark.parametrize('provider', ['claude', 'gemini', 'unknown', 'gpt'])
-def test_operating_builders_ignore_provider_and_model_environment(template, monkeypatch, provider):
+def test_operating_builders_ignore_provider_environment_and_honor_model(template, monkeypatch, provider):
     monkeypatch.setenv('LLM_PROVIDER', provider)
     monkeypatch.setenv('GPT_MODEL', 'gpt-6-sol')
     monkeypatch.setenv('GPT_REASONING_EFFORT', 'low')
@@ -37,7 +36,7 @@ def test_operating_builders_ignore_provider_and_model_environment(template, monk
                 lambda: build_processor(template, provider='openai').model)
     for build in builders:
         settings = build().runtime.settings
-        assert settings.select() == settings.select(review=True) == DEFAULT_MODEL
+        assert settings.select() == settings.select(review=True) == 'gpt-6-sol'
         assert (settings.reasoning_effort, settings.schema_mode) == ('low', 'guided')
 
 
@@ -46,11 +45,11 @@ def test_explicit_operating_provider_is_rejected_before_creation(template, provi
     with pytest.raises(SystemExit) as error:
         parse_args(['--provider', provider])
     assert error.value.code == 2
-    with pytest.raises(ModelError, match='experiment.py'):
+    with pytest.raises(ModelError, match='GPT만'):
         build_processor(template, provider=provider)
 
 
-def test_operating_cli_first_file_builds_luna_with_limits_without_selection(tmp_path, monkeypatch):
+def test_operating_cli_first_file_builds_selected_gpt_with_limits_without_selection(tmp_path, monkeypatch):
     import main as cli
     from tests.test_initial_registration import filled
 
@@ -61,7 +60,7 @@ def test_operating_cli_first_file_builds_luna_with_limits_without_selection(tmp_
     class ProjectRecorder:
         def __init__(self, root, name, template, processor, *, diagnostics):
             assert name == 'LUNA' and diagnostics
-            assert processor.model.runtime.settings.select() == DEFAULT_MODEL
+            assert processor.model.runtime.settings.select() == 'gpt-6-sol'
             assert processor.model.runtime.usage_guard.snapshot()['max_http_attempts'] == 5
             self.last_diagnostic = None
 
@@ -82,7 +81,7 @@ def test_operating_cli_first_file_builds_luna_with_limits_without_selection(tmp_
     assert len(seen) == 1
 
 
-def test_luna_remains_on_wire_through_generation_review_and_transport_retry(template, monkeypatch):
+def test_selected_gpt_remains_on_wire_through_generation_review_and_transport_retry(template, monkeypatch):
     monkeypatch.setenv('GPT_MODEL', 'gpt-6-sol')
     monkeypatch.setenv('GPT_SCHEMA_MODE', 'auto')
     monkeypatch.delenv('GPT_REASONING_EFFORT', raising=False)
@@ -97,21 +96,22 @@ def test_luna_remains_on_wire_through_generation_review_and_transport_retry(temp
                                              trace=lambda key, data: events.append((key, data)))
         assert run_model_stage(call, {'source_text': '예문'}, Result, stage,
                                budget=RecoveryBudget()).value == 1
-    assert [call['model'] for call in client.calls] == [DEFAULT_MODEL] * 4
+    assert [call['model'] for call in client.calls] == ['gpt-6-sol'] * 4
     assert [call['text']['format']['type'] for call in client.calls] == ['json_schema'] * 3 + ['json_object']
-    assert {data['model'] for key, data in events if key == 'gpt_request'} == {DEFAULT_MODEL}
+    assert {data['model'] for key, data in events if key == 'gpt_request'} == {'gpt-6-sol'}
     assert {data['role'] for key, data in events if key == 'gpt_request'} == {'generate', 'review'}
 
 
 def test_production_restart_uses_luna_and_blocks_other_model_checkpoint(tmp_path, template, monkeypatch):
     monkeypatch.setenv('GPT_MODEL', 'gpt-6-sol')
-    experiment = Project(tmp_path, 'RESUME', template, ExperimentPlanningProcessor(template, provider='gpt'))
+    experiment = Project(tmp_path, 'RESUME', template, PlanningProcessor(template, provider='gpt'))
     experiment.register_initial_document(upload(tmp_path, filled()))
     state = experiment.read()
     checkpoint = experiment._open_initial_resume(state, experiment._registered_document(state))
     assert checkpoint.record.identity['model'] == 'gpt-6-sol'
     before = experiment.initial_resume_path.read_bytes()
     monkeypatch.setenv('LLM_PROVIDER', 'gemini')
+    monkeypatch.delenv('GPT_MODEL')
 
     def no_client():
         pytest.fail('incompatible checkpoint must not initiate a request')
@@ -132,7 +132,7 @@ from planning_agent import PlanningProcessor
 from core.planning_schema import Template
 from pathlib import Path
 p = PlanningProcessor(Template(Path("templates/planning-template.json")))
-assert p.model.runtime.settings.select() == "gpt-6-luna"
+assert p.model.runtime.settings.select() == "gpt-6-sol"
 assert not any(m in sys.modules for m in ("providers.claude.adapter", "providers.gemini.adapter",
                                           "anthropic", "google.genai", "openai"))
 '''

@@ -225,10 +225,10 @@ def test_external_legacy_protocol_is_not_silently_enabled_as_new_managed_contrac
     assert m.calls==['inventory','coverage']
 
 
-@pytest.mark.parametrize('provider',['claude','gpt','gemini'])
+@pytest.mark.parametrize('provider',['gpt'])
 def test_all_managed_providers_default_to_original_workflow_but_retain_optional_contract(provider):
-    from providers.factory import create_experiment_extractor
-    model=create_experiment_extractor(provider); assert type(model).supports_completion_binding_audit is False
+    from providers.factory import create_extractor
+    model=create_extractor(provider); assert type(model).supports_completion_binding_audit is False
     p={'bindings':[{'binding_id':'B0'}]}; r=supported(p)
     with patch.object(model,'request',return_value=r) as call:
         assert model.review_completion_bindings(p)==r
@@ -237,17 +237,15 @@ def test_all_managed_providers_default_to_original_workflow_but_retain_optional_
 
 def test_native_schema_compatibility_locally_for_gpt_and_gemini():
     from providers.gpt.schema_adapter import prepare_contract_schema
-    from providers.gemini.schema_adapter import prepare_schema
     assert prepare_contract_schema(CompletionBindingReview).native is not None
-    assert prepare_schema(CompletionBindingReview.model_json_schema(), 'auto').native is not None
     with pytest.raises(ValidationError): CompletionBindingReview.model_validate({'supported_ids':['B0']})
     with pytest.raises(ValidationError): CompletionBindingReview.model_validate({'supported_ids':[0],'problems':[]})
 
 
-@pytest.mark.parametrize('provider',['claude','gpt','gemini'])
+@pytest.mark.parametrize('provider',['gpt'])
 def test_default_managed_auditor_uses_existing_coverage_without_independent_call(provider):
-    from providers.factory import create_experiment_extractor
-    model = create_experiment_extractor(provider)
+    from providers.factory import create_extractor
+    model = create_extractor(provider)
     inv = inventory()
     doc = document()
     budget = RecoveryBudget(5)

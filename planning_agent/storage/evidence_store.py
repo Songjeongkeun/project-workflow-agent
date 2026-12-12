@@ -77,6 +77,13 @@ def review_evidence(ref):
             'digest': ref.digest, 'start': ref.start, 'end': ref.end}
 
 
+# 원문 근거의 출처, 해시, 위치 및 현재 입력 구간을 정확히 대조한다.
+def current_source_evidence(ref, source, start, end):
+    return (ref.digest == source.digest and ref.source == (source.name or '자연어 입력')
+            and start <= ref.start < ref.end <= end
+            and source.text[ref.start:ref.end] == ref.quote)
+
+
 # 삭제된 값도 포함해 변경 전후 실제로 검증된 근거를 검토에 제공한다.
 def turn_candidate_evidence(before, after, targets, source):
     changes = {}
@@ -87,9 +94,7 @@ def turn_candidate_evidence(before, after, targets, source):
         return [review_evidence(ref) for ref in dict((evidence_id(r),r) for r in refs).values()]
     # 근거의 원문 해시·출처·위치·인용이 이번 입력과 정확히 일치하는지 검사한다.
     def is_current(ref):
-        return (ref.digest == source.digest and ref.source == (source.name or '자연어 입력')
-                and 0 <= ref.start < ref.end <= len(source.text)
-                and source.text[ref.start:ref.end] == ref.quote)
+        return current_source_evidence(ref, source, 0, len(source.text))
     result = {}
     for key in sorted(targets):
         old, new = before.cells.get(key), after.cells.get(key)

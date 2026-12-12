@@ -151,6 +151,7 @@ _NEGATED_INTEGRATION = re.compile(
     r'(?:없|불필요|필요\s*(?:없|하지\s*않)|(?:안\s*(?:함|한다)|하지\s*(?:않(?!으면|을\s*경우)|말)))')
 
 
+# 요구사항이 외부 시스템 연동 기술을 필요로 하는지 확인한다.
 def _requires_external_integration(text):
     # 부정 표현은 같은 구절의 연동에만 적용해 다른 연동 요구를 보존한다.
     return any(not _NEGATED_INTEGRATION.match(clause, match.end())
@@ -186,6 +187,20 @@ def _timed_retention_required(value):
     return False
 
 
+# 아직 기술 선택이 확정되지 않은 영역을 찾는다.
+def pending_technology_areas(document):
+    roles = set()
+    notes = (document.get('policies') or {}).get('open_considerations') or []
+    for note in notes if isinstance(notes, list) else [notes]:
+        if not isinstance(note, str) or not note.startswith('기술 영역: '):
+            continue
+        area, separator, remainder = note[len('기술 영역: '):].partition(' / 사용 기술: ')
+        choice = remainder.partition(' / 선택 이유: ')[0].strip()
+        if separator and area.strip() and (choice.casefold() in {'미정(원문 공란)', '미확정', '검토 중'} or _PLACEHOLDER.fullmatch(choice)):
+            roles.update(_area_roles(area))
+    return roles
+
+
 # 출시 포함 기능과 확정 구성에서 필요한 최소 기술 영역을 계산한다.
 def required_technology_areas(document):
     scope=document.get('release_scope') or {}
@@ -200,7 +215,7 @@ def required_technology_areas(document):
     technical='\n'.join(_positive_parts(project)+_positive_parts(components))
     combined='\n'.join((platforms,technical,feature_text))
     raw_included='\n'.join(str(f.get('behavior_and_value') or '') for f in features)
-    roles=set()
+    roles=pending_technology_areas(document)
     web=_match(r'브라우저|웹\s*(?:서비스|사이트|앱|화면)|\bweb\b|\bbrowser\b|반응형\s*웹|(?<![가-힣])웹(?![가-힣])',platforms+' '+' '.join(_positive_parts(project)))
     ui=web or _match(r'안드로이드|\bandroid\b|\bios\b|모바일\s*앱|데스크톱\s*앱|\bgui\b|사용자\s*화면|사용자\s*인터페이스',platforms+' '+technical)
     api_only=_match(r'api\s*전용|api\s*(?:서버|서비스)\s*전용|headless|api[- ]only|ui\s*없|화면\s*없',project)

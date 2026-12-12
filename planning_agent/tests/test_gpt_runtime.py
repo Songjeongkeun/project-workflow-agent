@@ -12,7 +12,7 @@ from core.model_runtime import ModelError, run_model_stage
 from core.planning_schema import Template
 from main import parse_args
 from planning_agent import build_processor
-from providers.factory import create_experiment_extractor
+from providers.factory import create_extractor
 from providers.gpt.runtime import GPTSettings, GPTRuntime, _new_client, budget_for
 from providers.gpt.response import usage_counts
 
@@ -97,10 +97,10 @@ def test_invalid_config_fails_before_http(settings):
 def test_env_and_factory_do_not_use_other_provider_settings(monkeypatch):
     with patch.dict('os.environ',{'LLM_PROVIDER':'openai','GPT_MODEL':'gpt-6-sol','GEMINI_MODEL':'ignored',
                                  'ANTHROPIC_MODEL':'ignored','GPT_REVIEW_MODEL':'ignored'},clear=True):
-        m=create_experiment_extractor();assert m.provider_name=='gpt'
+        m=create_extractor();assert m.provider_name=='gpt'
         assert m.runtime.settings==GPTSettings('gpt-6-sol')
-        assert create_experiment_extractor('claude').provider_name=='anthropic'
-        assert create_experiment_extractor('gemini').provider_name=='gemini'
+        for retired in ('claude','gemini'):
+            with pytest.raises(ModelError): create_extractor(retired)
         assert parse_args(['--provider','gpt']).provider=='gpt'
         assert parse_args(['--provider','openai']).provider=='openai'
     with patch.dict('os.environ',{},clear=True):

@@ -247,11 +247,11 @@ def test_placement_policy_reaches_extract_review_and_update_model_calls():
     from core.object_contract import EXTRACT_PROMPT, CORRECT_PROMPT, SEMANTIC_INDEXED_CORRECT_PROMPT
     from extraction.semantic_reviewer import REVIEW_PROMPT, REVIEW_PROMPTS
     from core.requirement_semantics import RULE_PLACEMENT_POLICY
-    from planning_agent import ClaudeExtractor
+    from providers.gpt.adapter import GPTExtractor
     from core.planning_schema import TurnPlan, TurnReview
     for p in [EXTRACT_PROMPT, CORRECT_PROMPT, SEMANTIC_INDEXED_CORRECT_PROMPT, REVIEW_PROMPT, *REVIEW_PROMPTS.values()]:
         assert RULE_PLACEMENT_POLICY in p
-    model = ClaudeExtractor.__new__(ClaudeExtractor)
+    model = GPTExtractor.__new__(GPTExtractor)
     with patch.object(model, 'request', return_value=None) as req:
         model.plan_turn({})
         assert RULE_PLACEMENT_POLICY in req.call_args.args[1]

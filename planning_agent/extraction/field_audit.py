@@ -107,7 +107,7 @@ def optional_turn_field_inventory(template,before,candidate,targets):
 
 # LLM이 제출한 필드별 검토 기록이 실제 State의 값, 원문 인용, 항목 매핑과 일치하는지 검사
 # 필드 검토의 참조 범위와 누락·잘못된 판정을 검사한다.
-def field_review_issues(review,text,template,before,baseline,candidate,aliases=None,*,full=False,include_delivery=False,include_proposed=False,required=False,sparse=False,optional_turn_targets=()):
+def field_review_issues(review,text,template,before,baseline,candidate,aliases=None,*,full=False,include_delivery=False,include_proposed=False,required=False,sparse=False,optional_turn_targets=(), removed_targets=()):
     if not required and not review.field_reviews:return []
     from core.planning_logic import locate,review_segments
     inventory=field_review_request(template,before,baseline,candidate,full=full,include_delivery=include_delivery,include_proposed=include_proposed)
@@ -169,7 +169,13 @@ def field_review_issues(review,text,template,before,baseline,candidate,aliases=N
                 issues.append('field_review_protected_item:'+key)
             if item.status=='removed' and (not quotes or any(locate(text,q) is None for q in quotes)):
                 issues.append('field_review_removal_needs_current_evidence:'+key)
-        if indices!=set(range(len(inputs))):issues.append('field_review_missing_input_items:'+key)
+        # 검증된 전체 행 삭제는 목록의 모든 항목을 제거하므로 빈 확인 목록에 번호를 반복할 필요는 없으며, 제출된 번호는 검증한다.
+        whole_row_clear = (key in removed_targets and target.item in before.rows
+            and target.item not in candidate.rows and key not in candidate.cells
+            and receipt.status == 'cleared' and actual is None and not receipt.items
+            and bool(quotes) and all(locate(text,q) is not None for q in quotes))
+        if indices!=set(range(len(inputs))) and not whole_row_clear:
+            issues.append('field_review_missing_input_items:'+key)
         if include_proposed and output and {i for item in receipt.items for i in item.output_indices}!=set(range(len(output))):
             issues.append('field_review_unaccounted_outputs:'+key)
     if (required or not sparse) and not required_keys.issubset(seen):issues.append('field_review_targets_missing:'+str(sorted(required_keys-seen)))

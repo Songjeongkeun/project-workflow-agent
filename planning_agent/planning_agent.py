@@ -31,18 +31,19 @@ from providers.common.prompts import (classification_prompt, review_retry_prompt
 from providers.factory import create_extractor
 
 
-def __getattr__(name):
-    # 이전 공개 import는 유지하되 실제 Claude 구현은 필요할 때만 불러온다.
-    if name == 'ClaudeExtractor':
-        from providers.claude.adapter import ClaudeExtractor
-        return ClaudeExtractor
-    raise AttributeError(f'module {__name__!r} has no attribute {name!r}')
-
 
 # 입력 추출·변경·검토에 쓰는 모델과 템플릿 및 공통 처리 흐름을 연결한다.
 class PlanningProcessor:
+    # 설정에 맞는 모델 실행기를 생성한다.
     def _create_extractor(self, provider):
         return create_extractor(provider)
+
+    # 현재 실행기가 등록 TXT의 파서 기반 최초 분석을 사용하는지 확인한다.
+    @property
+    def uses_parser_initial(self):
+        return (self.use_structured_initial and isinstance(self.model, CommonExtractor)
+                and callable(getattr(self.model, 'unified_review', None))
+                and callable(getattr(self.model, 'unified_correct', None)))
 
     # 요구사항 템플릿과 모델 실행기를 초기화한다.
     def __init__(self, template: Template, extract: Callable[[dict], Extraction] | None = None,
@@ -391,8 +392,15 @@ class PlanningProcessor:
         structured_path = (self.use_structured_initial and isinstance(self.model, CommonExtractor) and not explicit_edit
                            and (initial_analysis or (not state.cells and not state.rows and not state.questions
                            and not state.required_answer_history and not state.changes)))
+        # 등록된 TXT만 파서로 분석하고 검토 실패 시 기존 추출 방식으로 돌아가지 않는다.
+        parser_path = initial_analysis and self.uses_parser_initial
         from core.object_contract import initial_extract_prompt
-        from extraction.semantic_reviewer import REVIEW_PROMPT as OBJECT_REVIEW
+        if parser_path:
+            from extraction.unified_validation import REVIEW_PROMPT as OBJECT_REVIEW
+            extraction_prompt = ''  # 파이썬 파서는 추출 프롬프트를 사용하지 않는다.
+        else:
+            from extraction.semantic_reviewer import REVIEW_PROMPT as OBJECT_REVIEW
+            extraction_prompt = initial_extract_prompt(text) if structured_path else CommonExtractor().extract()
         emit('input', lambda: {
             'source_name': source_name, 'source_digest': source.digest,
             'source_length': len(text),
@@ -400,13 +408,18 @@ class PlanningProcessor:
             'provider': self.model.provider_name if isinstance(self.model, CommonExtractor) else 'custom_callback',
             'model': self.model.runtime.settings.model if isinstance(self.model, CommonExtractor) else 'custom_callback',
             'review_model': self.model.runtime.settings.review_model if isinstance(self.model, CommonExtractor) else None,
-            'extraction_prompt_sha256': sha256((initial_extract_prompt(text) if structured_path else CommonExtractor().extract()).encode('utf-8')).hexdigest(),
-            'review_prompt_sha256': sha256((OBJECT_REVIEW if structured_path else CommonExtractor().review_source()).encode('utf-8')).hexdigest(),
+            'extraction_mode': 'python_parser_unified' if parser_path else 'existing_llm_extraction',
+            'extraction_prompt_sha256': None if parser_path else sha256(extraction_prompt.encode('utf-8')).hexdigest(),
+            'review_prompt_sha256': sha256((OBJECT_REVIEW if structured_path or parser_path else CommonExtractor().review_source()).encode('utf-8')).hexdigest(),
             'system_prompt_sha256': sha256(system_prompt().encode('utf-8')).hexdigest(),
             'edit_prompt_sha256': sha256(CommonExtractor().edit().encode('utf-8')).hexdigest(),
             'edit_review_prompt_sha256': sha256(CommonExtractor().review_edit().encode('utf-8')).hexdigest(),
         })
 
+
+        if parser_path:
+            from extraction.unified_initial import ingest_parsed_initial
+            return ingest_parsed_initial(self, state, text, source_name, trace=trace, budget=budget)
 
         if structured_path:
             from extraction.structured_initial import ingest_initial

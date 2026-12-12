@@ -1,4 +1,4 @@
-"""필수 질문의 입력 구성, 검토 및 상태 반영을 처리한다."""
+# 필수 질문의 입력 구성과 검토 및 상태 반영을 처리한다.
 
 from core.model_runtime import ModelError, model_error_kind, run_model_stage
 from core.planning_schema import validate_state
@@ -19,8 +19,8 @@ from questions.required_check import (
 )
 
 
-def _question_request(template, state, original, document, candidates, text):
-    """질문 검토 입력과 해당 입력의 허용 범위를 검사하는 함수를 만든다."""
+# 최신 요구사항과 검증된 변경 결과를 질문 검토 입력으로 만든다.
+def _question_request(template, state, original, document, candidates, text, *, verified_turn=False):
     active_ids = {q.id for q in state.questions}
     deferred_ids = {q.id for q in state.deferred_questions}
     latest_by_id = {event.question.id: event for event in state.required_answer_history}
@@ -46,6 +46,26 @@ def _question_request(template, state, original, document, candidates, text):
         'deferred':list(state.deferred_required),
         'user_message':text,
     }
+
+    # 검증 완료된 변경을 다시 수행하지 않도록 현재 상태와 실제 변경 결과를 구분한다.
+    # 삭제된 행은 original에서 표시 이름을 읽는다. 미검증/초기 입력에는 적용하지 않는다.
+    if verified_turn and original.cells:
+        changed = []
+        for key in sorted(set(original.cells) | set(state.cells)):
+            old, new = original.cells.get(key), state.cells.get(key)
+            before_value = old.value if old else None
+            after_value = new.value if new else None
+            if before_value == after_value:
+                continue
+            path, _, rid = key.partition('@')
+            row = state.rows.get(rid) or original.rows.get(rid)
+            changed.append({'path':path, 'item':rid or None, 'row_label':row.label if row else None,
+                            'before':before_value, 'after':after_value})
+        if changed:
+            payload['verified_change_context'] = {'status':'applied_and_verified',
+                'completed_user_request':text, 'changed_fields':changed}
+            # 원 요청은 처리 결과 문맥에만 존재하며 새 작업 지시가 아니다.
+            payload['user_message'] = ''
 
     # 허용된 필수 질문 대상과 질문 형식을 검사한다.
     def check_questions(candidate):
@@ -80,9 +100,9 @@ def _question_request(template, state, original, document, candidates, text):
     return payload, check_questions
 
 
+# 필수 질문이 필요한지 모델에 생성과 검토를 요청한다.
 def _assess_questions(processor, state, original, document, candidates, payload, check_questions,
                       budget, trace, *, incremental):
-    """필수 질문을 평가하고 필요한 경우 독립 검토를 거친다."""
     template = processor.template
     if (getattr(processor,'use_simple_questions',False)
             and processor.assess == processor.model.assess
@@ -102,6 +122,7 @@ def _assess_questions(processor, state, original, document, candidates, payload,
             review_payload={
                 'requirements':document,'source_basis':payload['source_basis'],
                 'user_message':payload['user_message'],
+                **({'verified_change_context':payload['verified_change_context']} if 'verified_change_context' in payload else {}),
                 'known_facts':{key:cell.value for key,cell in state.cells.items() if cell.value is not None},
                 'existing_questions':payload['existing_questions'],'answered_questions':payload['answered_questions'],
                 'deferred_questions':payload['deferred_questions'],'dynamic_targets':payload['dynamic_targets'],
@@ -130,9 +151,9 @@ def _assess_questions(processor, state, original, document, candidates, payload,
     return assessment
 
 
+# 검증된 질문 판정을 현재 프로젝트 상태에 반영한다.
 def _apply_assessment(template, state, original, document, candidates, result, assessment,
                       check_questions, added, trace):
-    """질문 변경을 복사본에 적용하고 상태를 검증한다."""
     trial = state.model_copy(deep=True)
     issues = check_questions(assessment)
     critical = any(issue.startswith(('dynamic_question[','existing_question_requires_new_evidence:')) or issue == 'invalid_existing_question'
@@ -162,16 +183,21 @@ def _apply_assessment(template, state, original, document, candidates, result, a
     return trial
 
 
+# 후속 변경 이후 필요한 질문과 검토 상태를 처리한다.
 def process_questions(processor, result, original, document, candidates, text, budget, *,
                       trace=None, answer_handled=False, incremental=False):
-    """질문 검토 결과를 반영하고 기본 필수 질문을 등록한다."""
     template = processor.template
     if trace:
         trace('graph_node', {'node':'question','status':'start'})
     state = result.state
     if not answer_handled:
         prune_advisory_questions(state, original)
-    payload, check_questions = _question_request(template, state, original, document, candidates, text)
+    # 그래프의 답변 처리 표시는 일반 CRUD에도 사용되므로 실제 질문 답변에만 기존 사용자 메시지 계약을 유지한다.
+    answered_now = any(event.status in ('answered','partial')
+                       for event in state.required_answer_history[len(original.required_answer_history):])
+    payload, check_questions = _question_request(template, state, original, document, candidates, text,
+        verified_turn=bool(not answered_now and result.source_review_verified and not result.blocking_reviews
+                           and not result.input_rejected and not result.review_blocked))
     assessment = None
     added = []
     try:

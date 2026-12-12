@@ -68,7 +68,6 @@ def test_cli_flags(provider):
 
 
 @pytest.mark.parametrize('args',[
-    ['--gpt-max-total-tokens','200'],
     ['--provider','claude','--gpt-max-http-attempts','2'],
     ['--provider','gemini','--gpt-max-total-tokens','200'],
     ['--provider','gpt','--gpt-max-total-tokens','0'],
@@ -77,8 +76,12 @@ def test_cli_flags(provider):
 ])
 def test_cli_invalid_flags(args):
     with pytest.raises(SystemExit) as e:
-        parse_args(args, experimental=True)
+        parse_args(args)
     assert e.value.code==2
+
+
+def test_cli_limits_without_provider_are_valid():
+    assert parse_args(['--gpt-max-total-tokens','200']).gpt_max_total_tokens == 200
 
 
 def test_cli_wires_limits_to_actual_runtime_without_reading_dotenv(tmp_path,monkeypatch,capsys):
@@ -109,10 +112,9 @@ def test_cli_defaults_no_guard_and_no_provider_change(tmp_path,monkeypatch):
         def command(self,command):return 'handoff'
     monkeypatch.setattr(main,'load_dotenv',lambda *a,**kw:None)
     monkeypatch.setattr(main,'Project',Project)
-    from experiment import main as experiment_main
-    for p in ('gpt','claude','gemini'):
-        assert experiment_main(['--provider',p,'--data-dir',str(tmp_path),'--handoff'])==0
-    assert [m.provider_name for m in seen]==['gpt','anthropic','gemini']
+    for p in ('gpt','openai'):
+        assert main.main(['--provider',p,'--data-dir',str(tmp_path),'--handoff'])==0
+    assert [m.provider_name for m in seen]==['gpt','gpt']
     assert seen[0].runtime.usage_guard is None
 
 

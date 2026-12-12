@@ -1,0 +1,5 @@
+﻿/.vscode/
+/__pycache__/
+/*.lnk
+/*.zip
+/planning_provider_switch.py

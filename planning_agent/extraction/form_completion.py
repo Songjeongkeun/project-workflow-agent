@@ -52,18 +52,21 @@ def preserve_form_policies(draft: StructuredDraft, payload) -> StructuredDraft:
     return candidate
 
 
+# 문장이 공란이나 미정이 아닌 실제 정책 내용인지 확인한다.
 def _substantive_policy(value):
     text = ' '.join(value.split()).rstrip('.。').casefold()
     return any(char.isalnum() for char in text) and text not in {
         '없음', '해당 없음', '미정', '추후 결정', 'n/a', 'none', 'tbd'}
 
 
+# 추가 고려 사항을 비교하기 쉬운 문장으로 정리한다.
 def _normalize_consideration(text):
     text = ' '.join(text.split()).rstrip('.。')
     label, separator, content = text.replace('：', ':', 1).partition(':')
     return content.strip() if separator and label.strip() == '추가 고려 사항' else text
 
 
+# 중복 저장된 미정 정책을 정리한다.
 def _remove_repeated_pending_policy(draft):
     behavior = [f for f in draft.fields if f.path == _BEHAVIOR and f.local_key is None]
     considerations = [f for f in draft.fields if f.path == _CONSIDERATIONS and f.local_key is None]
@@ -81,6 +84,7 @@ def _remove_repeated_pending_policy(draft):
     return _remove_policy_sentences(draft, policy, lambda s: _normalize_consideration(s) in repeated)
 
 
+# 지정된 중복 정책 문장과 근거를 정리한다.
 def _remove_policy_sentences(draft, policy, redundant):
     lines = []
     for line in policy.value.splitlines(keepends=True):
@@ -100,6 +104,7 @@ def _remove_policy_sentences(draft, policy, redundant):
     return draft.model_copy(update={'fields': [updated if f is policy else f for f in draft.fields]})
 
 
+# 중복된 보관 정책을 원문과 비교해 정리한다.
 def _remove_repeated_storage_policy(draft, source_value):
     policies = [f for f in draft.fields if f.path == _BEHAVIOR and f.local_key is None]
     storage = [f for f in draft.fields if f.path == _STORAGE and f.local_key is None]
@@ -109,6 +114,7 @@ def _remove_repeated_storage_policy(draft, source_value):
     if not isinstance(policy.value, str) or not isinstance(destination.value, str):
         return draft
 
+    # 보관 정책의 항목명과 공백 및 끝 문장부호를 정리한다.
     def normalize(text):
         text = re.sub(r'^저장 및 관리 규칙\s*[:：]\s*', '', text.strip())
         return ' '.join(text.split()).rstrip('.。')
@@ -119,6 +125,7 @@ def _remove_repeated_storage_policy(draft, source_value):
     if not confirmed:
         return draft
 
+    # 기존 정책이 중복된 보관 문장인지 확인한다.
     def redundant(sentence):
         text = normalize(sentence)
         parts = re.split(r'하(?:며|고),\s+', text)
@@ -179,6 +186,7 @@ def _preserve_operating_unit(draft, value):
     return draft.model_copy(update={'fields': fields})
 
 
+# 원문의 추가 고려 사항이 초안에서 손실되지 않도록 보존한다.
 def _preserve_consideration(draft: StructuredDraft, payload, value) -> StructuredDraft:
     if payload['fields'].get(_CONSIDERATIONS, {}).get('type') != 'list':
         return draft

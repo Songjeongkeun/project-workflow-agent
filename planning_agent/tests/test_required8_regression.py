@@ -1,4 +1,4 @@
-"""필수 사용자 확인 및 제안 승인 경계의 오프라인 회귀 검사."""
+# 필수 사용자 확인 및 제안 승인 경계의 오프라인 회귀 검사.
 import unittest
 from pathlib import Path
 from types import SimpleNamespace

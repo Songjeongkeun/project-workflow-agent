@@ -1,4 +1,4 @@
-"""누락 보완 시 기존 값과 근거를 보존하는 회귀 검사(외부 API 호출 없음)."""
+# 누락 보완 시 기존 값과 근거를 보존하는 회귀 검사(외부 API 호출 없음).
 import unittest
 from pathlib import Path
 from types import SimpleNamespace

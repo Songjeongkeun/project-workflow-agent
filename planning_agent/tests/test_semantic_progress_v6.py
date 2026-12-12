@@ -22,8 +22,6 @@ from extraction.completion_coverage import (CompletionInventory, CompletionCover
     CompletionReceipt, CriterionBinding, condition_records, receipt_errors, features,
     _auditor_receipt_errors, normalize_exact_criterion_indices, request_completion_coverage)
 from providers.gpt.adapter import GPTExtractor
-from providers.claude.adapter import ClaudeExtractor
-from providers.gemini.adapter import GeminiExtractor
 
 ROOT=Path(__file__).resolve().parents[1]
 C='release_scope.features.done_criteria'
@@ -225,7 +223,7 @@ def small_case():
     r=CompletionCoverageReview(checks=[CompletionReceipt(fact_id='S0-F0',decision='covered',bindings=[CriterionBinding(feature_id='FEAT-001',criterion_index=1,criterion_quote=text)],missing_feature_ids=[],source_quotes=[text],reason='원문 근거')])
     return p,r
 
-@pytest.mark.parametrize('adapter,expected',[(GPTExtractor,0),(ClaudeExtractor,1),(GeminiExtractor,1)])
+@pytest.mark.parametrize('adapter,expected',[(GPTExtractor,0)])
 def test_gpt_wire_resolves_criterion_reference_and_other_adapters_keep_full_receipts(adapter,expected):
     p,r=small_case();model=adapter.__new__(adapter)
     wire = r

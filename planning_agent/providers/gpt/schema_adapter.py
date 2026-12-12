@@ -6,6 +6,7 @@ import json
 from providers.common.transport import compact_schema
 
 
+# GPT에 사용할 응답 스키마와 적용 방식을 담는다.
 @dataclass(frozen=True)
 class SchemaPlan:
     original: dict
@@ -18,6 +19,7 @@ class SchemaPlan:
         return 'native_json_schema' if self.native is not None else 'schema_guided_json'
 
 
+# GPT 응답 스키마가 지원 조건에 맞지 않을 때 사용할 오류다.
 class UnsupportedSchema(ValueError):
     pass
 
@@ -41,6 +43,7 @@ _MAX_PROPERTIES = 5000
 _MAX_OPTIONALS = 2
 
 
+# 기존 응답 스키마를 GPT에서 지원하는 형태로 변환한다.
 def _convert(node, *, root=False):
     if not isinstance(node, dict) or set(node) - _SUPPORTED:
         raise UnsupportedSchema('unsupported_schema_keyword')
@@ -126,12 +129,14 @@ def _convert(node, *, root=False):
     return out
 
 
+# 응답 스키마의 참조와 복잡도 한계를 검사한다.
 def _check_graph(root):
     defs = root.get('$defs', {})
     refs = {'#/$defs/' + k.replace('~', '~0').replace('/', '~1'): v for k, v in defs.items()}
     nodes = 0
     properties = 0
 
+    # 중첩 스키마를 순회하며 노드 수와 참조 경계를 검사한다.
     def walk(node, depth, ancestors):
         nonlocal nodes, properties
         nodes += 1
@@ -279,6 +284,7 @@ def _scope_issue_receipts(wire, field, definition, ids):
     return True
 
 
+# 변환된 스키마 계획이 원래 계약을 지키는지 다시 확인한다.
 def _recheck_plan(schema, payload, mode):
     from copy import deepcopy
     from providers.gpt.contract_guidance import receipt_issue_ids

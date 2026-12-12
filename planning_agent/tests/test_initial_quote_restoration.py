@@ -1,4 +1,4 @@
-"""초기 추출/교정 인용 복원 회귀 검사. 외부 API 호출 없음."""
+# 초기 추출/교정 인용 복원 회귀 검사. 외부 API 호출 없음.
 import unittest
 from pathlib import Path
 from types import SimpleNamespace

@@ -45,12 +45,15 @@ class ReadTarget:
     aliases: tuple[str, ...]
     value: object
     is_feature: bool = False
+    is_projection: bool = False
 
 
 # 현재 문서에서 공개된 섹션, 항목, 필드의 조회 목록을 만든다.
 def read_targets(document):
     from core.user_response import _FIELD_LABELS
+    from core.data_requirement_read import required_display
 
+    input_validation = (document.get('data_rules') or {}).get('input_validation')
     targets = {}
     for section, aliases in SECTIONS.items():
         fields = document.get(section)
@@ -69,6 +72,22 @@ def read_targets(document):
                 continue
             rows = [row for row in value if isinstance(row, dict) and isinstance(row.get(IDENTITIES[path]), str)
                     and row[IDENTITIES[path]].strip()]
+            # 컬렉션의 같은 필드를 행마다 요청하지 않도록 하나의 집합 참조로 제공한다.
+            scopes = ('기능', '주요 기능') if path == 'release_scope.features' else (label,)
+            for leaf in sorted({key for row in rows for key in row if f'{path}.{key}' in LABELS}):
+                leaf_label = _FIELD_LABELS.get(leaf, LABELS[f'{path}.{leaf}'])
+                ref = f'{path}/*/{leaf}'
+                field_labels = {leaf_label, LABELS[f'{path}.{leaf}']}
+                if leaf == 'done_criteria':
+                    field_labels.add('완료 기준')
+                projection_aliases = tuple(f'{prefix} {scope}의 {field_label}'
+                                           for prefix in ('각', '모든', '전체') for scope in scopes
+                                           for field_label in sorted(field_labels))
+                projection = [(row[IDENTITIES[path]],
+                               required_display(row, input_validation) if path == 'data_rules.fields' and leaf == 'required'
+                               else row.get(leaf)) for row in rows]
+                targets[ref] = ReadTarget(ref, f'{path}.{leaf}', f'{label} · 각 항목 {leaf_label}',
+                                          projection_aliases, projection, is_projection=True)
             names = Counter(_normalize(row[IDENTITIES[path]]) for row in rows)
             for row in rows:
                 name = row[IDENTITIES[path]]
@@ -98,8 +117,10 @@ def read_targets(document):
                     qualified = tuple(f'{subject}{postposition} {alias}' for subject in scoped_keys
                                       for alias in sorted(field_aliases) for postposition in ('', '의'))
                     leaf_ref = f'{row_ref}/{leaf}'
+                    display = (required_display(row, input_validation) if path == 'data_rules.fields' and leaf == 'required'
+                               else content)
                     targets[leaf_ref] = ReadTarget(leaf_ref, leaf_path, f'{row_title} · {leaf_label}',
-                                                   qualified, content)
+                                                   qualified, display)
     return targets
 
 

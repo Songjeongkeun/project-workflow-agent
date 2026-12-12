@@ -1,8 +1,4 @@
-"""등록된 최초 분석의 HTTP 응답을 원자적으로 보존하고 동일 요청 순서에서만 재생한다.
-
-응답은 검증 완료된 요구사항이 아니다. 호출자와 기존 검증기는 재생 시에도 그대로 실행된다.
-프로젝트 잠금 안에서만 사용하며, 별도 파일은 기존 상태/산출물의 대체물이 아니다.
-"""
+# 최초 분석 응답을 안전하게 저장하고 동일한 요청에서만 재생한다.
 from contextlib import contextmanager
 from contextvars import ContextVar
 from hashlib import sha256
@@ -20,8 +16,9 @@ from core.planning_schema import ProjectState
 from storage.atomic_io import atomic_write, json_text
 
 
+# 최초 분석 기록이 안전하게 재개될 수 없을 때 사용하는 오류다.
 class ResumeError(ValueError):
-    """재개 기록이 맞지 않거나 안전하게 사용될 수 없을 때 호출/저장을 중단한다."""
+    pass
 
 
 # JSON 값을 일정한 순서로 직렬화해 해시를 계산한다.
@@ -57,6 +54,7 @@ _USAGE_KEYS = ('input_tokens', 'output_tokens', 'reasoning_tokens', 'cache_read_
                'total_minus_known_components')
 
 
+# 실제 모델 응답과 요청 해시 및 사용량을 재개 기록에 담는다.
 class WireReply(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     request_digest: StrictStr
@@ -68,6 +66,7 @@ class WireReply(BaseModel):
     model_version: StrictStr | None = None
 
 
+# 최초 분석 재개에 필요한 상태와 모델 응답 이력을 정의한다.
 class ResumeRecord(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     version: StrictInt = 1
@@ -99,7 +98,9 @@ def activate_initial_resume(session):
         _active.reset(token)
 
 
+# 최초 분석의 응답 저장과 안전한 재생 및 중단 처리를 관리한다.
 class InitialResume:
+    # 재개 기록과 기준 프로젝트 상태 및 응답 위치를 초기화한다.
     def __init__(self, path, record):
         self.path = Path(path)
         self.record = record
@@ -163,6 +164,7 @@ class InitialResume:
         except (OSError, ValueError, TypeError, ValidationError, KeyError) as exc:
             raise ResumeError('최초 분석 재개 기록을 읽거나 저장할 수 없어요. 기존 초안은 유지했어요.') from exc
 
+    # 현재 최초 분석 재개 기록을 무결성 해시와 함께 저장한다.
     def _save(self):
         payload = self.record.model_dump(mode='json')
         try:

@@ -13,7 +13,7 @@ import re
 import sys
 
 from dotenv import load_dotenv
-from providers.settings import OPERATING_PROVIDER, PROVIDER_ALIASES, validate_operating_provider
+from providers.settings import OPERATING_PROVIDER, validate_operating_provider
 from filelock import FileLock, Timeout
 from pydantic import ValidationError
 
@@ -181,6 +181,7 @@ class Project:
         except Exception as exc:
             raise ValueError('이전 저장 복구가 완료되지 않았어. 파일 잠금과 권한을 확인해 줘. 복구 기록은 보존했어.') from exc
 
+    # 프로젝트에 이미 저장된 요구사항이나 작업이 있는지 확인한다.
     @staticmethod
     def _has_existing_work(state):
         return bool(state.cells or state.rows or state.questions or state.changes
@@ -326,6 +327,7 @@ class Project:
             raise ValueError('최초 TXT 원문 위치 또는 해시가 일치하지 않아요.')
         return DocumentInput(text=text,name=row['name'],raw=raw,evidence_offset=offset)
 
+    # 입력 처리 결과를 사용자와 진단 기록에 남긴다.
     @staticmethod
     def _report_input(report_sink, request, status, message, *, kind='action'):
         if report_sink is not None:
@@ -333,11 +335,12 @@ class Project:
                                 'status':status,'message':message})
         return message
 
+    # 등록된 최초 분석의 안전한 재개 기록을 연다.
     def _open_initial_resume(self, state, document):
-        # Gemini와 GPT는 동일한 저장/재생 계약을 지원한다. Claude와 외부 콜백은 기존 경로를 유지한다.
+        # GPT 저장/재생 계약을 지원한다. 외부 콜백에는 기존 안전 검사를 유지한다.
         from providers.common.extractor import CommonExtractor
         model = self.processor.model
-        if not isinstance(model, CommonExtractor) or model.provider_name not in ('gemini', 'gpt'):
+        if not isinstance(model, CommonExtractor) or model.provider_name != OPERATING_PROVIDER:
             if self.initial_resume_path.exists():
                 raise ResumeError('재개 중에는 기존 공급자와 모델 설정을 유지해 주세요. 초안은 변경하지 않았어요.')
             return None
@@ -363,6 +366,7 @@ class Project:
             raise ResumeError('최초 분석 재개 기준 상태에 기존 업무 기록이 있어 자동 재개할 수 없어요.')
         return session
 
+    # 최초 분석이 중단됐을 때 재개 안내 메시지를 만든다.
     @staticmethod
     def _paused_initial_message(checkpoint):
         if checkpoint.paused.kind == GPT_USAGE_BUDGET_EXHAUSTED:
@@ -379,8 +383,8 @@ class Project:
                 '같은 프로젝트와 모델 설정으로 `/retry-initial`을 실행하면 기존 응답을 다시 검증하고 '
                 '실패한 요청부터 API 호출을 이어갈 수 있어요. 원문을 다시 등록할 필요는 없어요.' + wait_message)
 
+    # 등록된 최초 TXT 분석과 저장 및 재개 기록을 관리한다.
     def analyze_initial_document(self, *, user_facing=False, report_sink=None) -> str:
-        """접수된 최초 문서를 분석한다. 접수 실패로 되돌리지 않는다."""
         with self.lock:
             state = self.read()
             if state.initial_input_status != 'accepted':
@@ -390,7 +394,7 @@ class Project:
                            and self.initial_resume_path.exists())
             if state.initial_analysis_status == 'completed' and not retry_draft:
                 # 이전 버전의 진단 로그만으로는 검증 전 원본 응답 순서를 복원할 수 없다.
-                if (getattr(self.processor.model, 'provider_name', None) in ('gemini', 'gpt')
+                if (getattr(self.processor.model, 'provider_name', None) == OPERATING_PROVIDER
                         and state.source_review_status == 'failed' and not self.initial_resume_path.exists()):
                     return self._report_input(report_sink, '최초 분석', 'blocked',
                         '이 프로젝트의 검증 미완료 초안은 유지했어요. 이전 실행에는 안전한 재개 기록이 없어요. '
@@ -425,10 +429,7 @@ class Project:
                     checkpoint.require_valid()
                 if checkpoint is not None and checkpoint.paused is not None:
                     pause_message = self._paused_initial_message(checkpoint)
-                    if user_facing and getattr(self.processor.model, 'provider_name', None) == 'gemini':
-                        message = pause_message.lstrip()
-                    else:
-                        message += pause_message
+                    message += pause_message
                 elif latest.initial_analysis_status == 'failed':
                     message += '\n최초 TXT 등록은 유지했어요. 최초 분석을 다시 요청해 주세요.'
                 elif checkpoint is not None and latest.source_review_status == 'failed':
@@ -487,6 +488,7 @@ class Project:
                         'success' if self.read().initial_analysis_status=='completed' else 'failed', message)
             return message
 
+    # 최초 등록·분석 상태에 맞는 읽기 전용 응답을 처리한다.
     def _initial_read(self, command, state, user_facing, report_sink):
         from core.action_routing import command_for
         from core.command_handlers import source_view
@@ -589,14 +591,17 @@ class Project:
             persisted_state = None
             current_action_text = original_text
 
+            # 현재 그래프 작업의 시작을 진단 기록에 남긴다.
             def action_started(action_text):
                 nonlocal current_action_text
                 current_action_text = action_text
 
+            # 그래프에서 발생한 이벤트를 현재 진단 로그에 기록한다.
             def trace(stage: str, data: dict):
                 events.append({'stage': stage, 'at': datetime.now(timezone.utc).isoformat(),
                                'data': data})
 
+            # 그래프가 전달한 명령을 현재 프로젝트에서 실행한다.
             def execute_command(command_text: str):
                 if user_facing and (command_text=='/sources' or command_text.startswith('/source ')):
                     
@@ -605,6 +610,7 @@ class Project:
                 else:reply=self.command(command_text)
                 return reply, self.read()
 
+            # 검증된 작업 상태와 산출물을 프로젝트에 저장한다.
             def persist_action(result, action_text: str, before: ProjectState, is_first: bool):
                 nonlocal persisted_first_input, persisted_state
                 
@@ -685,7 +691,8 @@ class Project:
                     if self.diagnostics:
                         trace('initial_registration', {'document_id':state.initial_document_id,
                             'template_version':state.initial_template_version,
-                            'extraction_mode':'existing_llm_extraction'})
+                            'extraction_mode':('python_parser_unified' if getattr(self.processor, 'uses_parser_initial', False) is True
+                                               else 'existing_llm_extraction')})
                 if document is None and name is None and isinstance(text, str):
                     retry = re.fullmatch(r'\s*/retry-input\s+(I\d{4,})\s*', text, re.I)
                     if retry:
@@ -789,7 +796,7 @@ class Project:
 
 
 # 실행 인자를 해석한다.
-def parse_args(argv, *, experimental=False):
+def parse_args(argv):
     parser = argparse.ArgumentParser(description='자연어와 파일에서 기획 요구사항 추출')
     parser.add_argument('--project', default='P001', help='같은 프로젝트 ID로 다음 답변과 변경을 이어서 저장')
     group = parser.add_mutually_exclusive_group()
@@ -801,24 +808,19 @@ def parse_args(argv, *, experimental=False):
     parser.add_argument('--chat', action='store_true', help='사용자용 자연어 응답 테스트 (개발자 CLI는 기본 모드)')
     parser.add_argument('--diagnostics', action='store_true', help='진단 로그 저장(원문 인용·LLM 응답 포함, 민감정보 주의)')
     parser.add_argument('--check-graph', action='store_true', help='실행 중인 LangGraph 코드와 필수 질문 연결 확인')
-    parser.add_argument('--provider', choices=tuple(PROVIDER_ALIASES) if experimental else None,
-                        help='실험용 공급자 (기본값: LLM_PROVIDER 또는 Claude)' if experimental else argparse.SUPPRESS)
+    parser.add_argument('--provider', help='GPT 공급자 별칭: gpt 또는 openai (생략 가능)')
     parser.add_argument('--gpt-max-total-tokens', type=int, help='이번 GPT 실행의 누적 토큰 한도(호출 전 보수적 추정 포함)')
     parser.add_argument('--gpt-max-http-attempts', type=int, help='이번 GPT 실행의 새 HTTP 시도 최대 횟수(재시도 포함)')
     parser.add_argument('--data-dir', type=Path, default=HERE, help='프로젝트와 결과를 저장할 폴더')
     args = parser.parse_args(argv)
-    if not experimental:
-        try:
-            validate_operating_provider(args.provider)
-        except ModelError as exc:
-            parser.error(str(exc))
+    try:
+        validate_operating_provider(args.provider)
+    except ModelError as exc:
+        parser.error(str(exc))
     for name in ('gpt_max_total_tokens', 'gpt_max_http_attempts'):
         value = getattr(args, name)
         if value is not None and value <= 0:
             parser.error('--' + name.replace('_', '-') + '에는 양의 정수를 지정해 줘.')
-    if (experimental and (args.gpt_max_total_tokens is not None or args.gpt_max_http_attempts is not None)
-            and PROVIDER_ALIASES.get(args.provider) != OPERATING_PROVIDER):
-        parser.error('GPT 실행 한도는 --provider gpt 또는 --provider openai와 함께 지정해 줘.')
     if not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', args.project) or args.project.upper() in {
         'CON', 'PRN', 'AUX', 'NUL', *(f'COM{n}' for n in range(1, 10)), *(f'LPT{n}' for n in range(1, 10)),
     }:
@@ -830,11 +832,7 @@ def parse_args(argv, *, experimental=False):
 
 # 명령줄 옵션에 따라 그래프 확인·단일 입력·대화 실행을 시작한다.
 def main(argv=None, *, extract=None) -> int:
-    return _run_cli(argv, extract=extract, processor_builder=build_processor)
-
-
-def _run_cli(argv, *, extract, processor_builder, experimental=False) -> int:
-    args = parse_args(argv, experimental=experimental)
+    args = parse_args(argv)
     if args.check_graph:
         import inspect
         import langgraph.graph
@@ -872,7 +870,7 @@ def _run_cli(argv, *, extract, processor_builder, experimental=False) -> int:
     template = Template(HERE / 'templates' / 'planning-template.json')
     try:
         options = {} if args.provider is None else {'provider': args.provider}
-        processor = processor_builder(template, extract, **options)
+        processor = build_processor(template, extract, **options)
         if args.gpt_max_total_tokens is not None or args.gpt_max_http_attempts is not None:
             from providers.gpt.runtime import GPTRuntime
             model = processor.model

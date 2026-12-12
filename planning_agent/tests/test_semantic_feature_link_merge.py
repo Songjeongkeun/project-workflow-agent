@@ -1,4 +1,4 @@
-"""의미 교정의 기능 연결 보존과 명시적 잘못된 연결 교체를 검사한다(API 호출 없음)."""
+# 의미 교정의 기능 연결 보존과 명시적 잘못된 연결 교체를 검사한다(API 호출 없음).
 import unittest
 from pathlib import Path
 from types import SimpleNamespace

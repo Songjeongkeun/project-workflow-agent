@@ -45,12 +45,80 @@ def standalone_lookup_body(text):
     return None if body and _COORDINATED_READ.search(body) else body
 
 
+# 명확한 컬렉션 조회만 기존 저장값으로 직접 처리한다. 복합 작업, 의역,
+# 임의 필드 조합과 미해결 입력은 기존 의미 분석 경로에 남긴다.
+_COLLECTION_PREFIX = re.compile(r'^(?:(?:현재|지금|기존|확정된|정의된|정리된)\s+)*')
+_COLLECTION_ALL = r'(?:각|모든|전체)\s*'
+_COLLECTION_QUANTIFIER = r'(?:\s*(?:모두|전부|전체))?'
+_COLLECTION_OBJECT = r'(?:을|를)?' + _COLLECTION_QUANTIFIER
+_DATA_FIELD_NAMES = {
+    '이름': 'name', '항목명': 'name', '명칭': 'name',
+    '출처': 'source', '정보 출처': 'source',
+    '형식': 'format',
+    '필수 여부': 'required', '필수성': 'required',
+}
+
+
+# 명확한 목록 조회 요청을 기존 조회 대상으로 연결한다.
+def _direct_collection_spec(state, text):
+    if (not state.cells or state.questions or state.source_review_status != 'verified'
+            or state.initial_analysis_status in ('pending', 'failed')
+            or (state.initial_input_status == 'accepted' and state.initial_analysis_status != 'completed')
+            or state.pending_declarations or state.pending_answer_notes or state.assessment_pending
+            or any(item.status == 'pending' for item in state.input_requests)):
+        return None
+    raw = text.strip()
+    if (not raw or len(raw) > 160 or raw.startswith('/') or CHANGE.search(raw)
+            or re.search(r'[\n\r;/]|[.!?。！？]\s*\S', raw)):
+        return None
+    end = READ_END.search(raw)
+    if not end:
+        return None
+    body = _COLLECTION_PREFIX.sub('', raw[:end.start()].strip()).strip()
+    # 이미 검증된 단일 저장 항목 조회는 기존 분류/렌더러를 직접 이용한다.
+    # 임의 주어, 복합 조회, 평가/제안 및 질문 답변은 기존 경로에 남긴다.
+    if standalone_lookup_body(raw) is not None:
+        spec = query_spec(raw)
+        if spec and spec['kind'] in {'retention','data','features','exceptions','permissions'} and not spec.get('subject'):
+            if any(kind == spec['kind'] and re.fullmatch(pattern, _noun(body)) for pattern,kind in FIELDS):
+                return spec
+    # 출시 포함 여부는 저장된 bool만 따른다. 미정/제외는 포함하지 않는다.
+    if re.fullmatch(r'(?:출시\s*범위\s*에\s*포함된|출시\s*대상인)\s*(?:모든\s*|전체\s*)?(?:주요\s*)?기능' + _COLLECTION_OBJECT, body):
+        return {'kind': 'features', 'included_only': True}
+    if re.fullmatch(_COLLECTION_ALL + r'(?:주요\s*)?기능(?:의)?\s*(?:완료\s*(?:조건|기준)|인수\s*조건)(?:을|를)?(?:\s*(?:기능별로|기능별|각각))?' + _COLLECTION_QUANTIFIER, body):
+        return {'kind': 'criteria'}
+    # 쉼표를 허용하는 유일한 새 경로: 전체 데이터의 명시적 표준 필드 묶음.
+    # 다른 조회 대상, 변경 지시, 추가 설명, 중복/미지 필드는 일치하지 않는다.
+    match = re.fullmatch(_COLLECTION_ALL + r'데이터\s*(?:항목|필드)(?:의)?\s+(.+?)' + _COLLECTION_OBJECT, body)
+    if match:
+        fields = re.sub(r'형식\s*(?:및|과)\s*구조', '형식', match.group(1))
+        labels = re.split(r'\s*,\s*|(?:와|과|이랑|랑)\s+|\s+(?:및|그리고)\s+', fields)
+        keys = [_DATA_FIELD_NAMES.get(re.sub(r'\s+', ' ', label.strip())) for label in labels]
+        if len(keys) == 4 and set(keys) == {'name', 'source', 'format', 'required'}:
+            return {'kind': 'target', 'ref': 'data_rules.fields'}
+    return None
+
+
 # 현재 요구사항에 직접 매칭되는 조회 범위를 확인한다.
 def stored_read_spec(template, state, text):
     from core.read_targets import matching_targets, read_targets
 
+    direct = _direct_collection_spec(state, text)
+    if direct is not None:
+        return direct
+    if standalone_lookup_body(text) is not None and query_spec(text)=={'kind':'undecided'}:
+        return {'kind':'undecided'}
     # 명시적 답변과 문맥상 답변은 기존 질문 처리 경로에서 다룬다.
-    if state.questions or not state.cells:
+    if not state.cells:
+        return None
+    if not state.questions and _conditional_read_spec(text):
+        return {'kind':'data','required_filter':'conditional'}
+    if state.questions:
+        body=standalone_lookup_body(text)
+        if body and re.match(r'^(?:(?:현재|지금|확정된)\s+)*(?:각|모든|전체)\s+',body):
+            matches=matching_targets(read_targets(template.export(state)),body)
+            if len(matches)==1 and matches[0].is_projection:
+                return {'kind':'target','ref':matches[0].ref}
         return None
     body = target_read_body(text)
     if not body:
@@ -100,6 +168,21 @@ def _noun(text):
     return _TRAIL.sub('', _PREFIX.sub('', text.strip())).strip()
 
 
+# 조건부 필수 컬렉션의 명시적 필터만 인식한다. 일반 요청을 재분석하지 않는다.
+def _conditional_noun(noun):
+    return bool(re.fullmatch(r'(?:모든\s*|전체\s*)?조건부\s*필수(?:인)?\s*(?:데이터\s*)?(?:항목|필드|데이터)(?:\s*(?:과|와|및)\s*(?:각각의?\s*|각\s*항목의?\s*)?(?:필수\s*)?조건)?', noun) or re.fullmatch(r'데이터\s*(?:항목|필드)\s*중\s*조건부\s*필수(?:인\s*(?:항목|필드))?', noun))
+
+
+# 조건부 필수 또는 선택 항목의 조회 범위를 찾는다.
+def _conditional_read_spec(text, *, allow_fragment=False):
+    body = target_read_body(text)
+    if body and READ_END.search(text.strip()):
+        return _conditional_noun(_noun(body))
+    if allow_fragment and body is None and target_read_body(text.rstrip() + ' 알려줘'):
+        return _conditional_noun(_noun(text.strip()))
+    return False
+
+
 # 명확한 읽기 요청에서 조회 종류와 대상만 추출한다.
 def query_spec(text: str):
     raw = text.strip()
@@ -114,6 +197,17 @@ def query_spec(text: str):
     if re.search(r'(?:보여주고|알려주고|조회하고|확인하고)\s+',raw[:end.start()]):
         return None
     noun=_noun(raw[:end.start()])
+    # 하나의 데이터 컬렉션에 대한 필터와 조건 요청이지 두 개의 독립 조회가 아니다.
+    if _conditional_noun(noun):
+        return {'kind':'data','required_filter':'conditional'}
+    if re.fullmatch(r'(?:아직\s*)?(?:미정(?:인)?|미확정(?:인)?|확정되지\s*않은|결정되지\s*않은|결정하지\s*않은)\s*(?:사항|항목|내용|부분)', noun):
+        return {'kind':'undecided'}
+    if re.search(r'(?:미정|미확정|결정되지\s*않은|확정되지\s*않은|아직\s*결정하지\s*않은)', noun) and re.search(
+            r'(?:필수\s*(?:사항|정보|요구사항|항목)|요구사항|결정|미정\s*사항)', noun):
+        return {'kind':'undecided'}
+    # 집합의 각 행에 대한 기준은 기존 전체 기능 기준 조회로 표현한다.
+    if re.fullmatch(r'(?:각|모든|전체)\s*(?:주요\s*)?기능(?:의)?\s*완료\s*(?:조건|기준)', noun):
+        return {'kind':'criteria'}
     whole=re.fullmatch(r'(?:전체|모든|프로젝트\s*전체)(?:의)?\s+(.+)',noun)
     if whole:
         for pattern,kind in FIELDS:
@@ -162,6 +256,7 @@ def shared_read_objects(chunk, classify):
     parts=re.split(r'\s*(?:와|과)\s+(?=\S)|\s+(?:및|그리고)\s+|,\s*',body)
     if len(parts)<2 or len(parts)>8:return []
     spec=query_spec(chunk)
+    if spec and spec.get('required_filter') == 'conditional':return []
     if spec and spec['kind']=='retention' and re.search(r'보관\s*(?:및|과|와|·|/)\s*삭제|저장\s*(?:및|과|와|·|/)\s*관리',body):return []
     results=[];unresolved=False;shared_subject=None
     for part in parts:
@@ -205,11 +300,19 @@ from questions.question_display import deferred_message
 # 저장된 값만 조회하고 검증 미완료 값은 초안임을 표시한다.
 def read_message(template,state,text,*,spec=None):
     from core.user_response import requirements_message, section_lines, format_feature
-    spec=spec if spec is not None else query_spec(text)
+    from core.data_requirement_read import conditional_statements
+    spec = query_spec(text) if spec is None else spec
     if spec is None or spec['kind']=='unknown':
         return ('어떤 내용을 조회할지 확인하지 못했어요. 기능명, 완료 기준, 데이터 항목, 정책 등 조회할 대상을 알려 주세요. 기존 요구사항은 변경하지 않았어요.','blocked')
     kind=spec['kind'];subject=spec.get('subject');doc=template.export(state);scope=doc['release_scope']
+    input_validation=doc['data_rules']['input_validation']
+    # 검토된 조회 종류를 유지한다. 컬렉션의 명시적 필터만 좁게 복원한다.
+    if ((kind == 'data' and not subject) or
+            (kind == 'target' and spec.get('ref') == 'data_rules.fields')):
+        if _conditional_read_spec(text, allow_fragment=True):
+            spec={'kind':'data','required_filter':'conditional'};kind='data';subject=None
     if kind=='deferred':return deferred_message(state),'success'
+    if kind=='undecided':return undecided_message(template,state),'success'
     if kind=='all':return requirements_message(template,state),'success'
     if not state.cells:return '저장된 요구사항이 없어요.','success'
     if kind=='summary':
@@ -226,12 +329,21 @@ def read_message(template,state,text,*,spec=None):
         if target is None:
             return '현재 요구사항에서 조회 대상을 찾을 수 없어요. 항목 이름이나 ID를 다시 알려 주세요.', 'blocked'
         names = {f['id']: f['name'] for f in scope['features']}
-        lines = format_feature(target.value) if target.is_feature else section_lines(target.title, target.value, names=names)
+        if target.is_projection:
+            lines=[target.title]
+            for name, value in target.value:
+                rendered=section_lines(name, value, names=names) if value not in (None, '', []) else []
+                lines.extend('  '+line for line in (rendered or [name+': 아직 정해지지 않았어요.']))
+        else:
+            lines = format_feature(target.value) if target.is_feature else section_lines(target.title, target.value, names=names, input_validation=input_validation)
         body = '\n'.join(lines) or target.title + ' 값은 아직 정해지지 않았어요.'
     else:
         features=scope['features'];names={f['id']:f['name'] for f in features}
+        # 공백과 대소문자를 정리해 이름 비교에 사용할 값을 만든다.
         def norm(v):return re.sub(r'\s+','',str(v or '')).casefold()
         selected=[f for f in features if subject is None or norm(subject) in (norm(f['name']),norm(f['id']))]
+        if kind == 'features' and spec.get('included_only') is True:
+            selected = [f for f in selected if f['included_in_release'] is True]
         data_rows=[d for d in doc['data_rules']['fields'] if subject is not None and norm(d['name'])==norm(subject)]
         feature_kinds={'feature','criteria','features','permissions','exceptions','behavior','data','screens'}
         if subject and kind in feature_kinds and not selected and not (kind=='data' and data_rows):
@@ -246,7 +358,7 @@ def read_message(template,state,text,*,spec=None):
             for f in selected:
                 if kind=='criteria':lines.extend([f"{f['name']} 완료 기준",*['  - '+c for c in f['done_criteria'] or ['아직 확정된 완료 기준이 없어요.']]])
                 else:lines.extend(format_feature(f))
-            body='\n'.join(lines) or '저장된 기능이 없어요.'
+            body='\n'.join(lines) or ('출시 포함으로 확정된 기능이 없어요.' if kind == 'features' and spec.get('included_only') is True else '저장된 기능이 없어요.')
         elif kind=='retention':
             policy=doc['data_rules']['storage_and_management']
             if subject and not data_rows and not selected and (not policy or norm(subject) not in norm(policy)):
@@ -255,7 +367,15 @@ def read_message(template,state,text,*,spec=None):
             body='보관 및 삭제 정책'+(' (프로젝트 전체)' if subject else '')+'\n'+(policy or '확정된 보관 정책이 없어요.')
         elif kind=='data':
             rows=data_rows or [d for d in doc['data_rules']['fields'] if not subject or ids.intersection(d['related_features'])]
-            body='\n'.join(section_lines('데이터 항목',rows,names=names)) or '해당 데이터 항목이 없어요.'
+            if spec.get('required_filter') == 'conditional':
+                lines=['조건부 필수 데이터 항목']
+                for row in rows:
+                    conditions=[condition for required, condition in conditional_statements(row, input_validation) if required=='필수']
+                    if conditions:
+                        lines.append(f"{row['name']}: " + '; '.join(conditions))
+                body='\n'.join(lines) if len(lines)>1 else '저장된 데이터 항목에서 명시적인 조건부 필수 조건을 확인하지 못했어요.'
+            else:
+                body='\n'.join(section_lines('데이터 항목',rows,names=names,input_validation=input_validation)) or '해당 데이터 항목이 없어요.'
         elif kind=='screens':
             rows=[d for d in doc['user_experience']['screens'] if not subject or ids.intersection(d['related_features'])]
             body='\n'.join(section_lines('화면 구성',rows,names=names)) or '해당 화면 정보가 없어요.'
@@ -280,3 +400,34 @@ def read_message(template,state,text,*,spec=None):
             else:body='\n'.join(section_lines(title,value,names=names)) or title+' 정보가 없어요.'
     if state.source_review_status!='verified':body='현재 저장된 초안 (원문 검증 미완료)\n'+body
     return body,'success'
+
+
+# 저장된 결정 상태와 검토되지 않은 후보를 구분하여 읽기 전용으로 표시한다.
+def undecided_message(template,state):
+    from core.user_response import blocker_details, question_rows
+    from proposals.proposal_flow import pending_batch, active_items
+
+    doc=template.export(state)
+    lines=['현재 기록된 미확정 사항']
+    rows=question_rows(state)
+    lines.append('활성 질문: '+(', '.join(f"{q['question_id']} {q['text']}" for q in rows) if rows else '없음'))
+    lines.append('보류 질문: '+(', '.join(f'{q.id} {q.text}' for q in state.deferred_questions) if state.deferred_questions else '없음'))
+    required=[b['reason'] for b in blocker_details(template,state)
+              if b['code'] in {'missing_requirements','questions','deferred_decision','assessment_pending'}]
+    lines.append('필수 결정·검토 상태: '+('; '.join(required) if required else '현재 검토 기록에 차단 항목 없음'))
+    batch=pending_batch(state)
+    proposals=active_items(batch) if batch is not None else []
+    lines.append('미승인 제안: '+(', '.join(f'{batch.id} {item_id}' for item_id,_,_ in proposals) if proposals else '없음'))
+    pending=[r.id for r in state.input_requests if r.status=='pending']
+    lines.append('미처리 입력: '+(', '.join(pending) if pending else '없음'))
+    # 추가 고려 사항은 필수 질문과 별개로 저장된다. 확정된 blocker로 승격하지 않는다.
+    considerations=[item for item in doc['policies'].get('open_considerations', []) if isinstance(item,str) and item.strip()]
+    if considerations:
+        lines.extend(['저장된 추가 고려 사항(미정 포함):', *['  - '+item for item in considerations]])
+    # required=True는 데이터의 필수 여부이며 출처 미정만으로 P0 질문이라고 단정할 수 없다.
+    candidates=[row['name'] for row in doc['data_rules']['fields']
+                if row.get('required') is True and not row.get('source') and row.get('name')]
+    if candidates:
+        lines.append('추가 검토 후보(필수 데이터의 출처 미정, 필수 질문 여부 미판정): '+', '.join(candidates))
+    lines.append('위 목록은 저장된 검토 결과입니다. 원문 의미의 누락 여부는 이 조회만으로 새로 판정하지 않았어요.')
+    return '\n'.join(lines)

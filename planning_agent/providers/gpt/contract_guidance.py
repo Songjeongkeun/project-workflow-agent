@@ -2,7 +2,7 @@
 from extraction.semantic_correction import exact_list_changes
 from core.requirement_semantics import COMPLETION_SCOPE_RULE
 
-# GPT에만 보충 설명을 제공하고 Claude와 Gemini의 공통 지침은 유지한다.
+# GPT 요청의 공통 업무 지침에 계약별 보충 설명을 제공한다.
 _COMPLETION_DEFINITION_BOUNDARY = '데이터 사전의 필수 여부·자료형·허용 값 집합·출처·관계는 그 자체로 관련된 모든 기능의 완료 기준이 아니다. 원문이 해당 기능의 입력 성공·거절, 실제 저장값·상태 전이, 표시 또는 변경 차단을 직접 요구한 경우에는 그 기능의 검증 가능한 조건으로 보존한다. 화면 구성도 단순 화면/항목 정의와 특정 기능에 직접 귀속된 표시·입력·사용자 행동·화면 이동의 검증 조건을 구별한다. 다른 필드에 있다는 이유만으로 직접 귀속된 조건을 제외하지 않고, 관련 기능 목록만으로 모든 정의를 완료 기준으로 복제하지 않는다.'
 
 _COMPLETION_PATH = 'release_scope.features.done_criteria'
@@ -37,7 +37,7 @@ _TARGET_BINDING = ('repair_targets의 각 (path, local_key, action)은 정확한
                    '같은 field라도 local_key가 다르면 별도 행이다. 서로 다른 행의 값이나 근거를 한 행에 합치지 않는다. '
                    '단일 필드는 section에 기록한다. remove의 group과 key도 동일한 대상에 대응해야 한다.')
 _ASSESS = ('gpt_current_evidence_eligible_issue_ids는 기존 계약상 current_evidence를 사용할 수 있는 오류 ID 목록이다. '
-           '목록에 포함되고 decision=confirmed인 경우에만 current_evidence에 실제 완료 기준의 정확한 값을 기록한다. '
+           '목록에 포함되고 decision=confirmed인 경우에만 current_evidence를 사용한다. 완료 기준 전용 지적은 기존 완료 기준 증명 계약을 따른다. 서로 다른 일반 leaf 대상의 분류 지적은 각 기존 대상의 정확한 path/item과 저장값 하나를 별도 증명으로 기록한다. 일반 필드는 모든 대상이 비어 있지 않고 읽기 가능할 때만 적용하며 빈·신규 대상은 기존 계약을 따른다. 모든 대상이 입증되어야 하며 이 배열은 새 교정 권한이 아니다. '
            '그 외에는 반드시 current_evidence=[]로 두고 current_claim 및 locations 규칙을 따른다. '
            '이 목록은 오류를 확인하라는 지시가 아니며 원문 근거와 독립 판단은 그대로 필요하다.')
 _RECHECK = ('실제 적용 결과는 previous_changes.after 및 candidate_json이다. '
@@ -84,14 +84,14 @@ def final_accuracy_missing_ids(payload):
 
 # 현재 검토에서 구조화한 근거를 반환해도 되는 지적 ID를 찾는다.
 def eligible_evidence_ids(issues):
+    from extraction.assessment_contract import current_evidence_mode
     if receipt_issue_ids(issues) is None:
         return None
     eligible = []
     for issue in issues:
         targets = issue.get('targets')
-        if (issue.get('kind') == 'classification' and isinstance(targets, list) and targets
-                and all(isinstance(t, dict) and t.get('path') == _COMPLETION_PATH
-                        and t.get('action') == 'upsert' for t in targets)):
+        if (isinstance(targets, list) and all(isinstance(t, dict) for t in targets)
+                and current_evidence_mode(issue.get('kind'), targets) is not None):
             eligible.append(issue['issue_id'])
     return eligible
 
@@ -127,8 +127,8 @@ def guide_request(payload, task, contract, *, review):
         if changes and 'gpt_exact_list_changes' not in payload:
             return dict(payload, gpt_exact_list_changes=changes), task + '\n' + _REVIEW + '\n' + _RECHECK
     if contract == 'AccuracyVerdict' and payload.get('review_phase') == 'accuracy' and payload.get('retry_field_indices'):
-        # 일반 응답은 모든 번호를 포함한다. 같은 후보의 누락만 복구하는 재시도에 일부 검토 결과를 허용한다.
-        scope = ('이번 호출은 이전 정확성 판정의 누락 번호 복구다. retry_field_indices의 번호만 field_audit에 반환한다. '
+        # 일반 응답은 모든 번호를 포함한다. 같은 후보의 누락 또는 잘못된 영수증 참조를 복구하는 재시도에 일부 검토 결과를 허용한다.
+        scope = ('이번 호출은 이전 정확성 판정의 누락 번호 또는 잘못 연결된 영수증 참조 복구다. retry_field_indices의 번호만 field_audit에 반환한다. '
                  'issues는 해당 필드의 새 오류만 기록하고 issue_indices는 이번 응답의 0 기반 번호다. '
                  '기존 missing_checks는 Python이 보존하므로 []로 둔다. 다른 실제 오류 또는 기존 판정 변경이 필요하면 '
                  '부분 응답 대신 모든 필드와 missing_checks를 포함한 전체 정확성 검토를 반환한다. '

@@ -1,4 +1,4 @@
-"""구조 리팩토링의 의존 방향, 계약 호환, 검토/교정/검증 독립성 회귀 검사."""
+# 구조 리팩토링의 의존 방향, 계약 호환, 검토/교정/검증 독립성 회귀 검사.
 import ast
 import subprocess
 import sys
@@ -18,7 +18,7 @@ from extraction.semantic_correction import build_correction_plan, semantic_permi
 from extraction.semantic_correction import correction_request
 from extraction.semantic_validator import validate_semantic_correction, new_change_errors
 from extraction.semantic_reviewer import SemanticReviewer
-from tests.test_stage3_semantic_review import TEMPLATE, TEXT, SEG, SUMMARY, POLICY, STORAGE, F, D, field, issue, verdict, loc, coverage_from_request, load_adapter
+from tests.test_stage3_semantic_review import TEMPLATE, TEXT, SEG, SUMMARY, POLICY, STORAGE, F, D, field, issue, verdict, loc, coverage_from_request
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -116,7 +116,7 @@ class DependencyTests(unittest.TestCase):
 
     def test_actual_adapter_dispatches_same_contract(self):
         from extraction.semantic_reviewer import REVIEW_PROMPTS, REVIEW_SCHEMAS
-        Adapter = load_adapter()
+        from providers.gpt.adapter import GPTExtractor as Adapter
         adapter = Adapter.__new__(Adapter)
         adapter.request = lambda payload, prompt, schema, *, review=False: (payload, prompt, schema, review)
         for phase, schema in REVIEW_SCHEMAS.items():

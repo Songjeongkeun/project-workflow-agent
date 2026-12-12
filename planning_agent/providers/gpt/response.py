@@ -10,6 +10,7 @@ def get(value, name, default=None):
     return value.get(name, default) if isinstance(value, Mapping) else getattr(value, name, default)
 
 
+# 응답에서 음이 아닌 정수 사용량만 읽는다.
 def _count(obj, name):
     n = get(obj, name)
     return n if type(n) is int and n >= 0 else None

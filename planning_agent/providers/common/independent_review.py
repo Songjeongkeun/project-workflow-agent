@@ -2,6 +2,7 @@
 from providers.common.extractor import CommonExtractor
 
 
+# 독립 검토 요청을 처리하는 공통 모델 실행 기능을 제공한다.
 class IndependentReviewExtractor(CommonExtractor):
     supports_separate_review_recovery = True
     supports_independent_semantic_recovery = True
@@ -31,6 +32,7 @@ class IndependentReviewExtractor(CommonExtractor):
         from extraction.completion_coverage import request_completion_coverage
         from providers.gpt.completion_transport import review_known_facts
         trace = getattr(self, '_usage_trace', None)
+        # 독립 검토 응답을 받아 지정된 계약으로 변환한다.
         def receive(wire, prompt, schema, *, review):
             return review_known_facts(self.request, wire, prompt, trace=trace)
         # 기존 인덱스 보정과 공통 근거 검사를 그대로 적용한다.

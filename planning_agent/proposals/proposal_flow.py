@@ -612,6 +612,7 @@ def create_proposal(processor, result, budget, trace=None, *, force=False, recom
     if not force and any(b.base_digest==base for b in state.advisory_batches): return
     manifest=policy_manifest(document,state,scope.request)
     issues = []
+    # 모델이 생성한 제안을 검토할 임시 제안으로 구성한다.
     def build_draft(payload):
         feedback = payload.get('recovery_feedback') or {}
         previous = feedback.get('previous_response')
@@ -805,6 +806,7 @@ def review_selected_proposal(processor,state,batch,candidate,selected_items,docu
     receipt_codes={'proposal_patch_review_scope_mismatch','proposal_review_invalid_reference',
                    'delivery_rejection_invalid_target','delivery_integration_target_mismatch',
                    'delivery_integration_invalid_value','delivery_dependency_scope_or_value_mismatch'}
+    # 제안 검토에서 누락되거나 잘못된 확인 기록을 찾는다.
     def receipt_issues(verdict):
         
         return [issue for issue in proposal_review_issues(verdict,working,state) if issue in receipt_codes]
@@ -847,12 +849,14 @@ def review_selected_proposal(processor,state,batch,candidate,selected_items,docu
         
         
         budget.remaining-=1
+        # 현재 요구사항의 부족한 부분에 대한 제안을 생성한다.
         def generate(args):
             response=processor.suggest(args)
             if isinstance(response,AdvisoryResponse):
                 response=normalize_advisory_response(validated_model_response(response,AdvisoryResponse))
             return validated_model_response(response,AdvisoryDraft)
         merged=None
+        # 제안 교정 응답이 허용 범위와 기존 제안을 보존하는지 검사한다.
         def check_repair(repaired):
             nonlocal merged
             merged=None
@@ -952,6 +956,7 @@ def apply_decision(processor, original, message, *, trace=None, budget=None):
     except Exception:
         result.reviews.append('현재 제안의 대상을 유일하게 확인하지 못했어. 아무 값도 변경하지 않았어.')
         return result
+    # 제안의 구조와 대상 경로 및 자료형 오류를 검사한다.
     def structural_issues(draft):
         return (check_draft(draft,document,state,processor.template,require_completion_coverage=False)
                 + (policy_issues(draft,document,state,batch.recommendation_request,require_coverage=False)

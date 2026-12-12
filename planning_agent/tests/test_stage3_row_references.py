@@ -1,4 +1,4 @@
-"""읽기 전용 행 참조, 재시도 구간 복원과 기존 쓰기 권한의 분리 검증."""
+# 읽기 전용 행 참조, 재시도 구간 복원과 기존 쓰기 권한의 분리 검증.
 import unittest
 from types import SimpleNamespace
 from core.model_runtime import RecoveryBudget

@@ -21,9 +21,8 @@ from extraction.semantic_validator import (new_change_errors, append_only_comple
     append_only_completion_progress, field_audit_errors)
 from extraction.completion_coverage import CompletionInventory, CompletionCoverageReview, condition_records
 from providers.gpt.adapter import GPTExtractor
+from tests.common_adapter_fixture import RecordedCommonAdapter
 from providers.gpt.response import normalize_accuracy_issue_indices, normalize_pending_recheck_validity
-from providers.claude.adapter import ClaudeExtractor
-from providers.gemini.adapter import GeminiExtractor
 
 ROOT = Path(__file__).resolve().parents[1]
 C = 'release_scope.features.done_criteria'
@@ -160,7 +159,7 @@ def test_actual_accuracy_repair_matches_recorded_retry(case):
     assert normalize_accuracy_issue_indices(result,p) is result
 
 
-@pytest.mark.parametrize('adapter,corrected',[(GPTExtractor,True),(ClaudeExtractor,False),(GeminiExtractor,False)])
+@pytest.mark.parametrize('adapter,corrected',[(GPTExtractor,True)])
 def test_accuracy_normalization_is_provider_specific(case,adapter,corrected):
     x=case; raw=AccuracyVerdict.model_validate(x.f['accuracy'][0]); model=adapter.__new__(adapter)
     r=SemanticReviewer(model,x.t,x.t.fields,x.text,0,payload(),RecoveryBudget(5),None)
@@ -335,7 +334,7 @@ def test_gpt_pending_validity_normalizer_never_hides_other_errors(partial,fault)
     assert normalize_pending_recheck_validity(v,req) is v
 
 
-@pytest.mark.parametrize('adapter,corrected',[(GPTExtractor,True),(ClaudeExtractor,False),(GeminiExtractor,False)])
+@pytest.mark.parametrize('adapter,corrected',[(GPTExtractor,True)])
 def test_pending_flag_wire_normalization_is_gpt_only(partial,adapter,corrected):
     p=partial;raw=RecheckVerdict.model_validate(p.x.f['rechecks'][3]);model=adapter.__new__(adapter)
     with patch.object(model,'request',return_value=raw) as call:
@@ -403,8 +402,8 @@ def test_recorded_claude_form_opt_initial_analysis_preserves_exact_output(case,b
     from extraction.structured_initial import ingest_initial
     x=case;f=json.loads((ROOT/'tests/fixtures/claude_form_opt_v7_replay.json').read_text(encoding='utf8'))
     assert sha256(x.text.encode()).hexdigest()==f['source_sha256']
-    class RecordedClaude(ClaudeExtractor):
-        supports_completion_binding_audit = ClaudeExtractor.supports_completion_binding_audit if binding_status == "default" else True
+    class RecordedClaude(RecordedCommonAdapter):
+        supports_completion_binding_audit = RecordedCommonAdapter.supports_completion_binding_audit if binding_status == "default" else True
         def __init__(self):
             self.calls=[];self.reviews=deepcopy(f['reviews']);self.patches=deepcopy(f['patches']);self.completion=deepcopy(f['completion'])
         def structured_extract(self,payload):

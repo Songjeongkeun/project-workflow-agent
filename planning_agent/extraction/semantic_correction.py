@@ -19,6 +19,7 @@ from extraction.structured_contracts import (
     issue_id,
     issue_locations,
     issue_records,
+    unique_issues,
 )
 from extraction.structured_candidate import apply_patch, inspect_candidate, normalized_feature_keys
 
@@ -70,6 +71,15 @@ def semantic_permissions(verdict, template, segment_count, *, draft=None, existi
         allowed = {entry for entry in allowed if entry[:2] not in conflicts}
     return allowed, warnings
 
+# 의미 오류 하나가 허용하는 정확한 수정 대상을 계산한다.
+def _issue_permissions(issue, template, segment_count, *, draft=None, existing_state=None):
+    # 단일 오류의 권한 계산도 전체 권한 계산과 같은 검증기를 거친다.
+    # 문맥 없는 호출은 명시적 leaf 권한만, 문맥 있는 호출은 기존 신규 행 규칙도 적용한다.
+    rights, _ = semantic_permissions(StructuredVerdict(valid=False, issues=[issue]),
+                                     template, segment_count, draft=draft, existing_state=existing_state)
+    return rights
+
+
 # 의미 교정에서 허용되지 않은 경로·행·작업만 제외한다. 권한 범위 자체는 확대하지 않는다.
 # 의미 검토에서 허용한 변경에 해당하는 교정만 분리한다.
 def filter_semantic_patch(patch, allowed):
@@ -96,8 +106,7 @@ def semantic_clear_targets(draft, allowed, verdict, template, segment_count):
     storage = records.get(('data_rules.storage_and_management', None))
     storage_parts = set(review_segments(storage.value)) if storage and isinstance(storage.value, str) else set()
     for issue in verdict.issues:
-        permissions, _ = semantic_permissions(StructuredVerdict(valid=False, issues=[issue]),
-                                               template, segment_count)
+        permissions = _issue_permissions(issue, template, segment_count)
         for p, k, a in permissions:
             old = records.get((p, k))
             # 분류 오류인 형식 필드는 동일한 내용이 보관 정책에 이미 존재할 때만 제거한다.
@@ -190,7 +199,7 @@ def restrict_permissions(verdict, template, segment_count, draft, state, allowed
     deletion_rights = set()
     for issue in verdict.issues:
         if issue.kind in ('unsupported', 'distorted', 'classification', 'regression'):
-            rights, _ = semantic_permissions(StructuredVerdict(valid=False, issues=[issue]), template, segment_count)
+            rights = _issue_permissions(issue, template, segment_count)
             deletion_rights.update(t for t in rights if t[2] == 'remove')
     return {t for t in permitted if t[2] != 'remove' or t in deletion_rights}
 
@@ -200,7 +209,7 @@ def explicit_source_indices(verdict, target, template, segment_count):
     for issue in verdict.issues:
         if not issue.source_indices or any(not 0 <= i < segment_count for i in issue.source_indices):
             continue
-        exact, _ = semantic_permissions(StructuredVerdict(valid=False, issues=[issue]), template, segment_count)
+        exact = _issue_permissions(issue, template, segment_count)
         if target in exact:
             refs.update(issue.source_indices)
     return refs
@@ -229,7 +238,7 @@ def missing_scalar_overwrites(draft, patch, verdict, template, segment_count):
     old = {(f.path, f.local_key): f for f in draft.fields}
     additions, corrections = set(), set()
     for issue in verdict.issues:
-        rights, _ = semantic_permissions(StructuredVerdict(valid=False, issues=[issue]), template, segment_count)
+        rights = _issue_permissions(issue, template, segment_count)
         (additions if issue.kind == 'missing' else corrections).update(rights)
     return {(f.path,f.local_key) for f in patch.upsert
             if (f.path,f.local_key,'upsert') in additions - corrections
@@ -388,8 +397,7 @@ def _atomic_deferred_targets(draft, touched, removed, safe_clears, verdict, temp
             groups.append(members)
     # 삭제와 재분류/교체가 함께 있는 교정은 서로 분리하지 않는다.
     for issue in verdict.issues:
-        permissions, _ = semantic_permissions(StructuredVerdict(valid=False, issues=[issue]), template,
-                                               segment_count, draft=draft)
+        permissions = _issue_permissions(issue, template, segment_count, draft=draft)
         members = {entry[:2] for entry in permissions} & touched
         if not members or members <= safe_clears:
             continue
@@ -446,13 +454,14 @@ def build_correction_plan(verdict, template, segment_count, draft, state, *, sco
 
 # 누락만 지적된 기존 서술/목록은 교체하지 않고 보완한다. 구조 교정의 동작은 바꾸지 않는다.
 # 허용되지 않은 값 삭제나 정상 내용 손실을 방지한다.
-def preserve_missing_values(draft, patch, verdict, template, segment_count, *, deduplicate_complete_sentences=False):
+def preserve_missing_values(draft, patch, verdict, template, segment_count, *, deduplicate_complete_sentences=False,
+                            allow_reviewed_source_restatement=False):
     from extraction.response_normalization import MULTILINE_TEXT_FIELDS, normalize_initial_value, unique
     additions, corrections = set(), set()
     classification_targets, nonadditive_targets = set(), set()
     link_additions, link_corrections = set(), set()
     for issue in verdict.issues:
-        targets, _ = semantic_permissions(StructuredVerdict(valid=False, issues=[issue]), template, segment_count)
+        targets = _issue_permissions(issue, template, segment_count)
         (additions if issue.kind == 'missing' else corrections).update(targets)
         if issue.kind == 'classification':classification_targets.update(targets)
         elif issue.kind != 'missing':nonadditive_targets.update(targets)
@@ -501,6 +510,19 @@ def preserve_missing_values(draft, patch, verdict, template, segment_count, *, d
                 if value == old.value or value in old.value.splitlines():
                     item.value = old.value
                 elif value.startswith(old.value + '\n') or value.startswith(old.value + ' '):
+                    item.value = value
+                elif (allow_reviewed_source_restatement
+                        and item.path == 'data_rules.fields.source'
+                        and item.mode == old.mode == 'set'
+                        and len(previous_parts) == len(added_parts) == 1
+                        and len(old.value.splitlines()) == len(value.splitlines()) == 1
+                        and old.quotes and set(old.quotes) < set(item.quotes)
+                        and not re.search(r'\d', old.value)
+                        and re.findall(r'\w+', old.value)
+                        and all(word in value for word in re.findall(r'\w+', old.value))):
+                    # 기존/신규 인용과 기존 어휘가 모두 남아 있는 단일 출처의 재서술만
+                    # 임시 교정 후보로 허용한다. 어휘 포함은 의미 승인 근거가 아니다.
+                    # 독립 변경 검토와 최종 전체 검토를 통과해야 저장된다.
                     item.value = value
                 elif overlap:
                     extra = added_parts[overlap:]
@@ -720,6 +742,49 @@ def issue_affects_changes(issue, changes, template, before=None, after=None):
     return affected
 
 
+# 동일한 근거/대상의 누락은 교정 작업만 묶는다. 오류 ID와 독립 판정은 합치지 않는다.
+def shared_missing_repair_groups(issues, allowed, template, draft, segment_count):
+    from extraction.response_normalization import MULTILINE_TEXT_FIELDS
+    existing = {(f.path, f.local_key) for f in draft.fields
+                if f.value not in (None, '', []) and not f.feature_keys}
+    groups = {}
+    for issue in unique_issues(issues):
+        # 보류, 완료 조건, 관계, 신규 행, 복수 대상, 삭제 및 특수 증명은 기존 경로를 유지한다.
+        if (issue.kind != 'missing' or issue._held_targets or issue._completion_gap
+                or issue._completion_fact or issue._grounded_identity_targets
+                or issue._pending_completion_overlap or len(issue.targets) != 1):
+            continue
+        target = issue.targets[0]
+        path, key, action = target.path, target.local_key, target.action
+        if (action != 'upsert' or (path, key, action) not in allowed
+                or (path, key) not in existing or path not in template.fields
+                or path in FEATURE_LINK_PATHS or path in SYSTEM_OWNED_PATHS
+                or path == 'release_scope.features.done_criteria'
+                or path.rpartition('.')[2] == IDENTITIES.get(path.rpartition('.')[0])
+                or not (template.fields[path] == 'list' or
+                        (template.fields[path] == 'text' and path in MULTILINE_TEXT_FIELDS))):
+            continue
+        refs = tuple(sorted(set(issue.source_indices)))
+        if not refs or any(n < 0 or n >= segment_count for n in refs):
+            continue
+        group = groups.setdefault((path, key, refs), [])
+        iid = issue_id(issue)
+        if iid not in group:
+            group.append(iid)
+    return [{'path': path, 'local_key': key, 'action': 'upsert',
+             'source_indices': list(refs), 'issue_ids': ids}
+            for (path, key, refs), ids in groups.items() if len(ids) > 1]
+
+
+_SHARED_MISSING_GUIDANCE = (
+    'shared_missing_repair_groups는 원문 번호와 교정 대상이 같은 누락 지적의 읽기 전용 작업 묶음이다. '
+    '동일 의미라는 판정이나 새 교정 권한이 아니다. correction_feedback의 모든 issue_id를 확인한다. '
+    '동일 사실의 반복 표현은 한 번만 반영하고, 조건·주체·수치·부정·대상 등이 다른 독립 사실은 모두 보존한다. '
+    '전체 응답에서 동일 path/local_key에는 하나의 upsert fact만 반환하고 다른 묶음 및 개별 지적의 독립 사실도 그 값에 포함한다. repair_targets와 원문 근거 제한은 그대로 적용한다. '
+    '기존 오류별 해결 여부 및 전체 재검증은 생략하지 않는다.'
+)
+
+
 # 검토 결과와 교정 계획만으로 모델 교정 요청을 구성한다.
 def correction_request(payload, revision, plan, verdict, draft, state, template, segments, *, scoped,
                        field_audit_required, rejected_feedback):
@@ -727,7 +792,7 @@ def correction_request(payload, revision, plan, verdict, draft, state, template,
     request = {**payload, 'revision': revision, 'repair_kind': 'semantic',
                'repair_targets': [{'path': path, 'local_key': key, 'action': action}
                                   for path, key, action in sorted(allowed, key=repr)],
-               'correction_feedback': [i.model_dump(mode='json') for i in verdict.issues],
+               'correction_feedback': None if scoped else [i.model_dump(mode='json') for i in verdict.issues],
                'previous_draft': draft.model_dump(mode='json')}
     if scoped:
         # 사전 검사에서 보류된 문제만 교정 지시에서 뺀다. 전체 판정은 독립 재검증과 최종 검증에 그대로 사용한다.
@@ -736,8 +801,7 @@ def correction_request(payload, revision, plan, verdict, draft, state, template,
         if deferred:
             feedback = []
             for issue in verdict.issues:
-                rights, _ = semantic_permissions(StructuredVerdict(valid=False, issues=[issue]),
-                                                 template, len(segments), draft=draft, existing_state=state)
+                rights = _issue_permissions(issue, template, len(segments), draft=draft, existing_state=state)
                 if not rights or not (rights <= deferred):
                     feedback.append(issue)
         request.update(candidate_json=template.export(state),
@@ -749,6 +813,10 @@ def correction_request(payload, revision, plan, verdict, draft, state, template,
         if field_audit_required:
             request['repair_priorities'] = [{'issue_id':issue_id(i), 'verification_risk':issue_risk(i)}
                                             for i in feedback]
+            groups = shared_missing_repair_groups(feedback, allowed, template, draft, len(segments))
+            if groups:
+                request['shared_missing_repair_groups'] = groups
+                request['shared_missing_repair_guidance'] = _SHARED_MISSING_GUIDANCE
         if rejected_feedback is not None:
             request['previous_rejected_correction'] = rejected_feedback
     return request

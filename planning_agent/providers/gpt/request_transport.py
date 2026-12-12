@@ -18,6 +18,9 @@ LEDGER_INSTRUCTION = (
 def expand_accuracy_ledger(wire):
     body = (expand_shared_values(wire['payload'], wire['shared_values'])
             if wire['shared_values'] else dict(wire['payload']))
+    if 'source_gaps' in wire:
+        from core.semantic_transport import restore_partitioned_source
+        body['source_text'] = restore_partitioned_source(body, wire['source_gaps'])
     table = body['coverage_ledger']
     body['coverage_ledger'] = [dict(zip(table['columns'], row, strict=True)) for row in table['rows']]
     return body
@@ -50,6 +53,22 @@ def compact_accuracy_ledger(payload, wire, instruction):
     candidate_bytes = len(serialize_payload(candidate).encode('utf-8')) + len(guidance.encode('utf-8'))
     if previous_bytes - candidate_bytes < 1000 or expand_accuracy_ledger(candidate) != payload:
         return wire, instruction
+    # 기존 검토 기록 형식과 재시도 방식을 유지하고 원문 전체가 이미 있으면 중복 원문만 제거한다.
+    # 기존 디코더는 선택적 원문 간격 정보가 없어도 처리하며 현재 디코더는 확장된 형식의 무손실 복원을 검증한다.
+    from core.semantic_transport import source_partition_gaps
+    from core.review_transport import _key
+    gaps = source_partition_gaps(payload)
+    if gaps is not None and body.get('source_text') == payload.get('source_text'):
+        source_body = dict(body)
+        del source_body['source_text']
+        smaller = dict(candidate, payload=source_body, source_gaps=gaps)
+        source_guidance = guidance + ('\nsource_gaps가 제공되면 payload.source_segments에 원문 전체가 정확한 번호와 순서대로 한 번 기록되어 있다. '
+            'source_text는 source_gaps[0]부터 각 구간의 text와 바로 뒤의 공백을 순서대로 이어 붙인 값이다. '
+            '기존 원문 번호·인용·전체 문맥 검토 규칙을 그대로 적용한다.')
+        smaller_bytes = len(serialize_payload(smaller).encode('utf-8')) + len(source_guidance.encode('utf-8'))
+        if (candidate_bytes - smaller_bytes >= 1000
+                and _key(expand_accuracy_ledger(smaller)) == _key(payload)):
+            return smaller, source_guidance
     return candidate, guidance
 
 

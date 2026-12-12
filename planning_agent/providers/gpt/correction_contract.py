@@ -9,10 +9,12 @@ from core.object_contract import IndexedFact, ObjectDraft, ObjectPatch, Record, 
 from core.planning_schema import FEATURE_LINK_PATHS, SYSTEM_OWNED_PATHS
 
 
+# 허용되는 교정 응답 자료형을 하나로 합친다.
 def _union(types):
     return types[0] if len(types) == 1 else Union[tuple(types)]
 
 
+# 중복된 수정 대상이 없는 교정 응답의 기본 계약을 정의한다.
 class _UniqueSlotsPatch(ObjectPatch):
     section_groups: ClassVar[frozenset[str]] = frozenset()
     row_groups: ClassVar[frozenset[str]] = frozenset()
@@ -30,6 +32,7 @@ class _UniqueSlotsPatch(ObjectPatch):
             items = upsert.get(name)
             if not isinstance(items, list):
                 continue
+            # 교정 작업 목록의 중복이나 잘못된 대상 형식을 검사한다.
             def empty_known(item):
                 if not isinstance(item, dict) or item.get('facts') != []:
                     return False
@@ -65,6 +68,7 @@ class _UniqueSlotsPatch(ObjectPatch):
         return self
 
 
+# 허용된 필드와 행을 기준으로 GPT 교정 응답 계약을 만든다.
 @lru_cache(maxsize=16)
 def _contract(fields, identities, targets):
     from pydantic import StrictStr, StrictBool
@@ -98,6 +102,7 @@ def _contract(fields, identities, targets):
             properties['key'] = (Literal[key], ...)
         destination.append(create_model(f'ScopedGroup_{i}', __base__=base, **properties))
 
+    # 허용된 응답 후보가 있으면 목록 자료형을 만들고 없으면 빈 목록만 허용한다.
     def array(variants, fallback):
         if variants:
             return (list[_union(variants)], ...)

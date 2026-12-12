@@ -1,4 +1,4 @@
-"""고정 TXT 추출 지침과 동일 후보 완료 영수증 복구, 제안 전송 방식의 회귀 검증."""
+# 고정 TXT 추출 지침과 동일 후보 완료 영수증 복구, 제안 전송 방식의 회귀 검증.
 from copy import deepcopy
 from types import SimpleNamespace
 import json
@@ -15,9 +15,6 @@ from extraction.completion_coverage import (
     request_completion_inventory,
 )
 from extraction.initial_strategy import initial_partitions
-from planning_agent import ClaudeExtractor
-from tests.test_claude_runtime import runtime_for, StatusError
-from tests.test_stage2_slot_extraction import claude_message, decode_claude_payload, claude_system_text
 from tests.test_token4_completion_optimization import ROOT, CRITERION, form, payload, document, make_inventory, make_review
 
 
@@ -56,26 +53,6 @@ def test_form_prompt_does_not_change_original_legacy_prompt(variant):
     assert '실제 사용하는 모든 명시 기능' in FIXED_FORM_GUIDANCE
 
 
-def test_real_adapter_keeps_both_original_partitions_source_indices_and_feature_contract():
-    template = Template(ROOT/'templates'/'planning-template.json')
-    text = form()
-    p = dict(payload(text),fields=template.fields,identities=IDENTITIES)
-    class Captured(Exception):pass
-    calls = []
-    model = ClaudeExtractor()
-    def capture(wire,prompt,schema,**kwargs):
-        calls.append((wire,prompt,schema)); raise Captured
-    model.request = capture
-    parts = initial_partitions(p)
-    assert [x['extraction_part'] for x in parts]==['core','dependent']
-    for part in parts:
-        with pytest.raises(Captured):model.structured_extract(part)
-    assert all(FIXED_FORM_GUIDANCE in prompt for _,prompt,_ in calls)
-    assert all(w['source_segments']==p['source_segments'] for w,_,_ in calls)
-    assert all('source_text' not in w for w,_,_ in calls)
-    groups = [set(w['groups']) for w,_,_ in calls]
-    assert not groups[0]&groups[1]
-    assert groups[0]|groups[1]=={k.rpartition('.')[0] for k in template.fields if k not in ('release_scope.features.id','release_scope.tech_stack.origin','user_experience.screens.id')}
 
 
 def test_real_missing_feature_error_only_retries_invalid_receipt_and_preserves_all_other_decisions():
@@ -177,24 +154,27 @@ def test_new_valid_supplemental_condition_is_not_discarded_in_partial_retry():
     assert not verify(p,result) and result.additional_conditions==[extra]
 
 
-def test_actual_advisory_adapter_uses_existing_guided_contract_without_failed_native_request():
-    draft=AdvisoryDraft(completion=[],technology=[],project_type=None,flow=None,exceptions=[])
-    calls=[];events=[];model=ClaudeExtractor()
-    def handler(**kw):
-        calls.append(kw)
-        if 'output_config' in kw:
-            raise StatusError(400,'invalid_request_error','The compiled grammar is too large')
-        return claude_message(draft.model_dump_json())
-    model.runtime=runtime_for(handler); model._usage_trace=lambda e,d:events.append((e,d))
-    budget=RecoveryBudget(1)
-    result=run_model_stage(model.suggest,{},AdvisoryDraft,'advisory_proposal',budget=budget)
-    assert result==draft and len(calls)==1 and budget.remaining==1
-    assert 'output_config' not in calls[0] and '<response_schema>' in claude_system_text(calls[0])
-    assert next(d for e,d in events if e=='claude_request')['output_mode_reason']=='adapter_schema_guided'
 
 
-@pytest.mark.parametrize('raw',['not json','{"completion": 2}','{"completion": [], "completion": []}'])
-def test_known_guided_path_still_rejects_invalid_contract(raw):
-    model=ClaudeExtractor(); model.runtime=runtime_for(lambda **kw:claude_message(raw))
-    with pytest.raises(ModelError) as exc:model.suggest({})
-    assert exc.value.kind=='response_schema'
+
+def test_real_adapter_keeps_both_original_partitions_source_indices_and_feature_contract():
+    template = Template(ROOT/'templates'/'planning-template.json')
+    text = form()
+    p = dict(payload(text),fields=template.fields,identities=IDENTITIES)
+    class Captured(Exception):pass
+    calls = []
+    from providers.gpt.adapter import GPTExtractor
+    model = GPTExtractor()
+    def capture(wire,prompt,schema,**kwargs):
+        calls.append((wire,prompt,schema)); raise Captured
+    model.request = capture
+    parts = initial_partitions(p)
+    assert [x['extraction_part'] for x in parts]==['core','dependent']
+    for part in parts:
+        with pytest.raises(Captured):model.structured_extract(part)
+    assert all(FIXED_FORM_GUIDANCE in prompt for _,prompt,_ in calls)
+    assert all(w['source_segments']==p['source_segments'] for w,_,_ in calls)
+    assert all('source_text' not in w for w,_,_ in calls)
+    groups = [set(w['groups']) for w,_,_ in calls]
+    assert not groups[0]&groups[1]
+    assert groups[0]|groups[1]=={k.rpartition('.')[0] for k in template.fields if k not in ('release_scope.features.id','release_scope.tech_stack.origin','user_experience.screens.id')}

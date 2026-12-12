@@ -13,7 +13,7 @@ from core.request_planning import (
     RequestAction as A, RequestPlan as P, RequestReview as R,
     ACTION_CONTRACT, PLAN_PROMPT, REVIEW_PROMPT, structural_issues,
 )
-from planning_agent import ClaudeExtractor
+from tests.common_adapter_fixture import RecordedCommonAdapter
 from tests.test_v1881_completion_scope import replay_state
 from tests.test_v1880_completion_coverage import turn_processor
 from updates.answer_flow import process_turn
@@ -38,7 +38,7 @@ def test_recorded_correct_mutation_plan_is_structurally_valid(scenario):
 
 
 def test_both_production_request_roles_receive_identical_action_contract():
-    model = ClaudeExtractor.__new__(ClaudeExtractor)
+    model = RecordedCommonAdapter.__new__(RecordedCommonAdapter)
     calls = []
     def request(payload, prompt, schema, **kwargs):
         calls.append((prompt, schema, kwargs.get('review', False)))
@@ -180,7 +180,7 @@ def test_unchanged_rows_need_no_additional_inventory():
 
 
 def test_production_turn_reviewer_receives_partial_preservation_catalog():
-    model = ClaudeExtractor.__new__(ClaudeExtractor)
+    model = RecordedCommonAdapter.__new__(RecordedCommonAdapter)
     payload = {'source_text': '기존 입력 조건은 유지해.', 'partial_preservation_inventory': [{'item': 'R0019', 'whole_row_preserved': False}]}
     model.request = Mock(return_value=TurnReview(valid=True, issues=[]))
     model.review_turn(payload)
@@ -205,9 +205,9 @@ def _basic_six_steps_case(*, enable_optional_binding_audit=False):
     texts['deletion'] = '요청 내역 조회 기능에서 방금 추가한 상태 필터 조건만 삭제해 줘.'
     current = {'kind': 'read', 'binding_status': 'supported'}
     calls = []
-    class OptionalAuditClaude(ClaudeExtractor):
+    class OptionalAuditClaude(RecordedCommonAdapter):
         supports_completion_binding_audit = True
-    model_class = OptionalAuditClaude if enable_optional_binding_audit else ClaudeExtractor
+    model_class = OptionalAuditClaude if enable_optional_binding_audit else RecordedCommonAdapter
     model = model_class.__new__(model_class)
     def request(payload, prompt, schema, **kwargs):
         calls.append((current['kind'], schema.__name__, prompt))

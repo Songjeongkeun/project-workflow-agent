@@ -34,6 +34,7 @@ def recovery_pool(kind, *, review_recovery=False, correction_response_recovery=F
 GPT_USAGE_BUDGET_EXHAUSTED = 'gpt_usage_budget_exhausted'
 
 
+# 모델 호출 실패의 종류와 검증 오류 정보를 담는다.
 class ModelError(RuntimeError):
     # 모델 실패의 종류와 복구 가능한 검증 오류를 기록한다.
     def __init__(self, message: str, *, kind: str = 'unknown', issues=()):
@@ -71,6 +72,7 @@ class RecoveryBudget:
     review_remaining: int | None = None
     correction_response_remaining: int | None = None
 
+    # 전체 복구 예산에 맞춰 단계별 재시도 예산을 초기화한다.
     def __post_init__(self):
         # 일반 복구 예산이 없으면 응답 복구 예산도 기본값이 0이다. 전송 복구 예산은 별도로 관리한다.
         if self.review_remaining is None:
@@ -79,9 +81,9 @@ class RecoveryBudget:
             self.correction_response_remaining = MAX_CORRECTION_RESPONSE_RECOVERIES if self.remaining > 0 else 0
 
 
+# 모델 전송 재시도에 적용할 복구 범위를 관리한다.
 @dataclass
 class TransportRecoveryScope:
-    """동일 HTTP 요청만 복구하는 단계별 범위. 의미 재시도와 호출 예산을 공유하지 않는다."""
     stage: str
     budget: RecoveryBudget
     trace: object = None

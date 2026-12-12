@@ -14,8 +14,6 @@ from extraction.completion_coverage import (
 from extraction.structured_candidate import inspect_candidate
 from extraction.structured_contracts import StructuredDraft
 from providers.gpt.adapter import GPTExtractor
-from providers.claude.adapter import ClaudeExtractor
-from providers.gemini.adapter import GeminiExtractor
 from tests.test_completion_classification_conflict import (
     DOC, TEXT, WireAdapter, make_inventory, make_receipt,
 )
@@ -38,8 +36,6 @@ def classify_as_other(payload):
 
 def test_opt_in_keeps_existing_provider_contracts():
     assert GPTExtractor.supports_scoped_completion_classification is True
-    assert not getattr(ClaudeExtractor, 'supports_scoped_completion_classification', False)
-    assert not getattr(GeminiExtractor, 'supports_scoped_completion_classification', False)
 
 
 def test_disjoint_forward_disputes_preserve_other_facts_and_never_flip_twice():

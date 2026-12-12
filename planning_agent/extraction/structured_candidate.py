@@ -26,6 +26,7 @@ from extraction.structured_contracts import (
 )
 
 
+# 원문이 해당 필드의 빈 값을 명시했는지 확인한다.
 def _explicit_empty_field(field):
     # 명시적으로 근거가 있는 빈 목록과 미기재/삭제를 구분한다.
     return (field.path not in FEATURE_LINK_PATHS and field.path not in SYSTEM_OWNED_PATHS
@@ -103,6 +104,7 @@ def normalize_correction_feature_references(patch, draft, previous_state):
     features = [f for f in draft.fields if f.path == 'release_scope.features.name' and f.local_key]
     local = {f.local_key for f in features}
     ambiguous_targets = set()
+    # 기존 기능의 공개 ID 또는 행 ID를 실제 후보 키로 연결한다.
     def resolve(key, target):
         if not re.fullmatch(r'(?:FEAT|SCR)-[0-9]+|R[0-9]+', key, re.I):
             return key
@@ -183,6 +185,7 @@ def resolve_initial_quote(window, quote, segments=None):
     query = surface(stripped)
     if len(query) < 4:
         return None
+    # 원문 필드에 연결할 수 있는 정확한 근거 후보를 모은다.
     def variants(text):
         result = {text}
         for group in _QUOTE_ENDINGS:
@@ -341,13 +344,42 @@ def normalize_draft(template, base, draft, source, start, end):
 
 # 정규화한 초안을 기존 State의 복사본에 시험 적용하고 전체 상태 검사
 # 초안을 임시 상태에 반영해 필드·인용·행·기능 참조의 유효성을 검사한다.
+def source_quote_span(window, quote, slot=None, related_slots=()):
+    q = quote.strip()
+    if q:
+        for current in (slot, *related_slots):
+            if current is None or not 0 <= current.start < current.end <= len(window):
+                continue
+            if window[current.start:current.end] == q:
+                return current.start, current.end
+            # 원문 구간에 항목명이 포함될 수 있으므로 같은 문구의 첫 위치가 아닌 실제 필드 범위에서 찾는다.
+            a = current.field.start
+            b = current.field.end
+            local = locate(window[a:b], q)
+            if local is not None and window[a+local[0]:a+local[1]] == q:
+                return a+local[0], a+local[1]
+    return locate(window, q)
+
+
+# 현재 필드와 연결된 파서 원문 항목을 찾는다.
+def related_evidence_slots(marker, slots):
+    # 기존 초안의 데이터 목적에 저장된 조건부 필수 문구도 원문 근거로 확인한다.
+    if marker[0] == 'data_rules.fields.purpose':
+        condition = slots.get(('data_rules.fields.required', marker[1]))
+        if condition is not None and condition.reason == 'nonliteral_boolean':
+            return (condition,)
+    return ()
+
+
+# 구조화 초안의 값·참조·원문 근거를 검사해 임시 상태를 만든다.
 def inspect_candidate(template: Template, base: ProjectState, draft: StructuredDraft,
-                      source: Source, start: int, end: int):
+                      source: Source, start: int, end: int, *, parsed_slots=()):
     report = _normalize_report(template, base, draft, source, start, end)
     normalized = report.normalized
     state = base.model_copy(deep=True)
     result = TurnResult(state=state)
     window = source.text[start:end]
+    slot_by_key = {(s.path, s.row_key): s for s in parsed_slots}
     row_ids = {}
     row_labels = {}
     raw_rows = {}
@@ -422,7 +454,7 @@ def inspect_candidate(template: Template, base: ProjectState, draft: StructuredD
             value = list(dict.fromkeys(ids))
         evidence = []
         for quote in f.quotes:
-            left, right = locate(window, quote.strip())
+            left, right = source_quote_span(window, quote, slot_by_key.get(marker), related_evidence_slots(marker, slot_by_key))
             evidence.append(Evidence(source=source.name or '자연어 입력', digest=source.digest,
                                      start=start+left, end=start+right, quote=window[left:right]))
         target = Target(path=f.path, item=rid)

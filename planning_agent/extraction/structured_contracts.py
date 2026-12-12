@@ -10,7 +10,7 @@ from hashlib import sha256
 
 
 # LLM이 추출한 필드 하나의 구조 정의(경로, 값, 원문 인용, 기능 연결)
-# `StructuredField`의 path · mode · local_key · value · quotes 필드와 검증 계약을 정의한다.
+# 초안에 저장할 개별 필드의 값과 근거 및 행 키를 담는다.
 class StructuredField(BaseModel):
     model_config = ConfigDict(extra='forbid')
     path: StrictStr
@@ -21,32 +21,32 @@ class StructuredField(BaseModel):
     feature_keys: list[StrictStr] = Field(default_factory=list)
 
 # 초기 추출 결과 전체를 여러 StructuredField의 목록으로 보관
-# `StructuredDraft`의 fields 필드와 검증 계약을 정의한다.
+# 구조화한 요구사항 필드 전체를 담는다.
 class StructuredDraft(BaseModel):
     model_config = ConfigDict(extra='forbid')
     fields: list[StructuredField]
     _form_completion_preserved: bool = PrivateAttr(default=False)
 
 # 수정 결과에서 제거할 대상을 필드 경로와 임시 행 키로 지정
-# `StructuredPatchTarget`의 path · local_key 필드와 검증 계약을 정의한다.
+# 교정할 필드 경로와 행 키를 지정한다.
 class StructuredPatchTarget(BaseModel):
     model_config = ConfigDict(extra='forbid')
     path: StrictStr
     local_key: StrictStr | None = None
 
 # 기존 초안을 부분 수정할 때 삭제 목록과 추가/수정 목록을 나눠 저장
-# `StructuredPatch`의 remove · upsert 필드와 검증 계약을 정의한다.
+# 구조화 초안의 삭제 및 추가·수정 작업을 담는다.
 class StructuredPatch(BaseModel):
     model_config = ConfigDict(extra='forbid')
     remove: list[StructuredPatchTarget] = Field(default_factory=list)
     upsert: list[StructuredField] = Field(default_factory=list)
 
 # 의미 검토는 실제 오류와 그 오류에 필요한 변경 대상만 기록한다.
-# `SemanticTarget`의 action 필드와 검증 계약을 정의한다.
+# 의미 오류가 허용하는 구체적인 수정 작업을 지정한다.
 class SemanticTarget(StructuredPatchTarget):
     action: Literal['upsert', 'remove']
 
-# `SemanticIssue`의 kind · description · source_indices · targets · _held_targets 필드와 검증 계약을 정의한다.
+# 원문 누락·왜곡 등 의미 오류와 수정 대상을 담는다.
 class SemanticIssue(BaseModel):
     model_config = ConfigDict(extra='forbid')
     kind: Literal['missing', 'unsupported', 'distorted', 'classification', 'relation', 'regression']
@@ -67,7 +67,7 @@ class SemanticIssue(BaseModel):
     # 재검증 지적이 같은 범위의 미해결 누락과 겹치더라도 별개 식별자와 판정을 유지한다.
     _pending_completion_overlap: tuple[str, ...] = PrivateAttr(default=())
 
-# `StructuredVerdict`의 valid · issues 필드와 검증 계약을 정의한다.
+# 구조화 초안의 의미 검토 결과를 담는다.
 class StructuredVerdict(BaseModel):
     model_config = ConfigDict(extra='forbid')
     valid: StrictBool
@@ -82,7 +82,7 @@ Key = tuple[str, str | None]
 
 # 데이터만 저장하는 클래스를 정의, 생성 뒤 값을 변경하지 못하게 함
 # 초안 검사에서 발견한 문제 하나를 오류 메시지와 대상 필드로 기록
-# `DraftProblem`의 message · targets 필드와 검증 계약을 정의한다.
+# 초안의 구조 오류와 관련 수정 대상을 담는다.
 @dataclass(frozen=True)
 class DraftProblem:
     message: str
@@ -90,7 +90,7 @@ class DraftProblem:
 
 # 정규화 결과와 오류 목록을 한 번에 관리하는 검사 보고서
 # 이 구성 요소에서 사용하는 데이터/동작을 다음 코드에서 정의
-# `DraftInspection`의 normalized · problems · conversions 필드와 검증 계약을 정의한다.
+# 초안의 정규화 결과와 구조 검사 오류를 담는다.
 @dataclass
 class DraftInspection:
     normalized: StructuredDraft
@@ -116,19 +116,19 @@ class DraftInspection:
         if problem not in self.problems:
             self.problems.append(problem)
 
-# `FieldProblemReceipt`의 field_index · issue_indices 필드와 검증 계약을 정의한다.
+# 문제가 발견된 필드와 연결된 오류 번호를 담는다.
 class FieldProblemReceipt(BaseModel):
     model_config = ConfigDict(extra='forbid')
     field_index: StrictInt
     issue_indices: list[StrictInt]
 
-# `FieldUncertainty`의 field_index · reason 필드와 검증 계약을 정의한다.
+# 근거를 확정할 수 없는 필드와 이유를 담는다.
 class FieldUncertainty(BaseModel):
     model_config = ConfigDict(extra='forbid')
     field_index: StrictInt
     reason: StrictStr
 
-# `FieldAudit`의 supported · problems · uncertain 필드와 검증 계약을 정의한다.
+# 필드별 근거 확인·오류·불확실성 검토 결과를 담는다.
 class FieldAudit(BaseModel):
     # 번호만 모아 응답 길이를 제한한다. 모든 실제 필드는 한 상태에만 속한다.
     model_config = ConfigDict(extra='forbid')
@@ -137,16 +137,16 @@ class FieldAudit(BaseModel):
     uncertain: list[FieldUncertainty]
 
 
-# `AuditedFact`의 issue_indices 필드와 검증 계약을 정의한다.
+# 원문 사실의 반영 판정과 관련 오류 번호를 담는다.
 class AuditedFact(CoverageFact):
     # 누락 사실은 같은 응답의 실제 오류 번호에 연결한다. 한 문장에 여러 사실을 허용한다.
     issue_indices: list[StrictInt]
 
-# `AuditedCoverage`의 facts 필드와 검증 계약을 정의한다.
+# 원문 구간별로 검토한 사실 목록을 담는다.
 class AuditedCoverage(SourceCoverage):
     facts: list[AuditedFact]
 
-# `CoverageVerdict`의 coverage · field_audit 필드와 검증 계약을 정의한다.
+# 원문 반영 여부와 필드 검토 결과를 담는다.
 class CoverageVerdict(StructuredVerdict):
     coverage: list[AuditedCoverage]
     # combined 검토에서만 사용한다. 분리 coverage 호출에서는 null이다.
@@ -154,7 +154,7 @@ class CoverageVerdict(StructuredVerdict):
 
 # 완전성 검토의 외부 응답 계약: 원문별 사실에 누락 교정 대상을 직접 붙인다.
 # 오류 번호, valid 및 내부 참조 변환은 Python에서 관리한다.
-# `CoverageReadFact`의 description · disposition · read_refs · reason · missing_targets 필드와 검증 계약을 정의한다.
+# 읽기 전용 저장 위치를 기준으로 원문 사실의 반영 여부를 담는다.
 class CoverageReadFact(BaseModel):
     model_config = ConfigDict(extra='forbid')
     description: StrictStr
@@ -163,18 +163,18 @@ class CoverageReadFact(BaseModel):
     reason: StrictStr
     missing_targets: list[SemanticTarget]
 
-# `CoverageReadEntry`의 source_ref · facts 필드와 검증 계약을 정의한다.
+# 한 원문 구간의 읽기 전용 사실 검토 결과를 담는다.
 class CoverageReadEntry(BaseModel):
     model_config = ConfigDict(extra='forbid')
     source_ref: StrictInt
     facts: list[CoverageReadFact]
 
-# `CoverageReadResponse`의 coverage 필드와 검증 계약을 정의한다.
+# 전체 원문 구간의 읽기 전용 반영 검토 응답을 담는다.
 class CoverageReadResponse(BaseModel):
     model_config = ConfigDict(extra='forbid')
     coverage: list[CoverageReadEntry]
 
-# `MissingCheck`의 issue_id · status · locations · reason 필드와 검증 계약을 정의한다.
+# 이전 누락 오류가 실제로 존재하는지 확인한 결과를 담는다.
 class MissingCheck(BaseModel):
     model_config = ConfigDict(extra='forbid')
     issue_id: StrictStr
@@ -182,12 +182,12 @@ class MissingCheck(BaseModel):
     locations: list[CoverageTarget]
     reason: StrictStr
 
-# `AccuracyVerdict`의 missing_checks · field_audit 필드와 검증 계약을 정의한다.
+# 추출 후보의 정확성과 기존 누락 오류의 검토 결과를 담는다.
 class AccuracyVerdict(StructuredVerdict):
     missing_checks: list[MissingCheck]
     field_audit: FieldAudit | None = None
 
-# `PriorIssueCheck`의 issue_id · status · locations · reason 필드와 검증 계약을 정의한다.
+# 이전 오류가 해결됐는지 다시 확인한 결과를 담는다.
 class PriorIssueCheck(BaseModel):
     model_config = ConfigDict(extra='forbid')
     issue_id: StrictStr
@@ -195,13 +195,13 @@ class PriorIssueCheck(BaseModel):
     locations: list[CoverageTarget]
     reason: StrictStr
 
-# `ChangeCheck`의 status · source_indices · reason 필드와 검증 계약을 정의한다.
+# 교정 전후의 실제 변경값에 대한 근거 확인 결과를 담는다.
 class ChangeCheck(StructuredPatchTarget):
     status: Literal['supported', 'unsupported', 'uncertain']
     source_indices: list[StrictInt]
     reason: StrictStr
 
-# `RecheckVerdict`의 issue_checks · change_checks 필드와 검증 계약을 정의한다.
+# 교정 이후 기존 오류와 변경값의 재검토 결과를 담는다.
 class RecheckVerdict(StructuredVerdict):
     issue_checks: list[PriorIssueCheck]
     change_checks: list[ChangeCheck]
@@ -214,7 +214,7 @@ class CurrentEvidence(CoverageTarget):
 CurrentEvidence.__doc__ = 'Exact current value at a declared read location; null denotes an empty leaf.'
 
 
-# `IssueAssessment`의 issue_id · decision · basis · source_indices · current_claim 필드와 검증 계약을 정의한다.
+# 발견한 의미 오류가 실제로 타당한지 독립 확인한 결과를 담는다.
 class IssueAssessment(BaseModel):
     model_config = ConfigDict(extra='forbid')
     issue_id: StrictStr
@@ -227,7 +227,7 @@ class IssueAssessment(BaseModel):
     locations: list[CoverageTarget]
     reason: StrictStr
 
-# `IssueAuditVerdict`의 assessments 필드와 검증 계약을 정의한다.
+# 의미 오류 목록의 독립 판정 결과를 담는다.
 class IssueAuditVerdict(BaseModel):
     model_config = ConfigDict(extra='forbid')
     assessments: list[IssueAssessment]

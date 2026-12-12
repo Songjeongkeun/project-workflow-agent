@@ -31,7 +31,8 @@ def case():
 
 
 class NewRequest(BaseException):
-    """기록에 일치하는 응답이 없을 때 재생 전용 테스트의 실행을 멈춘다."""
+    # 기록에 일치하는 응답이 없을 때 재생 전용 테스트의 실행을 멈춘다.
+    pass
 
 
 class Replay:

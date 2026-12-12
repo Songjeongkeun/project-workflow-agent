@@ -9,51 +9,18 @@ from typing import Literal, TYPE_CHECKING
 from pydantic import BaseModel, ConfigDict, Field
 
 from core.model_runtime import GPT_USAGE_BUDGET_EXHAUSTED, ModelError, RecoveryBudget, run_model_stage
-from core.planning_schema import (ProjectState, Proposal, TurnPlan, TurnReview, IDENTITIES, FEATURE_LINK_PATHS,
-                             validate_transition, ensure_public_ids, SYSTEM_OWNED_PATHS, Question, Target, REVIEW_VERSION, TurnRepair)
-from core.planning_logic import (Source, TurnResult, apply_batch, context, source_evidence, review_segments,
-                            coverage_issues, data_review_inventory, data_review_issues, partial_preservation_inventory)
+from core.planning_schema import (ProjectState, Proposal, TurnPlan, IDENTITIES, FEATURE_LINK_PATHS,
+                             ensure_public_ids, SYSTEM_OWNED_PATHS, Question, Target)
+from core.planning_logic import Source, TurnResult, apply_batch, context, source_evidence, review_segments
 from questions.required_check import question_key, record_required, latest_required
-from extraction.field_audit import (field_review_request,field_review_issues,DELIVERY_FIELDS,assess_platform,
-                         platform_consistency,optional_turn_field_inventory)
-from storage.evidence_store import turn_operation_grounding, turn_candidate_evidence
-from extraction.response_normalization import normalize_turn_plan, normalize_turn_review, normalize_supporting_operation
-from updates.turn_repair import patch_turn_plan, align_repair_indices
+from storage.evidence_store import turn_operation_grounding
+from extraction.response_normalization import normalize_turn_plan, normalize_supporting_operation, confirmed_numeric_support
+from extraction.unified_validation import validate_candidate_transition, validate_turn_candidate
+from extraction.unified_correction import repair_turn_candidate, reviewed_relation_repair_targets
 
 if TYPE_CHECKING:
     from extraction.completion_coverage import CompletionAuditor
     from planning_agent import PlanningProcessor
-
-
-# 독립 변경 검토가 명시한 실제 관계 대상만 복구 범위로 연결한다.
-def reviewed_relation_repair_targets(issues, template, before, candidate, aliases=None):
-    from core.planning_schema import row_matches
-    aliases=aliases or {}
-    targets=set()
-    for issue in issues:
-        for path in FEATURE_LINK_PATHS:
-
-
-
-            match=re.search(re.escape(path)+r'@([^:;,\s]+)',issue)
-            if not match:
-                continue
-            supplied=match.group(1)
-            parent=path.rpartition('.')[0]
-            matches=row_matches(candidate.state,parent,supplied,aliases)
-            if not matches:
-                matches=row_matches(before,parent,supplied)
-            if len(matches)==1:
-                row_id=next(iter(matches))
-                if row_id in before.rows and before.rows[row_id].path==parent:
-                    targets.add((path,row_id))
-
-
-                    targets.add((path,supplied))
-                    for alias_key,actual in aliases.items():
-                        if actual==row_id and isinstance(alias_key,tuple) and alias_key[0]==parent:
-                            targets.add((path,alias_key[1]))
-    return targets
 
 
 # 질문과 대상의 일치 여부만 독립 승인하며 모델이 대상을 임의로 바꾸지 못하게 한다.
@@ -75,7 +42,7 @@ QUESTION_ALIGNMENT_PROMPT = """독립 검토: 이미 저장된 질문의 답변 
 boolean aligned와 구체적인 reason만 반환한다. Python이 모든 실제 변경과 근거를 별도 검증한다."""
 
 
-# `TechnologyDetail`의 choice · area · reason 필드와 검증 계약을 정의한다.
+# 사용자가 정한 기술과 선택 이유를 담는다.
 class TechnologyDetail(BaseModel):
     model_config = ConfigDict(extra='forbid')
     choice: str
@@ -83,7 +50,7 @@ class TechnologyDetail(BaseModel):
     reason: str | None = None
 
 
-# `AnswerInterpretation`의 decision · spans · tech_choice · tech_choices · tech_details 필드와 검증 계약을 정의한다.
+# 사용자 답변에서 확인된 결정과 값 및 기술 정보를 담는다.
 class AnswerInterpretation(BaseModel):
     model_config = ConfigDict(extra='forbid')
     decision: Literal['answered', 'deferred', 'clarify']
@@ -174,6 +141,7 @@ def resume_required(processor, original, text):
     return result
 
 
+# 질문의 대상이 현재 요구사항의 유효한 필드인지 검사한다.
 def _valid_question_target(processor, state, target):
     if target.path not in processor.fields or target.path in SYSTEM_OWNED_PATHS:
         return False
@@ -184,13 +152,29 @@ def _valid_question_target(processor, state, target):
     return row is not None and row.path == parent
 
 
-@dataclass
-class _TurnReviewResult:
-    project_review: bool
-    targets: set[str]
-    verdict: TurnReview | None
-    semantic_issues: list[str]
-    completion_error_targets: set[tuple[str, str]]
+# 사용자의 확인 답변에서 변경할 실제 요구사항 대상을 찾는다.
+def _infer_clarified_edit_target(processor, before, question, writes, text):
+    from core.planning_logic import locate
+
+    if (question.kind != 'clarify' or question.target or question.answer_hint
+            or not question.text or not any(q.id == question.id for q in
+                [*before.questions, *before.deferred_questions])):
+        return None
+    row_writes = [op for op in writes if op.item is not None]
+    if len(row_writes) != 1:
+        return None
+    op = row_writes[0]
+    target = Target(path=op.path, item=op.item)
+    row = before.rows.get(op.item)
+    if (op.action != 'replace' or not row or not _valid_question_target(processor, before, target)
+            or target.key() not in before.cells
+            or op.path == f'{row.path}.{IDENTITIES[row.path]}'
+            or not locate(question.text, row.label)
+            or not any(locate(quote, row.label) for quote in op.quotes)):
+        return None
+    matches = [rid for rid, known_row in before.rows.items()
+               if known_row.path == row.path and locate(text, known_row.label)]
+    return target if matches == [op.item] else None
 
 
 # 입력 구간 하나의 변경 후보와 재시도를 검증한다.
@@ -264,11 +248,11 @@ class _TurnWindow:
             self.trial = candidate
             self.accepted_plan = plan
             return []
-        review = self._review_candidate(plan, candidate, grounding, approved_alignment)
+        review = validate_turn_candidate(self, plan, candidate, grounding, approved_alignment)
         if review is None:
             return ['semantic_review_retry_budget_exhausted']
         if review.semantic_issues:
-            return self._repair_candidate(plan, candidate, review)
+            return repair_turn_candidate(self, plan, candidate, review)
         candidate.reviewed_project = review.project_review
         candidate.source_review_verified = True
         candidate.request_verified = True
@@ -315,6 +299,13 @@ class _TurnWindow:
             if decision.status == 'answered' and not writes:
                 return None, ['answered_question_requires_bound_operation']
             target = q.target or q.answer_hint
+            if target is None and decision.target is None and decision.status == 'answered':
+                inferred = _infer_clarified_edit_target(processor, before, q, writes, source.text[start:end])
+                if inferred is not None:
+                    decision.target = inferred
+                    if trace:
+                        trace('turn_normalized', {'conversions':[{'question_id':qid,
+                            'conversion':'explicit_clarified_row_target', 'target':inferred.model_dump()}]})
             if decision.target is not None:
                 if target is not None and target != decision.target:
                     return None, ['cannot_rebind_existing_question_target']
@@ -368,6 +359,14 @@ class _TurnWindow:
                 if target is None or (op.path, op.item) == (target.path, target.item):
                     continue
                 issues, conversion = normalize_supporting_operation(op, processor.template, before)
+                anchors = [primary for primary in writes
+                           if (primary.path, primary.item) == (target.path, target.item)]
+                if (issues == ['supporting_replacement_removes_existing_numeric_condition']
+                        and q.kind == 'clarify' and decision.status == 'answered'
+                        and len(anchors) == 1 and processor.review_turn is not None
+                        and any(old.id == qid for old in [*before.questions, *before.deferred_questions])
+                        and confirmed_numeric_support(op, anchors[0], before, source.text[start:end])):
+                    issues, conversion = [], 'confirmed_clarification_numeric_dependency'
                 support_issues.extend(issues)
                 if conversion:
                     support_conversions.append({'operation_index':index,'conversion':conversion})
@@ -427,8 +426,11 @@ class _TurnWindow:
         apply_batch(candidate, processor.template, operations, source, start, end)
         if candidate.reviews:
             return None, ['turn_application:' + issue for issue in candidate.reviews[:10]]
-        from updates.release_dependencies import reconcile_feature_exclusions
+        from updates.release_dependencies import reconcile_feature_exclusions, reconcile_release_feature_count
         reconcile_feature_exclusions(before,candidate,plan,source,start,end,trace)
+        reconcile_release_feature_count(before,candidate,plan,source,start,end,trace)
+        from core.data_requirement_read import reconcile_named_conditions
+        reconcile_named_conditions(before, candidate, source, start, end, trace)
         for qid, decision in decisions.items():
             if decision.status == 'answered' and any(q.id==qid for q in candidate.state.questions):
                 return None, ['answered_question_change_not_applied:'+qid]
@@ -498,313 +500,10 @@ class _TurnWindow:
                 evidence=source_evidence(source,start,end,decision.quotes))
         ensure_public_ids(candidate.state)
         try:
-            validate_transition(processor.template, before, candidate.state, source.text)
+            validate_candidate_transition(processor.template, before, candidate.state, source, start, end)
         except ValueError as exc:
             return None, ['turn_transition:' + str(exc)]
         return candidate, []
-
-    # 후보의 변경 범위, 의미, 완료 기준 반영을 독립 검토한다.
-    def _review_candidate(self, plan, candidate, grounding, approved_question_alignment):
-        from extraction.completion_coverage import turn_completion_scope
-        from proposals.proposal_flow import digest
-
-        processor, before, source = self.processor, self.before, self.source
-        start, end = self.start, self.end
-        trace, budget = self.trace, self.budget
-        payload, platform_cache = self.payload, self.platform_cache
-        tech_areas = {decision.area for decision in plan.technology_decisions}
-        project_review = (before.source_review_version != REVIEW_VERSION or before.source_review_status != 'verified'
-                          or before.source_review_digest != digest(processor.template.export(before)))
-        targets = set(before.cells) | set(candidate.state.cells)
-        if not project_review:
-            targets = {key for key in targets if before.cells.get(key) != candidate.state.cells.get(key)}
-        if self.review_attempts:
-            if budget.remaining <= 0:
-                return None
-            budget.remaining -= 1
-        self.review_attempts += 1
-        delivery_review=project_review or any(before.cells.get(path)!=candidate.state.cells.get(path) for path in DELIVERY_FIELDS)
-        if delivery_review and 'verdict' not in platform_cache:
-            platform_cache['verdict']=assess_platform(processor,source.text[start:end],before,budget,trace)
-        platform_verdict=platform_cache.get('verdict')
-        if platform_verdict is not None:
-            payload['source_environment']=platform_verdict.model_dump(mode='json')
-        removed_targets={change.target.key() for change in candidate.state.changes[len(before.changes):]
-            if change.target.key() in before.cells and change.after in (None,[], '')
-            and (change.target.key() not in candidate.state.cells or candidate.state.cells[change.target.key()].value in (None,[],''))
-            and any(ref.digest==source.digest and ref.start>=0 and ref.end<=len(source.text)
-                    and source.text[ref.start:ref.end]==ref.quote for ref in change.evidence)}
-        review_payload={
-            'source_environment':platform_verdict.model_dump(mode='json') if platform_verdict else None,
-            **payload, 'plan':plan.model_dump(mode='json',exclude={'operations':{'__all__':{'evidence_refs'}}}),
-            'operation_grounding':grounding,
-            'candidate_evidence':turn_candidate_evidence(before,candidate.state,targets,source),
-            'removed_targets':sorted(removed_targets),
-            'partial_preservation_inventory':partial_preservation_inventory(processor.template,before,candidate.state),
-            'optional_field_review_inventory':optional_turn_field_inventory(processor.template,before,candidate.state,targets),
-            'candidate_requirements':processor.template.export(candidate.state),
-            'candidate_questions':[q.model_dump(mode='json') for q in candidate.state.questions],
-            'question_target_alignments':approved_question_alignment.copy(),
-            'review_scope':'clarification' if plan.intent == 'clarify' else ('project' if project_review else 'changes'),
-            'clarification_context': ({
-                'original_questions':[q.model_dump(mode='json') for q in before.questions],
-                'proposed_question':plan.clarification,
-                'proposed_target':plan.clarification_target.model_dump(mode='json') if plan.clarification_target else None,
-                'preserved_requirements':True,
-                'preserved_existing_questions':True,
-            } if plan.intent == 'clarify' else None),
-            'required_review_targets':sorted(targets),
-            'data_review_inventory':data_review_inventory(processor.template,before,candidate.state,
-                                                         candidate.row_aliases,full=project_review),
-            'field_review_inventory':field_review_request(processor.template,before,before,candidate.state,
-                full=project_review,include_delivery=delivery_review,include_proposed=True),
-            'existing_evidence':{key:[ref.model_dump(mode='json') for ref in before.cells[key].evidence]
-                                 for key in sorted(targets) if key in before.cells},
-        }
-        def validate_related_resolutions(verdict):
-            resolutions = verdict.related_question_resolutions
-            if not resolutions:
-                return [], []
-            if not verdict.valid or verdict.issues or plan.intent == 'clarify':
-                return [], ['related_question_resolution_requires_valid_review']
-            from questions.question_consistency import verify_related_resolutions
-            return verify_related_resolutions(before, candidate.state, plan,
-                                              resolutions, source.text[start:end])
-        semantic_issues = []
-        review_verdict = None
-        # 변경 검토의 실제 대상·근거·보존 범위를 정규화하고 의미 오류를 수집한다.
-        def check_review(raw):
-            nonlocal semantic_issues, review_verdict
-            verdict = normalize_turn_review(raw,processor.template,before,candidate.state,candidate.row_aliases)
-            review_verdict = verdict
-            semantic_issues = []
-            scope_issues = []
-            if set(verdict.reviewed_targets) != targets:
-                scope_issues.append('turn_review_scope_mismatch')
-            tech_receipt=verdict.technology_decision_areas
-            if len(tech_receipt)!=len(set(tech_receipt)) or set(tech_receipt)!=tech_areas:
-                scope_issues.append('technology_decision_review_receipt_mismatch')
-            redundant=verdict.redundant_operation_indices
-            if (len(redundant)!=len(set(redundant))
-                    or any(type(i) is not int or i<0 or i>=len(plan.operations) for i in redundant)):
-                scope_issues.append('redundant_operation_receipt_invalid')
-            else:
-                for i in redundant:
-                    op=plan.operations[i]
-                    if (op.action not in ('record','extend') or op.reply_to
-                            or Target(path=op.path,item=op.item).key() not in before.cells):
-                        scope_issues.append('redundant_operation_receipt_outside_existing_fact')
-                if redundant:
-                    semantic_issues.append('turn_redundant_operations_require_recheck')
-            resolved={d.request_id for d in plan.request_decisions if d.status=='resolved'}
-            receipt_ids=verdict.resolved_request_ids
-            if len(receipt_ids)!=len(set(receipt_ids)) or set(receipt_ids)-resolved:
-                scope_issues.append('request_resolution_receipt_invalid')
-            if resolved and not plan.operations and not plan.question_decisions and set(receipt_ids)!=resolved:
-                scope_issues.append('noop_request_resolution_requires_review_receipt')
-            if plan.clarification:
-                if len(verdict.clarification_decisions)>1:
-                    semantic_issues.append('turn_clarification_requires_one_reviewed_decision')
-                elif (verdict.valid and not verdict.issues
-                      and (processor.require_semantic_audits or verdict.clarification_decisions)
-                      and (len(verdict.clarification_decisions)!=1 or not verdict.clarification_decisions[0].strip())):
-                    scope_issues.append('turn_clarification_requires_one_reviewed_decision')
-            elif verdict.clarification_decisions:
-                scope_issues.append('turn_review_unrequested_clarification')
-            if plan.intent == 'clarify':
-                if len(verdict.clarification_decisions)>1:
-                    semantic_issues.append('turn_clarification_requires_one_reviewed_decision')
-                    return scope_issues
-                if not verdict.valid or verdict.issues:
-
-                    semantic_issues.extend(['turn_clarification_semantic:'+issue for issue in verdict.issues] or ['turn_clarification_rejected'])
-                    return scope_issues
-                if not verdict.clarification_decisions or len(verdict.clarification_decisions) != 1:
-                    return ['turn_clarification_requires_one_reviewed_decision']
-                if any(before.cells.get(k) != candidate.state.cells.get(k)
-                       for k in set(before.cells)|set(candidate.state.cells)):
-                    return ['clarification_changed_requirements']
-                return scope_issues
-            missing = coverage_issues(verdict,source.text[start:end],processor.template,candidate.state,
-                candidate.row_aliases,required=processor.require_semantic_audits,
-                previous_state=before,removed_targets=removed_targets)
-            missing.extend(data_review_issues(verdict,source.text[start:end],processor.template,before,candidate.state,
-                candidate.row_aliases,full=project_review,required=processor.require_data_receipts,
-                sparse=not processor.require_data_receipts,allow_deleted_rows=True))
-            missing.extend(field_review_issues(verdict,source.text[start:end],processor.template,before,before,candidate.state,
-                candidate.row_aliases,full=project_review,include_delivery=delivery_review,include_proposed=True,
-                required=processor.require_detailed_receipts,sparse=not processor.require_detailed_receipts,
-                optional_turn_targets=targets))
-            missing.extend(platform_consistency(platform_verdict,candidate.state))
-            if trace:
-                trace('turn_semantic_review', {'valid':verdict.valid,'issues':verdict.issues,
-                    'coverage':[item.model_dump(mode='json') for item in verdict.coverage],
-                    'data_reviews':[item.model_dump(mode='json') for item in verdict.data_reviews],
-                    'field_reviews':[item.model_dump(mode='json') for item in verdict.field_reviews],
-                    'coverage_issues':missing,'scope_issues':scope_issues,
-                    'intent':plan.intent,'question_ids':[d.question_id for d in plan.question_decisions]})
-            related, related_issues = validate_related_resolutions(verdict)
-            scope_issues.extend(related_issues)
-            if not verdict.valid or verdict.issues:
-                semantic_issues.extend(['turn_semantic:'+issue for issue in verdict.issues] or ['turn_semantic_rejected'])
-            reviewer_owner = getattr(processor.review_turn, '__self__', None)
-            if (getattr(processor, 'model', None) is not None
-                    and reviewer_owner is processor.model and verdict.valid):
-                from updates.release_dependencies import stale_excluded_feature_summary
-                summary_issues = stale_excluded_feature_summary(before, candidate.state)
-                if summary_issues:
-                    semantic_issues.extend('turn_semantic:'+issue for issue in summary_issues)
-                    if trace:
-                        trace('release_summary_inconsistency', {'issues':summary_issues})
-
-            semantic_codes=('coverage_unresolved:', 'platform_source_candidate_mismatch')
-            if not verdict.valid or verdict.issues:
-                semantic_codes += ('coverage_unrepresented_target:',)
-            semantic_issues.extend('turn_coverage:'+issue for issue in missing if issue.startswith(semantic_codes))
-            receipt_errors = [issue for issue in missing if issue.startswith((
-                'coverage_invalid_scalar_target:', 'coverage_unknown_target:',
-                'coverage_preservation_mismatch:'))]
-            if receipt_errors or scope_issues:
-                return scope_issues + ['turn_coverage:'+issue for issue in receipt_errors]
-            if semantic_issues:
-                return []
-            all_review_issues = scope_issues+['turn_coverage:'+issue for issue in missing]
-            if not all_review_issues and related:
-                from questions.question_consistency import apply_related_resolutions
-                try:
-                    apply_related_resolutions(candidate.state, related, source.text)
-                except (ValueError, TypeError) as exc:
-                    return ['related_question_resolution_application:'+str(exc)]
-                if trace:
-                    trace('turn_related_questions_resolved', {'question_ids':[q.id for q in related]})
-            return all_review_issues
-        run_model_stage(processor.review_turn,review_payload,TurnReview,'review_turn',trace=trace,budget=budget,check=check_review)
-        completion_error_targets = set()
-        if not semantic_issues and plan.intent in {'requirements', 'answer', 'mixed'}:
-            completion_text, completion_ids = turn_completion_scope(
-                before, candidate, plan.operations, review_verdict.coverage,
-                source.text[start:end])
-            problems = self.completion_auditor.audit(completion_text,
-                processor.template.export(candidate.state), before=processor.template.export(before),
-                feature_ids=completion_ids)
-            for problem in problems:
-                feature_rows = {rid for rid, fid in candidate.state.public_ids.items()
-                                if fid in problem['feature_ids']
-                                and candidate.state.rows[rid].path == 'release_scope.features'}
-                completion_error_targets.update(('release_scope.features.done_criteria', rid) for rid in feature_rows)
-                addresses = ','.join(f'release_scope.features.done_criteria@{rid}' for rid in sorted(feature_rows))
-                semantic_issues.append(f"completion_coverage:{addresses}:{problem['claim']} / {problem['reason']}")
-        return _TurnReviewResult(project_review, targets, review_verdict, semantic_issues, completion_error_targets)
-
-    # 허용된 대상 안에서만 검토 오류를 교정한 뒤 후보 검증을 다시 시작한다.
-    def _repair_candidate(self, plan, candidate, review):
-        processor, before, source = self.processor, self.before, self.source
-        start, end = self.start, self.end
-        trace, budget = self.trace, self.budget
-        review_verdict, targets = review.verdict, review.targets
-        semantic_issues, completion_error_targets = review.semantic_issues, review.completion_error_targets
-        if (review_verdict and review_verdict.redundant_operation_indices
-                and self.repair_depth<2 and budget.remaining>0):
-            self.repair_depth+=1
-            revised=plan.model_copy(deep=True)
-            remove=set(review_verdict.redundant_operation_indices)
-            revised.operations=[op for i,op in enumerate(plan.operations) if i not in remove]
-            if trace:trace('turn_redundant_operations_removed',{'operation_indices':sorted(remove),'requires_independent_recheck':True})
-            return self.check(revised)
-        repair_model = getattr(processor, 'repair_turn', None)
-        if (repair_model is not None and getattr(processor,'_enable_turn_repair',False)
-                and (getattr(processor.review_turn,'__self__',None) is getattr(processor,'model',None)
-                     or getattr(processor,'_explicit_repair_for_tests',False))
-                and self.repair_depth < 2 and budget.remaining > 0
-                and plan.operations and plan.intent != 'proposal_revision'):
-            self.repair_depth += 1
-            revision_context = {
-                'source_text':source.text[start:end],
-                'question_decisions':[d.model_dump(mode='json') for d in plan.question_decisions],
-                'plan':plan.model_dump(mode='json'),
-                'semantic_issues':semantic_issues,
-                'reviewed_coverage':[c.model_dump(mode='json') for c in review_verdict.coverage] if review_verdict else [],
-                'row_aliases':[{'parent':parent,'alias':alias,'row_id':actual} for (parent,alias),actual in sorted(candidate.row_aliases.items(),key=lambda kv:str(kv[0]))],
-                'candidate_requirements':processor.template.export(candidate.state),
-                'existing_relevant_fields':{key:before.cells[key].value for key in targets if key in before.cells},
-                'feature_ids':dict(candidate.state.public_ids),
-            }
-            unresolved = set(completion_error_targets)
-            if review_verdict:
-                for section in review_verdict.coverage:
-                    for fact in section.facts:
-                        if fact.disposition == 'unresolved':
-                            unresolved.update((t.path,t.item) for t in fact.targets)
-            for key in targets:
-                if any(key in issue for issue in semantic_issues):
-                    path, sep, item = key.partition('@')
-                    unresolved.add((path,item if sep else None))
-            for key, saved in before.cells.items():
-                path, sep, item = key.partition('@')
-                if (path in processor.template.fields
-                        and path not in SYSTEM_OWNED_PATHS
-                        and saved.value is not None
-                        and any(key in issue for issue in semantic_issues)):
-                    unresolved.add((path,item if sep else None))
-            aliases = candidate.row_aliases
-            scoped = set(unresolved)
-            scoped.update(reviewed_relation_repair_targets(
-                semantic_issues,processor.template,before,candidate,aliases))
-            for path,item in unresolved:
-                for alias_key, actual in aliases.items():
-                    if actual == item and isinstance(alias_key,tuple) and len(alias_key)==2:
-                        parent, alias = alias_key
-                        if path.startswith(parent+'.'):
-                            scoped.add((path,alias))
-            if not scoped:
-                if trace:
-                    trace('turn_repair_skipped', {'reason':'no_reviewed_error_targets','issues':semantic_issues})
-
-                return semantic_issues
-            revision_context['allowed_targets']=[{'path':path,'item':item} for path,item in sorted(scoped,key=str)]
-            reviewed_existing = {}
-            for key,saved in before.cells.items():
-                path,sep,item = key.partition('@')
-                identity = (path,item if sep else None)
-                if identity in scoped and saved.value is not None:
-                    reviewed_existing[identity] = saved.value
-            revision_context['repair_existing_fields']=[{'path':path,'item':item,'value':val}
-                for (path,item),val in sorted(reviewed_existing.items(),key=str)]
-            # 허용된 기존 작업만 교정했는지 실제 인덱스와 수정 범위를 확인한다.
-            def verify_patch(patch):
-                aligned, _ = align_repair_indices(plan, patch, scoped)
-                _, issues = patch_turn_plan(plan,aligned,source.text[start:end],scoped,reviewed_existing)
-                return issues
-            try:
-                patch = run_model_stage(repair_model,revision_context,TurnRepair,
-                    'repair_turn',trace=trace,budget=budget,check=verify_patch)
-                aligned, corrections = align_repair_indices(plan,patch,scoped)
-                revised, issues = patch_turn_plan(plan,aligned,source.text[start:end],scoped,reviewed_existing)
-                if not issues and revised is not None:
-                    if trace:
-                        if corrections:
-                            trace('turn_repair_index_aligned', {'corrections': corrections})
-                        trace('turn_partial_repair', {'replacements':[x.operation_index for x in aligned.replacements],
-                            'additions':len(aligned.additions),'round':self.repair_depth})
-                    result_issues = self.check(revised)
-                    if not result_issues:
-                        return []
-                    failure = ModelError('부분 복구 후보의 최종 검증에 실패했어.',
-                        kind='candidate_validation',issues=result_issues)
-                    failure.failed_stage = 'repair_turn'
-                    raise failure
-            except Exception as exc:
-                if trace:
-                    trace('turn_partial_repair_failed',{'kind':getattr(exc,'kind',type(exc).__name__),
-                        'issues':list(getattr(exc,'issues',()))})
-                if isinstance(exc, ModelError) and exc.kind == GPT_USAGE_BUDGET_EXHAUSTED:
-                    raise
-
-            if trace:
-                trace('turn_replan_after_partial_repair',{'issues':semantic_issues,
-                    'retry_budget_remaining':budget.remaining})
-        return semantic_issues
-
 
 # 입력을 모델로 해석하고 검증된 변경안만 원자적으로 적용한다.
 def process_turn(processor, original, text, source_name=None, *, trace=None, budget=None, request_plan_verified=False):

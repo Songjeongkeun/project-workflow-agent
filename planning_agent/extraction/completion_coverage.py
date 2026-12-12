@@ -14,7 +14,7 @@ from core.planning_logic import review_segments
 from core.requirement_semantics import COMPLETION_SCOPE_RULE
 
 
-# `SourceCondition`의 claim · disposition · feature_ids · quotes · reason 필드와 검증 계약을 정의한다.
+# 원문에서 찾은 완료 기준 사실과 해당 기능 정보를 담는다.
 class SourceCondition(BaseModel):
     model_config = ConfigDict(extra='forbid')
     claim: StrictStr
@@ -24,20 +24,20 @@ class SourceCondition(BaseModel):
     reason: StrictStr
 
 
-# `SourceConditionSegment`의 source_ref · facts 필드와 검증 계약을 정의한다.
+# 원문 구간 하나에서 확인한 완료 기준 사실을 담는다.
 class SourceConditionSegment(BaseModel):
     model_config = ConfigDict(extra='forbid')
     source_ref: StrictInt
     facts: list[SourceCondition]
 
 
-# `CompletionInventory`의 segments 필드와 검증 계약을 정의한다.
+# 원문 구간별 완료 기준 사실 목록을 담는다.
 class CompletionInventory(BaseModel):
     model_config = ConfigDict(extra='forbid')
     segments: list[SourceConditionSegment]
 
 
-# `CriterionBinding`의 feature_id · criterion_index · criterion_quote 필드와 검증 계약을 정의한다.
+# 원문 사실에 대응하는 기능 완료 기준과 근거를 담는다.
 class CriterionBinding(BaseModel):
     model_config = ConfigDict(extra='forbid')
     feature_id: StrictStr
@@ -46,7 +46,7 @@ class CriterionBinding(BaseModel):
     criterion_quote: StrictStr
 
 
-# `CompletionReceipt`의 fact_id · decision · bindings · missing_feature_ids · source_quotes 필드와 검증 계약을 정의한다.
+# 완료 기준 사실의 반영 여부와 연결 근거를 담는다.
 class CompletionReceipt(BaseModel):
     model_config = ConfigDict(extra='forbid')
     fact_id: StrictStr
@@ -57,7 +57,7 @@ class CompletionReceipt(BaseModel):
     reason: StrictStr
 
 
-# `SupplementalCondition`의 source_ref · condition · check 필드와 검증 계약을 정의한다.
+# 추가로 확인한 완료 기준 조건과 검토 결과를 담는다.
 class SupplementalCondition(BaseModel):
     model_config = ConfigDict(extra='forbid')
     source_ref: StrictInt
@@ -65,7 +65,7 @@ class SupplementalCondition(BaseModel):
     check: CompletionReceipt
 
 
-# `CompletionCoverageReview`의 checks · additional_conditions 필드와 검증 계약을 정의한다.
+# 완료 기준이 원문에서 빠짐없이 반영됐는지 검토한 결과를 담는다.
 class CompletionCoverageReview(BaseModel):
     model_config = ConfigDict(extra='forbid')
     checks: list[CompletionReceipt]
@@ -133,6 +133,7 @@ def turn_completion_scope(before, candidate, operations, coverage, text):
     if not ids:
         return '', []
 
+    # 완료 기준 오류가 현재 검토 범위에 속하는지 확인한다.
     def in_scope(path, item):
         return path in role_paths and bool(changed & row_matches(
             after, 'release_scope.features', item or '', candidate.row_aliases))
@@ -213,6 +214,7 @@ def condition_records(inventory):
 _completion_dispute_context = ContextVar('completion_dispute_context', default=False)
 
 
+# 완료 기준의 분류에 대한 반대 검토 결과를 찾는다.
 def _reverse_classification_dispute(fact, check, active):
     # 다른 업무 분류(미정·철회)에는 이 복구를 절대 적용하지 않는다.
     # 원래 식별된 활성 기능에 한해 임시 분류 충돌로 인정한다.
@@ -323,11 +325,13 @@ def receipt_errors(review, facts, segments, active, *, supplemental=False,
     return errors
 
 
+# 원문 완료 기준 사실을 구분할 식별 정보를 만든다.
 def _source_fact_identity(source_ref, claim, quotes):
     # 원문 식별자가 정확히 같은 경우만 대조한다. 인용이 같아도 두 진술의 의미가 같다고 단정할 수 없다.
     return source_ref, claim, tuple(sorted(quotes))
 
 
+# 이미 확인된 완료 기준 사실의 식별 정보를 모은다.
 def _known_fact_identities(facts):
     result = {}
     for fact in facts:
@@ -336,6 +340,7 @@ def _known_fact_identities(facts):
     return result
 
 
+# 추가 완료 기준 사실의 식별 오류를 찾는다.
 def _additional_identity_errors(review, facts):
     known = _known_fact_identities(facts)
     seen = set()
@@ -433,6 +438,7 @@ def _structure_inventory(ref, text):
         reason='검증된 양식의 제목·섹션 또는 내용 없는 필드')])
 
 
+# 검토에 사용할 완료 기준 관련 행 정보를 구성한다.
 def _structure_rows(payload):
     from storage.template_validator import indexed_structural_refs
     return [_structure_inventory(i, payload['source_segments'][i]['text'])
@@ -475,8 +481,8 @@ def _inventory_retry_scope(payload):
 _INVENTORY_RETRY_RULE = """\nretry_source_refs가 제공되면 해당 원문 번호의 segments만 각각 한 번 반환한다. 기존 정상 구간의 사실 목록은 Python에서 보존한다. 전체 원문 및 기능 목록은 읽기 전용 문맥으로 사용한다. 다른 구간의 분류도 변경해야 한다고 판단하면 기존 계약에 맞는 전체 inventory를 반환한다. 원문 번호를 새로 매기거나 누락하지 않는다."""
 
 
+# 원문에서 확인할 완료 기준 사실 목록을 요청한다.
 def request_completion_inventory(request, payload, *, trace=None, partial_retry=False):
-    """request(payload, prompt, schema, review=True)를 지원하는 모든 모델 어댑터에서 재사용."""
     if 'classification_scope' in payload:
         return request(payload, INVENTORY_PROMPT + (_SCOPED_MAPPING_RULE if payload.get('mapping_disputed_fact_ids') else _SCOPED_CLASSIFICATION_RULE),
                        CompletionInventory, review=True)
@@ -515,8 +521,8 @@ def request_completion_inventory(request, payload, *, trace=None, partial_retry=
     return CompletionInventory(segments=sorted([*response.segments, *rows], key=lambda row: row.source_ref))
 
 
+# 재검토가 필요한 완료 기준과 원문 범위를 계산한다.
 def _completion_retry_scope(payload):
-    """같은 후보에서 기계 검증이 끝난 영수증만 보존. 불명확한 복구는 기존 전체 방식."""
     feedback = payload.get('recovery_feedback') or {}
     # 응답 형식이 잘못되어도 앞선 유효 기록은 남긴다. 동일 후보에 대한 독립 복구에서만 재사용한다.
     retry_kind = feedback.get('kind')
@@ -602,6 +608,7 @@ def request_completion_coverage(request, payload, *, trace=None, normalize_indic
     return _request_completion_coverage(receive, payload, trace=trace)
 
 
+# 완료 기준 사실의 반영 여부를 모델에 검토 요청한다.
 def _request_completion_coverage(request, payload, *, trace=None):
     if payload.get('classification_scope_review'):
         return request(payload, COVERAGE_PROMPT + _SCOPED_CLASSIFICATION_COVERAGE_RULE,
@@ -682,6 +689,7 @@ def _scoped_inventory(original, revised, refs):
         for row in original.segments])
 
 
+# 지정된 범위의 완료 기준 목록 응답 오류를 찾는다.
 def _scoped_inventory_errors(revised, original, refs, disputed_ids, segments, active, old, mapping_ids=()):
     received = [row.source_ref for row in revised.segments]
     if len(received) != len(set(received)) or set(received) != refs:
@@ -707,11 +715,13 @@ def _scoped_inventory_errors(revised, original, refs, disputed_ids, segments, ac
     return inventory_errors(_scoped_inventory(original, revised, refs), segments, active, old)
 
 
+# 지정된 범위의 완료 기준 반영 검토 오류를 찾는다.
 def _scoped_coverage_errors(review, facts, segments, active):
     if review.additional_conditions:
         return ['completion_classification_unexpected_additional_condition']
     return receipt_errors(review, facts, segments, active)
 
+# 완료 기준 목록 검토에 필요한 입력을 구성한다.
 def _inventory_request(source_text, segments, active, old):
     names = lambda rows: [{'id': fid, 'name': f.get('name'), 'included_in_release': f.get('included_in_release')}
                           for fid, f in sorted(rows.items())]
@@ -720,6 +730,7 @@ def _inventory_request(source_text, segments, active, old):
             'active_features': names(active), 'before_features': names(old)}
 
 
+# 검토 요청을 구분하기 위한 재사용 키를 만든다.
 def _request_key(request):
     return sha256(json.dumps(request, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
@@ -771,8 +782,9 @@ def reconcile_literal_completion_receipts(result, facts, segments, active):
     return updated
 
 
+# 기존 완료 기준 목록과 원문 반영 검토를 관리한다.
 class CompletionAuditor:
-    # 이 처리 단계에서 사용하는 모델·대상·원문·검토 문맥을 초기화한다.
+    # 완료 기준 검토에 사용할 모델과 원문 및 검토 상태를 초기화한다.
     def __init__(self, model, *, trace=None, budget=None):
         self.model = model
         self.trace = trace
@@ -856,6 +868,7 @@ class CompletionAuditor:
                     'scope': 'features', 'feature_count': len(active),
                     'original_candidate_chars': len(json.dumps(document, ensure_ascii=False, separators=(',', ':'))),
                     'review_candidate_chars': len(json.dumps(candidate, ensure_ascii=False, separators=(',', ':')))})
+            # 완료 기준 반영 검토를 요청하고 결과를 받는다.
             def request_review(payload):
                 response = self.model.review_completion_coverage(payload)
                 if not self.scoped_classification:
@@ -864,6 +877,7 @@ class CompletionAuditor:
                     validated_model_response(response, CompletionCoverageReview),
                     facts, segments, active, trace=self.trace)
 
+            # 완료 기준 검토 결과의 근거와 검토 범위를 확인한다.
             def check_review(receipt):
                 errors = _auditor_receipt_errors(receipt, facts, segments, active)
                 if self.scoped_classification:
@@ -983,6 +997,7 @@ class CompletionAuditor:
 
     # 의미 재검증에서 다투어진 원문 사실만 재분류한다. 이전 후보의 연결은 재사용하지 않고 후속 재검증에 필요한 예산을 남긴다.
     def reconcile_scoped(self, source_text, document, before, disputes):
+        # 완료 기준 분류 이견을 안전하게 해결하지 못한 오류를 반환한다.
         def fail():
             return ModelError('완료 조건 분류 이견의 원문·범위·예산을 확인하지 못했어.',
                               kind='candidate_validation', issues=['completion_recheck_disagreement'])
@@ -1029,6 +1044,7 @@ class CompletionAuditor:
                         'candidate_requirements': {'release_scope': {'features': list(active.values())}},
                         'classification_recheck': True, 'classification_scope_review': True}
 
+        # 완료 기준 재검토 응답이 허용된 범위에 있는지 확인한다.
         def check_scope(review):
             errors = _scoped_coverage_errors(review, current, segments, active)
             dispositions = {f['fact_id']: f['disposition'] for f in current}
@@ -1072,6 +1088,7 @@ class CompletionAuditor:
             check=lambda inv: _scoped_inventory_errors(inv, original, refs, ids, segments, active, old, mapping_ids))
         return _scoped_inventory(original, revised, refs), wire, ids
 
+    # 완료 기준의 분류 이견을 근거와 범위에 맞춰 검토한다.
     def _resolve_classification_disputes(self, request, reviewed, original, result, disputed,
                                   segments, active, old, mapping_ids=()):
         inventory, _, ids = self._review_classification_inventory(

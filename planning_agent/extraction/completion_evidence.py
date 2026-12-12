@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, StrictStr
 from core.model_runtime import ModelError, run_model_stage
 
 
+# 완료 기준 근거 연결에서 발견한 오류를 담는다.
 class CompletionBindingProblem(BaseModel):
     model_config = ConfigDict(extra='forbid')
     binding_id: StrictStr
@@ -17,6 +18,7 @@ class CompletionBindingProblem(BaseModel):
     reason: StrictStr
 
 
+# 완료 기준 근거 연결에 대한 검토 결과를 담는다.
 class CompletionBindingReview(BaseModel):
     model_config = ConfigDict(extra='forbid')
     supported_ids: list[StrictStr]

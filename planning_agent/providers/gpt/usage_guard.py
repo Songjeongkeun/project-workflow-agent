@@ -9,6 +9,7 @@ from core.model_runtime import GPT_USAGE_BUDGET_EXHAUSTED as BUDGET_ERROR, Model
 INPUT_ESTIMATE_MARGIN = 1024
 
 
+# 설정한 실행 한도가 유효한 양수인지 검사한다.
 def _positive_limit(value, name):
     if value is not None and (type(value) is not int or value <= 0):
         raise ModelError(f'{name}에는 양의 정수를 지정해 줘.', kind='request_rejected')
@@ -22,10 +23,12 @@ def estimate_request_tokens(config):
     return len(encoded) + INPUT_ESTIMATE_MARGIN + config['max_output_tokens']
 
 
+# 사용량을 음이 아닌 정수인 경우에만 반환한다.
 def _count(value):
     return value if type(value) is int and value >= 0 else None
 
 
+# 모델 호출에 예약한 토큰 및 요청 사용량을 담는다.
 @dataclass(frozen=True)
 class Reservation:
     number: int
@@ -34,6 +37,7 @@ class Reservation:
 
 # 현재 CLI 실행의 새 HTTP 시도 및 토큰 한도를 관리한다.
 class GPTUsageGuard:
+    # 모델의 최대 토큰 수와 HTTP 호출 한도를 초기화한다.
     def __init__(self, *, max_total_tokens=None, max_http_attempts=None):
         self.max_total_tokens = _positive_limit(max_total_tokens, '--gpt-max-total-tokens')
         self.max_http_attempts = _positive_limit(max_http_attempts, '--gpt-max-http-attempts')
@@ -51,6 +55,7 @@ class GPTUsageGuard:
         self._component_reports = {k: 0 for k in self._components}
         self._blocked_reason = None
 
+    # 현재까지의 호출 및 토큰 사용량을 요약한다.
     def _snapshot(self):
         pending = sum(r.estimate for r in self._pending.values())
         accounted = self._reported + self._unknown + pending

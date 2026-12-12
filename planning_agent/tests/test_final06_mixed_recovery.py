@@ -20,8 +20,6 @@ from extraction.structured_candidate import inspect_candidate
 from extraction.structured_contracts import AccuracyVerdict, StructuredDraft, StructuredPatch
 from extraction.structured_initial import ingest_initial
 from providers.gpt.adapter import GPTExtractor
-from providers.claude.adapter import ClaudeExtractor
-from providers.gemini.adapter import GeminiExtractor
 from providers.gpt.contract_guidance import guide_request
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -208,8 +206,6 @@ def test_full_retry_is_not_overwritten(case,accuracy_case):
 
 def test_budget_separation_is_bounded_and_opt_in():
     assert GPTExtractor.supports_separate_review_recovery is True
-    assert not getattr(ClaudeExtractor,'supports_separate_review_recovery',False)
-    assert not getattr(GeminiExtractor,'supports_separate_review_recovery',False)
     assert RecoveryBudget(remaining=0).review_remaining == 0
     budget=RecoveryBudget(remaining=2)
     attempts=[]

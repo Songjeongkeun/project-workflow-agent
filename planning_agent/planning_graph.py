@@ -138,6 +138,7 @@ def action_dependencies(actions):
 def build_planning_graph(processor):
     graph = StateGraph(PlanningGraphState)
 
+    # 작업별 처리 상태와 사용자 메시지를 실행 결과에 기록한다.
     def report(data, status, message, *, kind='action'):
         sink=data.get('report_sink')
         if sink is not None:
@@ -145,6 +146,7 @@ def build_planning_graph(processor):
                          'request':data.get('current_request',data.get('text','')),
                          'status':status,'message':message})
 
+    # 현재 작업의 응답을 그래프 결과에 추가한다.
     def action_reply(data, message, status, *, kind='action', **extra):
         report(data, status, message, kind=kind)
         failed = list(data.get('failed_actions', []))
@@ -155,14 +157,17 @@ def build_planning_graph(processor):
         return {'action_results': [*data.get('action_results', []), message],
                 'advance_pending': True, 'failed_actions': failed, **extra}
 
+    # 외부 작업 요청의 응답을 그래프에 전달한다.
     def external_reply(data, result, message, status):
         return action_reply(data, message, status, command='external',
                             result=result, original=result.state)
 
+    # 문서 작업 결과에 따른 사용자 응답을 구성한다.
     def document_reply(data, message, status, **extra):
         explicit = data.get('current_command') in ('/generate-document', '/approve-document')
         return action_reply(data, message, status, kind='action' if explicit else 'document', **extra)
 
+    # 요구사항이 문서 생성 또는 검토 조건을 충족하는지 확인한다.
     def document_gate(data, *, approve=False):
         state = data['original']
         user = data.get('user_facing')
@@ -182,12 +187,14 @@ def build_planning_graph(processor):
                        else '필수 요구사항 또는 필수 제안 승인이 미완료되어 기획서 생성을 보류했어. /handoff로 확인해 줘.')
         return handoff, message
 
+    # 현재 요청이 기술 또는 개선 제안을 필요로 하는지 판단한다.
     def requested_proposal(data, result):
         recommendation = (data['actions'][data['action_index']].get('recommendation_request')
                           if data.get('semantic_request') else explicit_recommendation(data['text']))
         kwargs = {'recommendation_request': recommendation} if recommendation else {}
         create_proposal(processor, result, data['budget'], data.get('trace'), force=True, **kwargs)
 
+    # 최신 요구사항으로 기획서 초안을 생성하는 노드다.
     def generate_document_node(data: PlanningGraphState):
         from document.document_flow import generate_document
         managed, user = data.get('managed'), data.get('user_facing')
@@ -216,6 +223,7 @@ def build_planning_graph(processor):
             message='기획서 파일 생성에 실패했어요. 저장된 요구사항은 유지했어요. 기획서를 다시 만들어 달라고 요청해 주세요.' if user else f'기획서 생성 실패 · {exc}\n/generate-document로 다시 생성할 수 있어.'
             return document_reply(data,message,'failed')
 
+    # 기획서의 최신성 및 사용자 승인 상태를 처리하는 노드다.
     def document_review_node(data: PlanningGraphState):
         from document.document_flow import approve_document
         managed, user = data.get('managed'), data.get('user_facing')
@@ -247,10 +255,28 @@ def build_planning_graph(processor):
                     local_read = stored_read_spec(processor.template, data['original'], data['text'])
                     if local_read and command_for(data['text']) not in (None, '@read'):
                         local_read = None
+                    if local_read is None and data['original'].cells and not data['original'].questions:
+                        from core.read_queries import standalone_lookup_body
+                        if standalone_lookup_body(data['text']) is not None:
+                            direct = query_spec(data['text'])
+                            if (direct and direct['kind'] == 'criteria' and not direct.get('subject')
+                                    and re.search(r'(?:전체|모든|각)\s*(?:주요\s*)?기능|전체\s*완료',data['text'])
+                                    and command_for(data['text']) == '@read'):
+                                local_read = direct
+                local_reads = None
+                if (local_read is None and data.get('source_name') is None
+                        and re.search(r'(?:각|모든|전체)\s*(?:주요\s*)?기능(?:의)?\s*완료\s*(?:조건|기준)',data['text'])):
+                    from core.read_queries import shared_read_objects
+                    parts = shared_read_objects(data['text'], command_for)
+                    if len(parts) > 1 and all(part['command'] == '@read' and query_spec(part['text'])
+                                                  for part in parts):
+                        local_reads = [{**part, 'query': query_spec(part['text'])} for part in parts]
                 semantic=(not data.get('before_registration') and data.get('source_name') is None and not data['text'].strip().startswith('/')
                           and callable(getattr(processor,'plan_request',None)))
                 if local_read:
                     planned = [{'text': data['text'], 'command': '@read', 'query': local_read}]
+                elif local_reads:
+                    planned = local_reads
                 elif semantic:
                     from core.request_planning import plan_request_actions
                     try:
@@ -487,6 +513,7 @@ def build_planning_graph(processor):
                 'blocked':result.review_blocked,'remaining_issues':len(result.reviews)})
         return {'source_error':None}
 
+    # 후보 검증 결과에 따라 복구·저장·후속 검토 경로를 선택한다.
     def candidate_route(data):
         if data.get('source_error') is not None:
             return source_route(data)
@@ -720,9 +747,11 @@ def build_planning_graph(processor):
                 'action_results': results,
                 'advance_pending': True}
 
+    # 요구사항이 변경됐으면 문서를 갱신하고 아니면 다음 요청으로 이동한다.
     def next_after_save(data: PlanningGraphState):
         return 'generate_document' if data.get('requirements_changed') else 'route'
 
+    # 명령 결과에 따라 필수 항목 검토 또는 저장 및 종료로 이동한다.
     def next_after_command(data: PlanningGraphState):
         if not data.get('managed'):
             return 'completeness' if data.get('command') in ('defer','reassess_proposal') else 'finish'
@@ -730,9 +759,11 @@ def build_planning_graph(processor):
             return 'route'
         return 'completeness' if data.get('command') in ('defer','reassess_proposal') else 'save_requirements'
 
+    # 필수 항목 검토 이후 저장 또는 종료 경로를 선택한다.
     def next_after_required(data: PlanningGraphState):
         return 'save_requirements' if data.get('managed') else 'finish'
 
+    # 모든 작업 결과를 합쳐 최종 응답을 반환한다.
     def complete_node(data: PlanningGraphState):
         if not data.get('managed'):
             return finish_node(data)

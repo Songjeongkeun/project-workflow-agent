@@ -239,17 +239,6 @@ def test_no_features_require_no_model_calls():
     assert not m.inventory_calls and not m.review_calls
 
 
-def test_standard_adapter_uses_review_role_for_both_stages_and_same_sonnet_setting():
-    from planning_agent import ClaudeExtractor
-    from core.claude_runtime import ClaudeSettings
-    model=ClaudeExtractor.__new__(ClaudeExtractor)
-    with patch.object(model,'request',return_value=None) as call:
-        model.completion_inventory({});assert call.call_args.kwargs['review'] is True
-        assert call.call_args.args[2] is CompletionInventory
-        model.review_completion_coverage({});assert call.call_args.kwargs['review'] is True
-        assert call.call_args.args[2] is CompletionCoverageReview
-    settings=ClaudeSettings('claude-test-sonnet','claude-test-sonnet')
-    assert settings.select(False)==settings.select(True)
 
 
 def initial_candidate(criteria=None):

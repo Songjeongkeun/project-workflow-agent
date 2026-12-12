@@ -18,7 +18,7 @@ EXCEPTION_RECOVERY = EXCEPTION + '.recovery'
 FEAT_ID = re.compile(r'(?<![A-Za-z0-9])FEAT-\d+(?!\d)', re.I)
 
 
-# `BoundDecisionAnswer`의 question_id · target · decision · spans · boolean 필드와 검증 계약을 정의한다.
+# 특정 질문에 연결된 사용자 결정과 답변 근거를 담는다.
 class BoundDecisionAnswer(BaseModel):
     model_config = ConfigDict(extra='forbid')
     question_id: str
@@ -28,7 +28,7 @@ class BoundDecisionAnswer(BaseModel):
     boolean: bool | None = None
 
 
-# `BoundDecisionReview`의 question_id · target · valid · reason 필드와 검증 계약을 정의한다.
+# 특정 질문의 사용자 답변이 타당한지 확인한 결과를 담는다.
 class BoundDecisionReview(BaseModel):
     model_config = ConfigDict(extra='forbid')
     question_id: str

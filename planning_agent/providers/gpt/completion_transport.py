@@ -13,12 +13,14 @@ from extraction.completion_coverage import (
 )
 
 
+# 완료 기준 근거의 참조 정보를 담는다.
 class CriterionReference(BaseModel):
     model_config = ConfigDict(extra='forbid')
     feature_id: StrictStr
     criterion_index: StrictInt
 
 
+# 완료 기준 사실의 반영 판정을 담는다.
 class CompletionFactDecision(BaseModel):
     model_config = ConfigDict(extra='forbid')
     fact_id: StrictStr
@@ -28,10 +30,12 @@ class CompletionFactDecision(BaseModel):
     reason: StrictStr
 
 
+# 추가 근거에 대한 모델 판정을 담는다.
 class SupplementalDecision(CompletionFactDecision):
     source_quotes: list[StrictStr]
 
 
+# 추가 원문 근거의 참조 정보를 담는다.
 class SupplementalReference(BaseModel):
     model_config = ConfigDict(extra='forbid')
     source_ref: StrictInt
@@ -39,12 +43,14 @@ class SupplementalReference(BaseModel):
     check: SupplementalDecision
 
 
+# 완료 기준 검토의 원문 참조 응답을 정의한다.
 class CompletionReferenceReview(BaseModel):
     model_config = ConfigDict(extra='forbid')
     checks: list[CompletionFactDecision]
     additional_conditions: list[SupplementalReference]
 
 
+# 완료 기준의 분류 판정을 담는다.
 class ClassificationDecision(BaseModel):
     model_config = ConfigDict(extra='forbid')
     fact_id: StrictStr
@@ -53,6 +59,7 @@ class ClassificationDecision(BaseModel):
     reason: StrictStr
 
 
+# 완료 기준 분류 검토의 응답을 정의한다.
 class CompletionClassificationReview(BaseModel):
     model_config = ConfigDict(extra='forbid')
     decisions: list[ClassificationDecision]
@@ -106,6 +113,7 @@ def review_known_facts(request, payload, prompt, *, trace=None):
     if any(c.fact_id not in anchors for c in response.checks):
         raise ModelError('원문 사실 번호가 검토 범위에 없어.', kind='candidate_validation',
                          issues=['completion_coverage_receipts_incomplete'])
+    # 모델이 선택한 참조 번호를 실제 원문 근거에 연결한다.
     def attach_evidence(check, source_quotes):
         bindings = []
         for ref in check.bindings:

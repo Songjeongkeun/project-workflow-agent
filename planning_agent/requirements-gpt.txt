@@ -1,2 +1,2 @@
-# Install in the existing planning_agent virtual environment.
+# 기존 planning_agent 가상 환경에 설치한다.
 openai>=1.109.1,<3

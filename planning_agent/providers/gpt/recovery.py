@@ -18,6 +18,7 @@ _CONNECTION_NAMES = frozenset({'APIConnectionError', 'APITimeoutError', 'Connect
     'ReadTimeout', 'ConnectTimeout', 'RemoteProtocolError', 'PoolTimeout', 'WriteTimeout'})
 
 
+# API 오류 응답에서 실제 오류 본문을 가져온다.
 def _body(exc):
     body = getattr(exc, 'body', None)
     if not isinstance(body, Mapping):
@@ -26,6 +27,7 @@ def _body(exc):
     return nested if isinstance(nested, Mapping) else body
 
 
+# API 오류의 응답 헤더를 비교하기 쉬운 형태로 가져온다.
 def _headers(exc):
     headers = getattr(getattr(exc, 'response', None), 'headers', None)
     if headers is None:
@@ -36,6 +38,7 @@ def _headers(exc):
         return {}
 
 
+# 오류 정보에 포함된 숫자 값을 안전하게 해석한다.
 def _number(value):
     try:
         result = float(value)
@@ -44,6 +47,7 @@ def _number(value):
         return None
 
 
+# API 재시도 대기 시간의 단위를 해석한다.
 def _duration(value):
     if not isinstance(value, str):
         return None
@@ -80,6 +84,7 @@ def retry_delay(headers, *, limited=False):
     return max(waits) if waits else None
 
 
+# 알려진 API 오류 코드만 반환한다.
 def _known(value):
     return value if isinstance(value, str) and value in _KNOWN_CODES else None
 

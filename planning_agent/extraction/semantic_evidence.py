@@ -7,7 +7,7 @@ import re
 
 from core.planning_logic import review_segments
 from core.planning_schema import CoverageTarget, row_matches
-from extraction.semantic_references import candidate_aliases, literal, read_cells, read_source_indices
+from extraction.semantic_references import candidate_aliases, literal, quote_indices, read_cells, read_source_indices
 from extraction.structured_contracts import SemanticIssue, SemanticTarget, issue_locations, issue_id
 from storage.template_validator import validate_template
 
@@ -23,6 +23,7 @@ _EXCEPTION_FIELDS = {
 }
 
 
+# 공식 양식에서 찾은 하나의 원문 항목과 근거를 담는다.
 @dataclass(frozen=True)
 class Entry:
     label: str
@@ -30,6 +31,7 @@ class Entry:
     ref: int
 
 
+# 공식 양식의 명시적인 사실과 관계 근거를 담는다.
 @dataclass(frozen=True)
 class FormEvidence:
     data: tuple[tuple[Entry, ...], ...]
@@ -100,26 +102,31 @@ def _form_evidence(window, segments):
                         tuple(map(tuple, groups['[05 기능 정책 및 예외 처리]'][1])))
 
 
+# 양식에서 지정한 값이 하나로 명확히 확인되는지 검사한다.
 def _one(block, label):
     entries = [e for e in block if e.label == label]
     return entries[0] if len(entries) == 1 and entries[0].value else None
 
 
+# 이름이 붙은 원문 행에서 지정한 항목을 찾는다.
 def _named(blocks, label, name):
     matches = [b for b in blocks if (e := _one(b, label)) and e.value == name]
     return matches[0] if len(matches) == 1 else None
 
 
+# 양식 값에 명시된 이름 목록을 읽는다.
 def _names(value):
     # 정확한 목록 이름을 사용하고 부분 문자열이나 추정한 동의어는 허용하지 않는다.
     return tuple(s.strip() for s in re.split(r'\s*[,，]\s*|\s+및\s+|\s+and\s+', value) if s.strip())
 
 
+# 지정된 행과 경로에 해당하는 저장 셀을 찾는다.
 def _cell(path, row, template, state, aliases):
     cells = read_cells(CoverageTarget(path=path, item=row), template, state, aliases)
     return next(iter(cells.values())) if len(cells) == 1 else None
 
 
+# 저장 근거가 필요한 원문 문장을 실제로 참조하는지 확인한다.
 def _cites(path, row, ref, template, state, aliases, segments):
     return ref in read_source_indices([CoverageTarget(path=path, item=row)], template, state, aliases, segments)
 
@@ -277,7 +284,7 @@ def automatic_input_issues(draft, window, segments):
         if field.path != _CRITERIA or not isinstance(field.value, list) or not feature or feature not in screens:
             continue
         for sentence in field.value:
-            # Exact enumerated statement; do not interpret '필수 데이터', API input or
+            # 명시적으로 나열된 문장만 근거로 사용하고 필수 데이터나 API 입력 표현을 임의 해석하지 않는다.
             # 조건·부정·자유문은 사용자 필수 입력으로 확정하지 않는다.
             match = re.fullmatch(r'(.+?)(?:은|는|이|가)\s+(?:(?:사용자|직접)\s+)?필수\s+입력\s+항목(?:이다|입니다)[.]?', sentence.strip())
             if not match:
@@ -312,6 +319,7 @@ _DATA_LINK = _DATA + '.related_features'
 _DATA_REQUIRED = _DATA + '.required'
 
 
+# 지정된 원문 행의 인용문을 찾는다.
 def _row_quote(window, segments, first_ref, last_ref):
     start = re.search(r'(?m)^' + re.escape(segments[first_ref]) + r'(?=\r?$)', window)
     if start is None or last_ref <= first_ref:
@@ -351,6 +359,26 @@ def preserve_explicit_data_required(draft, window, segments):
     return draft.model_copy(update={'fields': [*draft.fields, *additions]}) if additions else draft
 
 
+# 기존 공식 라벨의 명시적 조건절을 복사한다. 상태명·기능명별 분기는 만들지 않는다.
+# 표현이 모호하거나 무조건 필수/선택인 경우에는 기존 LLM 검토와 bool 계약을 유지한다.
+def _required_statement(entry):
+    if entry is None:
+        return None
+    text = entry.value.strip().rstrip('.').strip()
+    if not re.fullmatch(r'.+?(?:\s+(?:시|때|경우|후|전)|에서|에만|에 한해)\s+(?:필수|선택)(?:이다|입니다)?', text):
+        return None
+    if re.match(r'(?:모든|항상|무조건|어떤|어느)\s', text):
+        return None
+    return text + '.'
+
+
+# 명시적인 필수 여부 문장이 있는지 확인한다.
+def _has_required_statement(value, sentence):
+    return isinstance(value, str) and any(
+        part.rstrip('.').strip() == sentence.rstrip('.').strip()
+        for part in review_segments(value))
+
+
 # 조건부 필수 데이터의 필수 여부를 미정으로 유지하면서 원문 조건은 용도에 보존한다.
 def preserve_conditional_data_purpose(draft, window, segments):
     form = _form_evidence(window, segments)
@@ -363,7 +391,8 @@ def preserve_conditional_data_purpose(draft, window, segments):
     fields = list(draft.fields)
     for block in form.data:
         name, required = (_one(block, label) for label in ('데이터 항목', '필수 여부'))
-        if not name or not required or not re.fullmatch(r'[가-힣 ]+\s+시\s+필수(?:이다)?\.?', required.value):
+        sentence = _required_statement(required)
+        if not name or sentence is None:
             continue
         keys = names.get(name.value, [])
         if len(keys) != 1 or not keys[0] or _named(form.data, '데이터 항목', name.value) is None:
@@ -372,17 +401,57 @@ def preserve_conditional_data_purpose(draft, window, segments):
         if any(f.path == _DATA_REQUIRED and f.local_key == key and f.value is not None for f in fields):
             continue
         purposes = [f for f in fields if f.path == _DATA + '.purpose' and f.local_key == key]
-        if len(purposes) != 1 or not isinstance(purposes[0].value, str) or '필수' in purposes[0].value:
+        if len(purposes) != 1 or not isinstance(purposes[0].value, str):
             continue
         row_quote = _row_quote(window, segments, name.ref, required.ref)
         if row_quote:
             purpose = purposes[0]
-            sentence = required.value.rstrip('.') + '.'
             prior = purpose.value.rstrip()
             separator = ' ' if prior.endswith(('.', '。', '!', '?')) else '. '
-            fields[fields.index(purpose)] = purpose.model_copy(update={
-                'value': prior + separator + sentence, 'quotes': [*purpose.quotes, row_quote]})
+            value = prior if _has_required_statement(prior, sentence) else prior + separator + sentence
+            quotes = [*purpose.quotes, row_quote]
+            # 행 전체 근거를 먼저 유지하고, 유일하게 참조되는 조건만 보조 근거로 추가한다.
+            if quote_indices([segments[required.ref]], segments) == [required.ref]:
+                quotes.append(segments[required.ref])
+            quotes = list(dict.fromkeys(quotes))
+            fields[fields.index(purpose)] = purpose.model_copy(update={'value': value, 'quotes': quotes})
     return draft if fields == draft.fields else draft.model_copy(update={'fields': fields})
+
+
+# 같은 데이터 행에 원문 조건이 문자 그대로 저장되었는지 확인한다.
+# bool 분류의 정당성이나 다른 조건의 충족은 이 함수가 승인하지 않는다.
+def conditional_required_text_location(issue, window, segments, template, draft, state):
+    locations = issue_locations(issue)
+    if (issue.kind != 'missing' or len(locations) != 1 or len(set(issue.source_indices)) != 1
+            or locations[0].path != _DATA_REQUIRED or locations[0].action != 'upsert'
+            or not locations[0].local_key):
+        return None
+    form = _form_evidence(window, segments)
+    if form is None:
+        return None
+    aliases = candidate_aliases(draft, state)
+    rows = row_matches(state, _DATA, locations[0].local_key, aliases)
+    if len(rows) != 1:
+        return None
+    rid = next(iter(rows))
+    block = _named(form.data, '데이터 항목', state.rows[rid].label)
+    if block is None:
+        return None
+    name, required = (_one(block, label) for label in ('데이터 항목', '필수 여부'))
+    sentence = _required_statement(required)
+    if not name or sentence is None or set(issue.source_indices) != {required.ref}:
+        return None
+    existing = state.cells.get(_DATA_REQUIRED + '@' + rid)
+    if existing is not None and existing.value is not None:
+        return None
+    if not _cites(_DATA + '.name', rid, name.ref, template, state, aliases, segments):
+        return None
+    purpose = _cell(_DATA + '.purpose', rid, template, state, aliases)
+    quote = _row_quote(window, segments, name.ref, required.ref)
+    if (purpose is None or not _has_required_statement(purpose.value, sentence) or not quote
+            or not any(review_segments(e.quote) == review_segments(quote) for e in purpose.evidence)):
+        return None
+    return CoverageTarget(path=_DATA + '.purpose', item=rid)
 
 
 # 현재 공식 양식의 데이터 행에서 명시적인 관련 기능 연결을 찾는다.
@@ -428,6 +497,7 @@ def apply_explicit_data_links(draft, links):
 
 # 보호 중인 행에서 원문이 지정한 기능 연결이 빠지거나 바뀌었는지 확인한다.
 def changed_explicit_data_links(before, after, links):
+    # 초안에서 데이터 항목과 기능의 연결 필드를 행별로 모은다.
     def fields(draft):
         return {f.local_key: f for f in draft.fields if f.path == _DATA_LINK}
 
