@@ -251,10 +251,12 @@ export function Criteria({ features, hits = [], rounds = [], confirmed = {}, pic
         </i>
       );
     }
-    if (last && r[c.id] === "fail" && onPick) {
+    // 실패한 조건과, 테스트가 돌지 않은 필수 조건을 고를 수 있다
+    const pickable = r[c.id] === "fail" || (r[c.id] === "not_run" && c.required);
+    if (last && pickable && onPick) {
       return (
-        <select key={i} className={styles.pick} aria-label={`${c.condition} 결과`} value={picking === c.id ? "pass" : "fail"} onChange={(e) => onPick(e.target.value === "pass" ? c : null)}>
-          <option value="fail">실패</option>
+        <select key={i} className={styles.pick} aria-label={`${c.condition} 결과`} value={picking === c.id ? "pass" : r[c.id]} onChange={(e) => onPick(e.target.value === "pass" ? c : null)}>
+          <option value={r[c.id]}>{RESULT[r[c.id]]}</option>
           <option value="pass">통과</option>
         </select>
       );

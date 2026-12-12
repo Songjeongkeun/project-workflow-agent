@@ -21,6 +21,14 @@ def _title(text: str, n: int = 24) -> str:
 # ── A01 기획 ──────────────────────────────────────────────
 
 
+def keep_confirmed(pid: int) -> None:
+    """임시 A01은 상태를 따로 두지 않는다 (매번 대화 전체로 만든다)."""
+
+
+def restore_confirmed(pid: int) -> None:
+    """임시 A01은 되돌릴 상태가 없다."""
+
+
 def plan(inp: PlanningInput) -> PlanningOutput:
     """설명·수정 요청 메시지 하나를 기능 하나로 본다. 처음엔 대상 사용자를 한 번 묻는다."""
     user_msgs = [m for m in inp["messages"] if m["sender"] == "user"]

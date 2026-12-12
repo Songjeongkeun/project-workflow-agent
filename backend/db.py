@@ -304,6 +304,7 @@ create table if not exists run_steps (
     output_tokens integer not null default 0,
     finished_at varchar(40),
     links text,
+    last_message_id integer, -- A01만: 이 작업이 읽은 마지막 사용자 메시지 ID (처리 중인지 가리는 데 쓴다)
     created_at varchar(40) not null
 );
 
@@ -432,6 +433,7 @@ def init_db() -> None:
         _add_column(conn, "users", "github_login", "varchar(100)")
         _add_column(conn, "projects", "repository", "varchar(200)")  # 프로젝트마다 만든 GitHub 저장소 "owner/name"
         _add_column(conn, "runs", "deploy_check", "varchar(300)")
+        _add_column(conn, "run_steps", "last_message_id", "integer")
 
 
 def _add_column(conn, table: str, column: str, kind: str) -> None:

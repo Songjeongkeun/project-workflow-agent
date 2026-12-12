@@ -247,3 +247,22 @@ def test_run_qa_raises_when_runner_fails(tmp_path, monkeypatch):
     import pytest
     with pytest.raises(RuntimeError, match="QA 실패"):
         a06_qa._run_qa("p1", "http://x", tmp_path)
+
+
+def test_compose_down_uses_same_file_and_reports_failure(monkeypatch, tmp_path):
+    """QA 환경은 띄울 때와 같은 compose 파일과 값으로 내리고, 실패하면 숨기지 않는다."""
+    import subprocess
+
+    import pytest
+
+    seen = {}
+
+    def fake_run(cmd, **kw):
+        seen.update(cmd=cmd, env=kw["env"])
+        return subprocess.CompletedProcess(cmd, 1, "", "no such service")
+
+    monkeypatch.setattr(a06_qa.subprocess, "run", fake_run)
+    with pytest.raises(RuntimeError, match="compose down 실패"):
+        a06_qa._compose_down(tmp_path, "orbit-qa-p1", {"ORBIT_PORT": "9001"})
+    assert seen["cmd"][:4] == ["docker", "compose", "-f", "docker-compose.yml"] and "down" in seen["cmd"]
+    assert seen["env"]["ORBIT_PORT"] == "9001"

@@ -1,5 +1,5 @@
 import { useContext, useState } from "react";
-import { Navigate, useNavigate } from "react-router-dom";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { AuthContext } from "../../context/AuthContext";
 import Button from "../../components/button/Button";
 import Icon from "../../components/icon/Icon";
@@ -9,11 +9,15 @@ import styles from "./LoginPage.module.css";
 export default function LoginPage() {
   const { me, login } = useContext(AuthContext);
   const navigate = useNavigate();
+  const location = useLocation();
+  // 로그인 전에 열려던 화면. 이 사이트 안의 주소만 받는다
+  const from = location.state?.from;
+  const next = typeof from === "string" && from.startsWith("/") && !from.startsWith("//") && from !== "/login" ? from : "/projects";
   const [inputs, setInputs] = useState({ login_id: "", password: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  if (me) return <Navigate to="/projects" replace />;
+  if (me) return <Navigate to={next} replace />;
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -27,7 +31,7 @@ export default function LoginPage() {
     setError("");
     try {
       await login(inputs.login_id.trim(), inputs.password);
-      navigate("/projects");
+      navigate(next, { replace: true });
     } catch (e) {
       setError(e.message);
     } finally {

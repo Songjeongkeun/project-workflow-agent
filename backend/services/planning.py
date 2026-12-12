@@ -41,17 +41,27 @@ def _last_a01_step(conn, project_id: int) -> dict | None:
     )
 
 
+def _last_user_message_id(conn, project_id: int) -> int | None:
+    row = fetch_one(conn, "select max(id) as id from messages where project_id = ? and sender = 'user'", (project_id,))
+    return row["id"] if row else None
+
+
 def processing(conn, project_id: int) -> bool:
-    """A01이 일하는 중인지: 마지막 A01 작업보다 나중에 온 사용자 메시지가 있으면 처리 중이다."""
-    last_user = fetch_one(
-        conn,
-        "select * from messages where project_id = ? and sender = 'user' order by id desc limit 1",
-        (project_id,),
-    )
+    """A01이 일하는 중인지: 마지막 A01 작업이 읽지 않은 사용자 메시지가 있으면 처리 중이다.
+
+    시각이 아니라 A01이 입력으로 읽은 마지막 메시지 ID로 비교한다. A01이 도는 사이에 온 메시지는
+    그 작업이 끝난 뒤에도 '아직 반영하지 않은 메시지'로 남아, 다음 A01이 끝날 때까지 확정을 막는다.
+    """
+    last_user = _last_user_message_id(conn, project_id)
     if last_user is None:
         return False
     step = _last_a01_step(conn, project_id)
-    return step is None or last_user["created_at"] > step["created_at"]
+    if step is None:
+        return True
+    if step["last_message_id"] is None:  # 이 칸이 생기기 전의 기록
+        last = fetch_one(conn, "select created_at from messages where id = ?", (last_user,))
+        return last["created_at"] > step["created_at"]
+    return last_user > step["last_message_id"]
 
 
 def last_a01_error(conn, project_id: int) -> str | None:
@@ -138,6 +148,7 @@ def run_a01(project_id: int, change_request_id: int | None = None) -> None:
             )
             change_request_id = pending_cr["id"] if pending_cr else None
         prev = artifacts.latest(conn, project_id, "planning")
+        read_upto = _last_user_message_id(conn, project_id)  # 이번에 읽는 마지막 사용자 메시지
         cr = fetch_one(conn, "select * from change_requests where id = ?", (change_request_id,)) if change_request_id else None
         inp = {
             "project_id": project_id,
@@ -150,15 +161,32 @@ def run_a01(project_id: int, change_request_id: int | None = None) -> None:
         out = AGENTS["plan"](inp)  # 에이전트는 DB 연결 밖에서 부른다
     except Exception as e:
         log.exception("A01 실패: project=%s", project_id)
-        with get_connection() as conn:
-            insert(conn, "run_steps", project_id=project_id, agent="A01", status="failed", summary="요구사항 정리 실패", error=str(e))
-            body = f"요구사항을 정리하지 못했어요.\n- {e}"
-            # 확정 뒤에는 대화를 막으므로, 변경 요청을 '분석 중'으로 두면 다시 등록할 길이 없다 → 닫는다
-            if change_request_id and update_if(conn, "change_requests", change_request_id, {"status": "analyzing"}, status="rejected"):
-                body += "\n- 이 변경 요청은 닫았어요. 변경 요청을 다시 등록해 주세요."
-            insert(conn, "messages", project_id=project_id, sender="agent", kind="agent", body=body)
+        _a01_failed(project_id, change_request_id, read_upto, "요구사항을 정리하지 못했어요.", e)
         return
 
+    try:
+        _save_a01(project_id, change_request_id, read_upto, out)
+    except Exception as e:
+        # 저장하다 실패해도(DB 잠금 등) 실패로 남긴다. 남기지 않으면 아직 처리 중으로 보여 A01(유료)을 계속 다시 부른다
+        log.exception("A01 결과 저장 실패: project=%s", project_id)
+        _a01_failed(project_id, change_request_id, read_upto, "정리한 기획서를 저장하지 못했어요. 메시지를 다시 보내 주세요.", e)
+        return
+    publish.publish(project_id, "A01")
+
+
+def _a01_failed(project_id: int, change_request_id: int | None, read_upto: int | None, text: str, e: Exception) -> None:
+    with get_connection() as conn:
+        insert(conn, "run_steps", project_id=project_id, agent="A01", status="failed", summary="요구사항 정리 실패", error=str(e),
+               last_message_id=read_upto)
+        body = f"{text}\n- {e}"
+        # 확정 뒤에는 대화를 막으므로, 변경 요청을 '분석 중'으로 두면 다시 등록할 길이 없다 → 닫는다
+        if change_request_id and update_if(conn, "change_requests", change_request_id, {"status": "analyzing"}, status="rejected"):
+            body += "\n- 이 변경 요청은 닫았어요. 변경 요청을 다시 등록해 주세요."
+        insert(conn, "messages", project_id=project_id, sender="agent", kind="agent", body=body)
+
+
+def _save_a01(project_id: int, change_request_id: int | None, read_upto: int | None, out: dict) -> None:
+    """A01 결과를 기획서 초안, G1 요청, 질문, 답장으로 저장한다 (한 트랜잭션)."""
     with get_connection() as conn:
         version = artifacts.write_planning(conn, project_id, out)
         g1 = approvals.create_request(conn, project_id, "G1", version["content_hash"], target_version_id=version["id"])
@@ -171,11 +199,10 @@ def run_a01(project_id: int, change_request_id: int | None = None) -> None:
         insert(
             conn, "run_steps",
             project_id=project_id, agent="A01", status="completed", summary=f"기획 묶음 v{version['version']} 작성",
-            input_tokens=usage.get("input_tokens", 0), output_tokens=usage.get("output_tokens", 0),
+            input_tokens=usage.get("input_tokens", 0), output_tokens=usage.get("output_tokens", 0), last_message_id=read_upto,
         )
         if change_request_id:
             _analyze_change(conn, change_request_id, version)
-    publish.publish(project_id, "A01")
 
 
 def _sync_questions(conn, project_id: int, new: list[dict]) -> None:
@@ -248,6 +275,7 @@ def confirm(conn, project: dict, user: dict, version_number: int, expected_hash:
         req = approvals.create_request(conn, project["id"], "G1", version["content_hash"], target_version_id=version["id"])
     approval_id = approvals.decide(conn, req, user["id"], "approve", expected_hash, None)
     artifacts.confirm(conn, version, expected_hash)
+    AGENTS["plan_keep"](project["id"])  # 나중에 변경 요청을 취소하면 이 상태로 되돌린다
     notify.planning_confirmed(conn, project["id"], version)  # Notion 기획서 페이지를 확정으로
 
     # 변경 요청을 다시 승인한 것이면 영향받은 단계만 다시 실행한다
@@ -259,6 +287,10 @@ def confirm(conn, project: dict, user: dict, version_number: int, expected_hash:
     if cr is None:
         run_id = controller.start_run(conn, project, version)
     else:
+        if cr["to_version_id"] != version["id"]:
+            # 분석한 뒤에 기획서를 더 고쳤다 (G1 반려, 수정 요청): 지금 확정하는 버전으로 영향을 다시 계산한다
+            _analyze_change(conn, cr["id"], version, announce=False)
+            cr = fetch_one(conn, "select * from change_requests where id = ?", (cr["id"],))
         steps = (cr["impact"] or {}).get("rerun_steps", [])
         if not steps:
             # 다시 할 단계가 없다: 진행 중이던 실행은 그대로 이어 간다 (멈춰 있던 승인도 이제 할 수 있다)
@@ -322,13 +354,53 @@ def register_change(conn, project: dict, user: dict, text: str) -> int:
     return cr_id
 
 
+def cancel_change(conn, project: dict, user: dict, cr_id: int) -> dict:
+    """분석이 끝나 재확정을 기다리는 변경 요청을 취소하고, 기획서를 변경 전 확정본으로 되돌린다.
+
+    확정본과 같은 내용으로 새 버전을 만들어 확정 상태로 둔다 (버전 번호는 앞으로만 간다).
+    A01 에이전트 상태도 확정 때 보관한 것으로 되돌려, 다음 변경 요청이 취소한 내용 위에서 시작하지 않게 한다.
+    진행 중이던 실행은 그대로 이어 가고, 막혀 있던 승인(G2~G4)을 다시 할 수 있다.
+    """
+    members.require_role(conn, project["id"], user["id"], "planner")
+    write_lock(conn)
+    cr = fetch_one(conn, "select * from change_requests where id = ?", (cr_id,))
+    if cr is None or cr["project_id"] != project["id"]:
+        raise HTTPException(status_code=404, detail="없는 변경 요청입니다.")
+    if cr["status"] != "awaiting_approval":
+        raise HTTPException(status_code=409, detail="분석이 끝나 기획서 재확정을 기다리는 변경 요청만 취소할 수 있습니다.")
+    if processing(conn, project["id"]):
+        raise HTTPException(status_code=409, detail="기획서에 새 메시지를 반영하는 중입니다. 끝난 뒤 다시 취소해 주세요.")
+    confirmed = artifacts.latest(conn, project["id"], "planning", "confirmed")
+    if confirmed is None or confirmed["id"] != cr["from_version_id"]:
+        raise HTTPException(status_code=409, detail="변경 전 확정본을 찾지 못해 되돌릴 수 없습니다.")
+
+    files = {name: artifacts.read_text(confirmed, name) for name in ("planning.json", "brief.md", "acceptance_criteria.json")}
+    version = artifacts.add_version(conn, project["id"], "planning", files, "A01")  # 바뀐 초안은 무효가 된다
+    artifacts.confirm(conn, version, version["content_hash"])
+    conn.execute("update approval_requests set status = 'void' where project_id = ? and gate = 'G1' and status = 'pending'",
+                 (project["id"],))
+    conn.execute("update questions set status = 'dropped' where project_id = ? and status = 'open'", (project["id"],))
+    update(conn, "change_requests", cr_id, status="rejected")
+    insert(conn, "messages", project_id=project["id"], sender="agent", kind="agent",
+           body=f"변경 요청 CR-{cr_id:03d}을 취소하고 기획서를 변경 전 확정본(v{confirmed['version']})으로 되돌렸어요.")
+    try:
+        AGENTS["plan_restore"](project["id"])  # 파일은 마지막에 되돌린다. 실패하면 위 DB 변경도 함께 되돌려진다
+    except Exception as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    notify.planning_confirmed(conn, project["id"], version)
+    return {"version": version["version"]}
+
+
 def _by_id(items: list[dict]) -> dict:
     """[{id: ...}] → {id: 항목}. 비교할 때 _로 시작하는 내부 키는 뺀다."""
     return {i["id"]: {k: v for k, v in i.items() if not k.startswith("_")} for i in items}
 
 
-def _analyze_change(conn, cr_id: int, new: dict) -> None:
-    """C02~C03: 이전 확정본과 새 초안을 비교해 바뀐 ID, 영향, 다시 승인할 지점을 계산한다."""
+def _analyze_change(conn, cr_id: int, new: dict, announce: bool = True) -> None:
+    """C02~C03: 이전 확정본과 새 초안을 비교해 바뀐 ID, 영향, 다시 승인할 지점을 계산한다.
+
+    announce=False: 확정할 때 다시 계산하는 경우. 변경 요청 알림을 또 보내지 않는다.
+    """
     cr = fetch_one(conn, "select * from change_requests where id = ?", (cr_id,))
     old_b = artifacts.planning_bundle(artifacts.get_version(conn, cr["from_version_id"]))
     new_b = artifacts.planning_bundle(new)
@@ -372,7 +444,8 @@ def _analyze_change(conn, cr_id: int, new: dict) -> None:
         reapproval_gates=gates,
         status="awaiting_approval",
     )
-    notify.change_registered(conn, fetch_one(conn, "select * from change_requests where id = ?", (cr_id,)))
+    if announce:
+        notify.change_registered(conn, fetch_one(conn, "select * from change_requests where id = ?", (cr_id,)))
 
 
 def _carry_over(conn, cr: dict, run_id: int) -> None:

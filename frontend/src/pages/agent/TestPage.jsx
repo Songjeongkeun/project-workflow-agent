@@ -35,6 +35,8 @@ export default function TestPage() {
   const hits = all.filter((c) => rounds.some((r) => r[c.id] === "fail")); // 한 번이라도 실패한 조건
   // 마지막 검사에서 실패했고 사람이 확인하지도 않은 조건
   const failing = all.filter((c) => rounds.at(-1)?.[c.id] === "fail" && !confirmed[c.id]);
+  // 테스트가 돌지 않은 필수 조건 (실행 오류 등). 실패처럼 고쳐야 다음 단계로 간다
+  const notRun = all.filter((c) => c.required && rounds.at(-1)?.[c.id] === "not_run" && !confirmed[c.id]);
   // 다시 검사와 질문(유료 모델 호출)은 개발·배포 담당만. 다른 역할은 결과와 지난 대화를 보기만 한다
   const testerRole = project.roles.some((r) => r === "developer" || r === "deployer");
   // 재배포는 같은 커밋을 다시 올리는 실행이라 다시 검사할 코드가 없다 (서버도 거부한다)
@@ -116,11 +118,11 @@ export default function TestPage() {
                 </Button>
               </section>
             )}
-            {failing.map((c) => (
+            {[...failing, ...notRun].map((c) => (
               <section key={c.id} className={styles.failure}>
                 <h3>
                   <Icon name="fail" size={17} />
-                  {data.features.find((f) => f.criteria.includes(c))?.name} · 실패
+                  {data.features.find((f) => f.criteria.includes(c))?.name} · {failing.includes(c) ? "실패" : "테스트가 돌지 않음"}
                 </h3>
                 <p>{c.condition}</p>
                 <small>{c.id}</small>

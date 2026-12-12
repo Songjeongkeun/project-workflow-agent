@@ -15,6 +15,7 @@ QA 도구 자체가 실패하면 예외를 던진다 → 실행이 멈추고 [�
 """
 
 import json
+import logging
 import os
 import re
 import shutil
@@ -46,6 +47,8 @@ INSTALLED_DIR = ".orbit-qa/installed"  # QA 체크아웃 안에 컨테이너별 
 SECRET = re.compile(r"TOKEN|KEY|SECRET|PASSWORD|CREDENTIAL", re.I)
 
 
+log = logging.getLogger(__name__)
+
 SECURITY_TEXT = {"pass": "통과", "fail": "취약한 의존성 있음", "error": "오류", "not_run": "하지 않음"}
 
 
@@ -57,12 +60,15 @@ def qa_root(project_id: int, run_id: int) -> Path:
 # ── QA 환경 ───────────────────────────────────────────────
 
 
-def _compose_down(folder: Path, project: str) -> None:
-    subprocess.run(
-        ["docker", "compose", "-p", project, "down", "-v", "--remove-orphans"],
-        cwd=folder, env=COMPOSE_ENV, capture_output=True, text=True,
+def _compose_down(folder: Path, project: str, env: dict) -> None:
+    """QA 환경을 내린다. 띄울 때와 같은 파일(-f)과 값으로 내려야 같은 서비스를 찾는다."""
+    r = subprocess.run(
+        ["docker", "compose", *sandbox.COMPOSE_FILE, "-p", project, "down", "-v", "--remove-orphans"],
+        cwd=folder, env={**COMPOSE_ENV, **env}, capture_output=True, text=True,
         encoding="utf-8", errors="replace", timeout=config.COMMAND_TIMEOUT,
     )
+    if r.returncode != 0:
+        raise RuntimeError(f"docker compose down 실패: {(r.stderr or r.stdout)[-1000:]}")
 
 
 def _wait_ready(url: str, seconds: int = 180) -> None:
@@ -358,10 +364,11 @@ def qa(ctx: dict, sha: str) -> dict:
         security, sec_defects, scanned = _security(folder, sha, project)  # QA 환경을 내리기 전에 (설치 목록을 받는다)
         defects += sec_defects
     finally:
+        # 내리지 못해도 QA 결과는 남긴다. 다만 QA 포트에 컨테이너가 남았을 수 있으니 서버 로그에 적는다
         try:
-            _compose_down(folder, project)
+            _compose_down(folder, project, env)
         except Exception:
-            pass
+            log.exception("QA 환경을 내리지 못했습니다: %s (포트 %s)", project, port)
 
     failed, closed = _sync_issues(ctx["target"].get("repository"), pid, sha, defects, passed, scanned)
     pdf = _report_pdf(out, out / "qa_stdout.log")

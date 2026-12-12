@@ -117,3 +117,26 @@ def test_change_request_messages_are_sent_once_as_change_request(tmp_path, monke
     with pytest.raises(Exception):
         a01_planner.plan({"project_id": 5, "messages": msgs, "change_request": "로그인 화면"})
     assert seen == ["G1 반려 의견"]  # 변경 요청이 아닌 수정 요청 메시지는 그대로 넘긴다 (실패한 앞 변경 요청은 넘기지 않는다)
+
+
+def test_keep_and_restore_confirmed_state(tmp_path, monkeypatch):
+    """확정 때 보관한 상태로 되돌린다. 확정 때 없던 파일은 지우고, 커서는 건드리지 않는다."""
+    monkeypatch.setattr(a01_planner, "STATE_ROOT", tmp_path)
+    (tmp_path / "projects").mkdir()
+    (tmp_path / "outputs").mkdir()
+    state, req = tmp_path / "projects" / "p3.json", tmp_path / "outputs" / "p3_requirements.json"
+    pdf, cursor = tmp_path / "outputs" / "p3_planning.pdf", tmp_path / "projects" / "p3.orbit.json"
+
+    with pytest.raises(Exception, match="보관한 확정본"):
+        a01_planner.restore_confirmed(3)
+    state.write_text("확정", encoding="utf-8")
+    req.write_text("확정 요구사항", encoding="utf-8")
+    a01_planner.keep_confirmed(3)
+
+    state.write_text("바뀐 초안", encoding="utf-8")
+    req.write_text("바뀐 요구사항", encoding="utf-8")
+    pdf.write_bytes(b"%PDF draft")
+    cursor.write_text('{"last": 9}', encoding="utf-8")
+    a01_planner.restore_confirmed(3)
+    assert state.read_text(encoding="utf-8") == "확정" and req.read_text(encoding="utf-8") == "확정 요구사항"
+    assert not pdf.exists() and cursor.read_text(encoding="utf-8") == '{"last": 9}'

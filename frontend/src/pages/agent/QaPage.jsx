@@ -22,9 +22,10 @@ const STATUS = [
 // A06 QA: 테스트를 통과한 커밋을 따로 띄워 실제 화면을 눌러 보고, 찾은 결함은 GitHub 이슈로 남긴다.
 // 결함이 있어도 실행은 G4(배포 승인)로 넘어가고, 배포 담당이 이 결과를 보고 정한다.
 export default function QaPage() {
-  const { project, run } = useOutletContext();
-  const [, error, data] = useApi(`/projects/${project.id}/agents/A06`, POLL_MS);
-  const [busy, actionError, act] = useAction(() => {});
+  const { project, reloadProject, run, reloadRun } = useOutletContext();
+  const [, error, data, reload] = useApi(`/projects/${project.id}/agents/A06`, POLL_MS);
+  const refresh = () => Promise.all([reload(), reloadProject(), reloadRun()]);
+  const [busy, actionError, act] = useAction(refresh);
   const [phase, setPhase] = useState(null); // 고른 단계 탭 (null이면 첫 단계)
   const [status, setStatus] = useState(null); // 고른 판정 탭 (null이면 실패가 있을 때 실패, 없으면 통과)
 
@@ -70,7 +71,7 @@ export default function QaPage() {
           QA 보고서 받기 (PDF)
         </Button>
       )}
-      <Decide agent="A06" project={project} run={run}>
+      <Decide agent="A06" project={project} run={run} reload={refresh}>
         <Button block className={styles.main} to={`/projects/${project.id}/agents/A05`}>
           배포 승인 화면 열기
         </Button>
@@ -87,7 +88,7 @@ export default function QaPage() {
           run={run}
           working={working}
           title={working ? "실제 화면을 눌러 보고 있어요" : "QA에서 찾은 결함을 여기서 봅니다"}
-          text={working ? "테스트를 통과한 버전을 따로 띄워 두 번에 나눠 살펴봅니다. 30분에서 1시간쯤 걸립니다." : undefined}
+          text={working ? "테스트를 통과한 버전을 따로 띄워 화면을 직접 눌러 보고, 의존성에 알려진 취약점이 있는지 확인합니다. 길면 30분쯤 걸립니다." : undefined}
         />
       </AgentLayout>
     );

@@ -7,6 +7,7 @@ Orbit은 매번 대화 전체를 넘기므로, 지난번까지 넘긴 메시지 
 
 import importlib.util
 import json
+import shutil
 import sys
 from hashlib import sha256
 from pathlib import Path
@@ -59,6 +60,42 @@ def _has_ui(planning: dict) -> bool:
     texts += [f"{t.get('area') or ''} {t.get('choice') or ''}" for t in rs.get("tech_stack") or []]
     joined = " ".join(str(t) for t in texts).lower()
     return any(w in joined for w in UI_WORDS)
+
+def _state_files(pid: int) -> list[Path]:
+    """기획서 상태를 이루는 파일: 에이전트 상태, 요구사항·규칙 출력, 기획서 PDF와 그 기록.
+
+    커서(p{id}.orbit.json)는 넣지 않는다. 되돌린 뒤에도 취소한 메시지를 다시 넘기지 않아야 하기 때문이다.
+    """
+    out = STATE_ROOT / "outputs"
+    return [STATE_ROOT / "projects" / f"p{pid}.json",
+            *(out / f"p{pid}_{name}" for name in ("requirements.json", "rules.json", "planning.pdf", "planning.review.json"))]
+
+
+def _kept_dir(pid: int) -> Path:
+    return STATE_ROOT / "confirmed" / f"p{pid}"
+
+
+def keep_confirmed(pid: int) -> None:
+    """G1 확정 때 부른다. 지금 상태를 확정본으로 보관해, 변경 요청을 취소하면 여기로 되돌린다."""
+    kept = _kept_dir(pid)
+    shutil.rmtree(kept, ignore_errors=True)
+    kept.mkdir(parents=True)
+    for f in _state_files(pid):
+        if f.exists():
+            shutil.copy2(f, kept / f.name)
+
+
+def restore_confirmed(pid: int) -> None:
+    """변경 요청을 취소할 때 부른다. 보관한 확정본 상태로 되돌린다 (확정 때 없던 파일은 지운다)."""
+    kept = _kept_dir(pid)
+    if not (kept / f"p{pid}.json").exists():
+        raise Exception("보관한 확정본 상태가 없어 되돌릴 수 없습니다. 이 기능을 넣기 전에 확정한 기획서입니다.")
+    for f in _state_files(pid):
+        if (kept / f.name).exists():
+            shutil.copy2(kept / f.name, f)
+        else:
+            f.unlink(missing_ok=True)
+
 
 def plan(inp: dict) -> dict:
     pid = inp["project_id"]

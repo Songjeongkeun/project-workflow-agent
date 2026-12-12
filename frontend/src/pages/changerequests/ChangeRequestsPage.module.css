@@ -32,7 +32,7 @@
 .table th:nth-child(1) { width: 22%; }
 .table th:nth-child(2) { width: 28%; }
 .strong { color: var(--text) !important; font-weight: 700; }
-.after { margin: -10px 0 0 286px; }
+.after { margin: -10px 0 0 286px; display: flex; flex-wrap: wrap; gap: 10px; }
 .after > * { min-width: 200px; }
 
 /* 등록 대화상자 */

@@ -135,6 +135,10 @@ def void_active_run(conn, project_id: int) -> None:
     update(conn, "runs", run["id"], status="void", finished_at=now())
     update(conn, "run_plans", run["plan_id"], status="void")
     approvals.void_run_requests(conn, run["id"])
+    # 이 실행이 앞선 변경 요청의 재실행이었으면 그 변경 요청을 닫는다. 그 변경은 이미 확정본에 들어 있어
+    # 새 실행이 함께 구현한다 (그대로 두면 목록에 계속 '재실행 중'으로 남는다)
+    if run["change_request_id"]:
+        update_if(conn, "change_requests", run["change_request_id"], {"status": "rerunning"}, status="done")
 
 
 # ── 에이전트 부르기 ────────────────────────────────────────
@@ -205,6 +209,14 @@ def _feedback(conn, run: dict) -> list[str]:
         for r in results:
             if r["result"] == "fail" and r["ac_id"] not in confirmed:
                 out.append(f"{r['ac_id']} 실패" + ("" if r["ac_id"] in required else " (선택 조건)"))
+            elif r["result"] == "not_run" and r["ac_id"] in required and r["ac_id"] not in confirmed:
+                out.append(f"{r['ac_id']} 미실행 (테스트가 돌지 않았습니다)")
+        # 테스트가 아예 돌지 못했으면(가져오기 오류, 의존성 설치 실패 등) A04가 남긴 실행 오류를 넘긴다
+        if results:
+            last = fetch_one(conn, "select error from run_steps where run_id = ? and agent = 'A04' and status = 'failed' "
+                                   "and created_at > ? order by id desc limit 1", (run["id"], since))
+            if last and last["error"] and "실행 오류" in last["error"]:
+                out.append(f"A04 {last['error']}")
     return out
 
 
@@ -421,8 +433,13 @@ def _apply(conn, run: dict, step: str, out: dict) -> None:
             if count >= limit:
                 reason, kind = f"수정 반복 {limit}회 한도에 닿았습니다.", "fix_limit"
             else:
+                required = _required_ids(conn, run)
                 failed = sum(1 for r in out["results"] if r["result"] == "fail")
-                reason, kind = f"완료 조건 {failed}개가 실패했습니다. 직접 확인해 통과로 바꾸거나 다시 개발해 주세요.", "test_failed"
+                not_run = sum(1 for r in out["results"] if r["result"] == "not_run" and r["ac_id"] in required)
+                what = f"완료 조건 {failed}개가 실패했습니다." if failed else ""
+                if not_run:
+                    what += f" 필수 완료 조건 {not_run}개는 테스트가 돌지 않았습니다."
+                reason, kind = f"{what.strip()} 직접 확인해 통과로 바꾸거나 다시 개발해 주세요.", "test_failed"
             failure = {"step": "A04", "reason": reason, "role": "developer", "can_retry": True, "kind": kind}
             update(conn, "runs", run["id"], status="failed", failure=failure)
             notify.failed(conn, run, failure)
@@ -845,7 +862,7 @@ def ready_to_confirm(conn, run: dict | None) -> bool:
 
 
 def override_test(conn, run: dict, user_id: int, ac_id: str, reason: str) -> bool:
-    """마지막 검사에서 실패한 완료 조건을 사람이 직접 확인하고 통과로 본다.
+    """마지막 검사에서 실패한(또는 테스트가 돌지 않은 필수) 완료 조건을 사람이 직접 확인하고 통과로 본다.
 
     검사 실패로 멈춘 실행에서만 할 수 있다. 실행은 멈춘 그대로이고, 필수 완료 조건이 모두 통과가 되면
     True를 돌려준다. 다음 단계로는 개발 담당이 검사 결과를 확정해야(confirm_tests) 넘어간다.
@@ -856,8 +873,10 @@ def override_test(conn, run: dict, user_id: int, ac_id: str, reason: str) -> boo
     if not _stopped_by_tests(run):
         raise HTTPException(status_code=409, detail="검사 실패로 멈춘 실행에서만 바꿀 수 있습니다.")
     sha, results = _last_pre_results(conn, run)
-    if not any(r["ac_id"] == ac_id and r["result"] == "fail" for r in results):
-        raise HTTPException(status_code=409, detail="마지막 검사에서 실패한 완료 조건이 아닙니다.")
+    # 실패한 조건, 또는 테스트가 돌지 않은 필수 조건만 사람이 직접 확인해 통과로 볼 수 있다
+    required = _required_ids(conn, run)
+    if not any(r["ac_id"] == ac_id and (r["result"] == "fail" or (r["result"] == "not_run" and ac_id in required)) for r in results):
+        raise HTTPException(status_code=409, detail="마지막 검사에서 실패했거나 돌지 않은 필수 완료 조건이 아닙니다.")
     if ac_id in confirmed_ids(conn, run["id"], sha):
         raise HTTPException(status_code=409, detail="이미 통과로 바꾼 완료 조건입니다.")
     insert(conn, "test_overrides", run_id=run["id"], ac_id=ac_id, sha=sha, user_id=user_id, reason=reason)
@@ -908,6 +927,10 @@ def redeploy(conn, source: dict, user_id: int) -> tuple[int, int]:
     for o in overrides:
         insert(conn, "test_overrides", run_id=run_id, ac_id=o["ac_id"], sha=o["sha"], user_id=o["user_id"],
                reason=o["reason"], created_at=o["created_at"])
+    # QA 결과도 옮긴다. 없으면 재배포 G4와 배포 화면에 QA 결함과 이슈가 빠진다 (보고서 파일은 원래 자리를 가리킨다)
+    qa = load_qa(source)
+    if qa and qa.get("sha") == source["tested_sha"]:
+        save_qa(get_run(conn, run_id), qa)
 
     _open_gate(conn, get_run(conn, run_id), "G4")
     req = approvals.pending(conn, source["project_id"], "G4", run_id)[0]

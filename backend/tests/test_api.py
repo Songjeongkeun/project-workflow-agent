@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 import config
 from agents import AGENTS, stubs
-from db import fetch_one, get_connection, init_db, update
+from db import fetch_one, get_connection, init_db, insert, update
 from main import app
 from services import approvals, controller, sessions
 from workspace_server import guards
@@ -162,6 +162,8 @@ def test_full_flow(client):
     err(client.post(f"/api/runs/{run_id}/redeploy", headers=choi), 409, "진행 중인 실행")
     g4r = ok(client.get(f"/api/approvals/{re['approval_id']}", headers=choi))
     assert g4r["target_hash"] == g4["target_hash"]
+    assert g4r["g4"]["qa"]["defect_count"] == 0  # QA 결과도 옮겨 왔다
+    assert ok(client.get(f"/api/projects/{pid}/agents/A06", headers=choi))["qa"]["sha"] == g4["target_hash"]
     ok(client.post(f"/api/approvals/{g4r['id']}/approve", json={"target_hash": g4r["target_hash"]}, headers=choi))
     assert ok(client.get(f"/api/projects/{pid}/run", headers=kim))["status"] == "done"
 
@@ -208,8 +210,45 @@ def _override_checks(client, pid, rid, kim, park):
     passed = next(ac for ac, r in last["results"].items() if r == "pass")
     err(client.post(path, json={"ac_id": failed[0], "reason": "봤음"}, headers=kim), 403)
     err(client.post(path, json={"ac_id": failed[0], "reason": " "}, headers=park), 400)
-    err(client.post(path, json={"ac_id": passed, "reason": "봤음"}, headers=park), 409, "실패한 완료 조건이 아닙니다")
+    err(client.post(path, json={"ac_id": passed, "reason": "봤음"}, headers=park), 409, "필수 완료 조건이 아닙니다")
     return failed
+
+
+def not_run_test(ctx, phase, sha, url=None):
+    """테스트가 아예 돌지 못한 A04 (예: 앱을 가져오다 오류). 조건은 모두 미실행이다."""
+    results = [{"ac_id": c["id"], "result": "not_run"} for c in ctx["criteria"]]
+    return {"sha": sha, "results": results, "summary": "배포 전 검사: 통과 0, 실패 0 - 실행 오류: ImportError app"}
+
+
+def test_tests_that_did_not_run_can_be_fixed_or_confirmed(client, monkeypatch):
+    """필수 조건이 모두 미실행이면: 이유에 그렇게 적고, A03에 실행 오류를 넘기고, 사람이 직접 확인해 통과로 볼 수도 있다."""
+    monkeypatch.setattr(config, "FIX_RETRY_LIMIT", 3)
+    monkeypatch.setitem(AGENTS, "test", not_run_test)
+    kim, park = login(client, "kim"), login(client, "park")
+    pid = ok(client.post("/api/projects", json={"name": "p"}, headers=kim), 201)["id"]
+    ok(client.post(f"/api/projects/{pid}/members", json={"login_id": "park", "roles": ["developer"]}, headers=kim), 201)
+    ok(client.post(f"/api/projects/{pid}/messages", json={"kind": "description", "body": "메모장"}, headers=kim), 202)
+    q = next(q for q in ok(client.get(f"/api/projects/{pid}/messages", headers=kim))["questions"] if q["status"] == "open")
+    ok(client.post(f"/api/projects/{pid}/messages", json={"kind": "answer", "body": "나", "answers": [{"question_id": q["id"]}]}, headers=kim), 202)
+    plan = ok(client.get(f"/api/projects/{pid}/planning", headers=kim))
+    with get_connection() as conn:
+        update(conn, "projects", pid, has_ui=0)
+    rid = ok(client.post(f"/api/projects/{pid}/planning/confirm", json={"version": plan["version"], "hash": plan["hash"]}, headers=kim))["run_id"]
+    st = ok(client.get(f"/api/projects/{pid}/run", headers=park))
+    assert st["status"] == "failed" and "테스트가 돌지 않았습니다" in st["failure"]["reason"]
+
+    with get_connection() as conn:
+        run = {**controller.get_run(conn, rid), "current_step": "A03"}
+        feedback = controller._feedback(conn, run)
+        required = controller._required_ids(conn, run)
+    assert required and any("미실행" in f for f in feedback) and any("실행 오류: ImportError" in f for f in feedback)
+
+    view = ok(client.get(f"/api/projects/{pid}/agents/A04", headers=park))
+    assert all(c["required"] == (c["id"] in required) for f in view["features"] for c in f["criteria"])
+    path = f"/api/projects/{pid}/agents/A04/override"
+    for ac in sorted(required):
+        ok(client.post(path, json={"ac_id": ac, "reason": "화면에서 직접 확인"}, headers=park))
+    assert ok(client.get(f"/api/projects/{pid}/agents/A04", headers=park))["ready"] is True
 
 
 def test_override_failed_criteria_resumes_run(client, monkeypatch):
@@ -1045,3 +1084,106 @@ def test_redeploy_keeps_criteria_confirmed_by_hand(client, monkeypatch):
     g4 = ok(client.get(f"/api/approvals/{re['approval_id']}", headers=choi))["g4"]
     assert [r["ac_id"] for r in g4["results"] if r.get("confirmed")] == [row["ac_id"]]
     assert ok(client.get(f"/api/projects/{pid}/run", headers=choi))["redeploy"] is True
+
+
+def test_message_sent_while_a01_works_still_counts_as_processing(client, monkeypatch):
+    """A01이 도는 사이에 온 메시지는 그 A01이 끝난 뒤에도 '반영 중'이라 확정할 수 없다."""
+    from services import planning
+
+    kim = login(client, "kim")
+    pid = ok(client.post("/api/projects", json={"name": "p"}, headers=kim), 201)["id"]
+    ok(client.post(f"/api/projects/{pid}/messages", json={"kind": "description", "body": "메모장"}, headers=kim), 202)
+
+    real = AGENTS["plan"]
+
+    def slow_plan(inp):
+        out = real(inp)
+        with get_connection() as conn:  # A01이 입력을 읽은 뒤에 사용자가 메시지를 하나 더 보냈다
+            insert(conn, "messages", project_id=pid, sender="user", user_id=_user_id("kim"), kind="revision", body="제목도 넣어 줘")
+        return out
+
+    monkeypatch.setitem(AGENTS, "plan", slow_plan)
+    planning.run_a01(pid)
+    with get_connection() as conn:
+        assert planning.processing(conn, pid) is True
+        assert "반영하는 중" in " ".join(planning.confirm_blockers(conn, pid))
+    monkeypatch.setitem(AGENTS, "plan", real)
+    planning.run_a01(pid)
+    with get_connection() as conn:
+        assert planning.processing(conn, pid) is False
+
+
+def test_change_request_impact_follows_the_version_being_confirmed(client, monkeypatch):
+    """변경 요청을 분석한 뒤 대화로 기획서를 더 고쳤으면, 확정할 때 그 버전으로 영향을 다시 계산한다."""
+    pid, rid, kim, choi = _to_g4(client, monkeypatch)
+    monkeypatch.setitem(AGENTS, "plan", _same_plan)
+    cid = ok(client.post(f"/api/projects/{pid}/change-requests", json={"text": "문구만 다듬어 줘"}, headers=kim), 201)["id"]
+    with get_connection() as conn:
+        assert fetch_one(conn, "select impact from change_requests where id = ?", (cid,))["impact"]["rerun_steps"] == []
+
+    monkeypatch.setitem(AGENTS, "plan", stubs.plan)  # 이번에는 기획서가 실제로 바뀐다
+    ok(client.post(f"/api/projects/{pid}/messages", json={"kind": "revision", "body": "예약은 최대 2시간까지만 되게 해 줘."}, headers=kim), 202)
+    plan = ok(client.get(f"/api/projects/{pid}/planning", headers=kim))
+    new_rid = ok(client.post(f"/api/projects/{pid}/planning/confirm", json={"version": plan["version"], "hash": plan["hash"]}, headers=kim))["run_id"]
+    with get_connection() as conn:
+        cr = fetch_one(conn, "select * from change_requests where id = ?", (cid,))
+    assert new_rid is not None and cr["status"] == "rerunning" and cr["impact"]["rerun_steps"]
+    assert ok(client.get(f"/api/change-requests/{cid}", headers=kim))["to_version"] == plan["version"]
+
+
+def test_voided_rerun_closes_its_change_request(client, monkeypatch):
+    """변경 요청의 재실행이 다음 변경 요청 때문에 무효가 되면, 앞선 변경 요청은 '재실행 중'으로 남지 않는다."""
+    pid, rid, kim, choi = _to_g4(client, monkeypatch)
+    with get_connection() as conn:
+        cid = insert(conn, "change_requests", project_id=pid, requested_by=_user_id("kim"), request_text="x",
+                     from_version_id=1, status="rerunning")
+        update(conn, "runs", rid, change_request_id=cid)
+        controller.void_active_run(conn, pid)
+        assert fetch_one(conn, "select status from change_requests where id = ?", (cid,))["status"] == "done"
+
+
+def test_a01_result_that_cannot_be_saved_is_recorded_as_failed(client, monkeypatch):
+    """A01 결과를 저장하다 실패하면 실패로 남겨, 처리 중으로 남아 A01을 계속 다시 부르지 않게 한다."""
+    from services import artifacts, planning
+
+    kim = login(client, "kim")
+    pid = ok(client.post("/api/projects", json={"name": "p"}, headers=kim), 201)["id"]
+    with get_connection() as conn:
+        insert(conn, "messages", project_id=pid, sender="user", user_id=_user_id("kim"), kind="description", body="메모장")
+
+    def locked(*a, **k):
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(artifacts, "write_planning", locked)
+    planning.run_a01(pid)
+    with get_connection() as conn:
+        assert planning.processing(conn, pid) is False
+        assert "database is locked" in planning.last_a01_error(conn, pid)
+        last = fetch_one(conn, "select body from messages where project_id = ? order by id desc limit 1", (pid,))
+    assert "저장하지 못했어요" in last["body"]
+
+
+def test_cancel_change_request_restores_confirmed_planning(client, monkeypatch):
+    """분석이 끝난 변경 요청을 취소하면 기획서가 변경 전 확정본으로 돌아가고, 막혀 있던 승인과 새 변경 요청을 할 수 있다."""
+    pid, rid, kim, choi = _to_g4(client, monkeypatch)
+    before = ok(client.get(f"/api/projects/{pid}/planning", headers=kim))
+    restored = []
+    monkeypatch.setitem(AGENTS, "plan_restore", restored.append)
+    cid = ok(client.post(f"/api/projects/{pid}/change-requests", json={"text": "예약은 최대 2시간까지만 되게 해 줘."}, headers=kim), 201)["id"]
+    detail = ok(client.get(f"/api/change-requests/{cid}", headers=kim))
+    assert detail["status"] == "awaiting_approval" and detail["can_cancel"] is True
+    assert ok(client.get(f"/api/change-requests/{cid}", headers=choi))["can_cancel"] is False
+    err(client.post(f"/api/change-requests/{cid}/cancel", headers=choi), 403)
+
+    ok(client.post(f"/api/change-requests/{cid}/cancel", headers=kim))
+    assert restored == [pid]
+    after = ok(client.get(f"/api/projects/{pid}/planning", headers=kim))
+    assert after["status"] == "confirmed" and after["hash"] == before["hash"] and after["version"] > before["version"]
+    assert ok(client.get(f"/api/change-requests/{cid}", headers=kim))["status"] == "rejected"
+    err(client.post(f"/api/change-requests/{cid}/cancel", headers=kim), 409, "재확정을 기다리는")
+    with get_connection() as conn:
+        assert not fetch_one(conn, "select id from approval_requests where project_id = ? and gate = 'G1' and status = 'pending'", (pid,))
+
+    _approve_g4(client, rid, choi)  # 막혀 있던 배포 승인을 할 수 있다
+    assert ok(client.get(f"/api/projects/{pid}/run", headers=kim))["status"] == "done"
+    ok(client.post(f"/api/projects/{pid}/change-requests", json={"text": "다른 변경"}, headers=kim), 201)

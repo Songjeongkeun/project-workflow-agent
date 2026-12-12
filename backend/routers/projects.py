@@ -132,6 +132,10 @@ def create_project(body: ProjectRequest, request: Request):
             # 작업 폴더를 저장소 이름으로 만든다 (guards.workspace_dir와 같은 이름. 아직 커밋 전이라 그 함수는 쓰지 못한다)
             gitops.ensure_repo(config.WORKSPACE_ROOT / full_name.split("/")[-1])
 
+        # 여기까지 저장한다. GitHub 초대는 한 명에 최대 20초까지 걸려서, 그동안 DB 쓰기 잠금을 쥐고 있으면
+        # 에이전트가 결과를 저장하다 'database is locked'로 실패한다
+        conn.commit()
+
         # 저장소가 생겼으면 만든 사람과 같이 초대한 팀원을 협력자로 초대한다.
         # 초대 실패(아이디 오타 등)로는 프로젝트를 되돌리지 않는다. 저장소는 이미 GitHub에 생겼기 때문
         project = fetch_one(conn, "select * from projects where id = ?", (pid,))
@@ -297,6 +301,7 @@ def invite_member(pid: int, body: InviteRequest, request: Request):
         user = sessions.get_login_user(conn, request)
         project, _ = members.project_access(conn, pid, user)
         uid = members.invite(conn, project, user, body.login_id, body.roles)
+        conn.commit()  # GitHub 초대(최대 20초) 동안 DB 쓰기 잠금을 쥐고 있지 않게 먼저 저장한다
         failures, invites = _github_invite(conn, project, [uid], announce=False)
         _announce_joined(conn, project, user, [uid], invites)
         return {"user_id": uid, "github_failures": failures}

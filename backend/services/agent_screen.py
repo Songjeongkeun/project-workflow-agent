@@ -100,7 +100,8 @@ def _features(conn, project_id: int) -> list[dict]:
     bundle = artifacts.planning_bundle(version)
     return [
         {"id": f["id"], "name": f["name"],
-         "criteria": [{"id": c["id"], "condition": c["condition"]} for c in bundle["criteria"] if c["feature_id"] == f["id"]]}
+         "criteria": [{"id": c["id"], "condition": c["condition"], "required": bool(c.get("required")) and c.get("origin") != "미정"}
+                      for c in bundle["criteria"] if c["feature_id"] == f["id"]]}
         for f in bundle["planning"].get("release_scope", {}).get("features", [])
         if f.get("included_in_release") is not False
     ]

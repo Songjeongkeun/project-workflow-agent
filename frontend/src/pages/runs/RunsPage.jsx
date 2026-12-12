@@ -93,7 +93,7 @@ export default function RunsPage() {
         </nav>
 
         <section className={styles.detail}>
-          {!detail && <Loading />}
+          {!detail && !detailError && <Loading />}
           {detail && (
             <Detail
               detail={detail}
@@ -107,11 +107,13 @@ export default function RunsPage() {
         </section>
       </div>
       <p className={styles.note}>
-        {current?.can_redeploy
-          ? list.has_active_run
-            ? "진행 중인 실행이 있어 다시 배포할 수 없습니다."
-            : "배포 담당만 다시 배포할 수 있습니다. 새 G4 승인을 요청합니다."
-          : "필수 검사가 끝나지 않은 실행은 다시 배포할 수 없습니다."}
+        {!project.roles.includes("deployer")
+          ? "배포 담당만 다시 배포할 수 있습니다."
+          : current?.can_redeploy
+            ? list.has_active_run
+              ? "진행 중인 실행이 있어 다시 배포할 수 없습니다."
+              : "다시 배포하면 같은 커밋으로 새 G4 승인을 요청합니다."
+            : "검사를 통과하고 배포까지 마친 실행만 다시 배포할 수 있습니다."}
       </p>
     </div>
   );

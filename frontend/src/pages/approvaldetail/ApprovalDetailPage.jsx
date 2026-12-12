@@ -252,8 +252,8 @@ function G4({ data }) {
             </dd>
           </div>
           <div>
-            <dt>검사 계획</dt>
-            <dd>{`완료 조건 ${g4.results.length}개 · 실제 주소에서 재검사`}</dd>
+            <dt>검사</dt>
+            <dd>{`배포 전 완료 조건 ${g4.results.length}개 검사 · 배포 뒤에는 첫 화면과 배포된 커밋을 확인`}</dd>
           </div>
           {g4.qa && (
             <div>
