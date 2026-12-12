@@ -405,6 +405,7 @@ class _TurnWindow:
             return None, issues
         decisions, bound_questions = bindings
         operations = []
+        derived_counts = []
         for op in plan.operations:
             question = known.get(op.reply_to)
             bound = bound_questions.get(op.reply_to)
@@ -422,6 +423,16 @@ class _TurnWindow:
                 proposal._reviewed_list = True
             if op.path in FEATURE_LINK_PATHS or op.path == 'release_scope.features.included_in_release':
                 proposal._semantic_binding = True
+            old = before.cells.get(Target(path=op.path, item=op.item).key())
+            total = r'^(?:전체\s*)?출시\s*(?:포함|대상)\s*기능\s*\d+\s*개\s*(?:와|과|및)\s*완료\s*기준\s*\d+\s*개'
+            if (op.path == 'release_plan.milestones.completion_criteria' and op.action == 'replace'
+                    and old and isinstance(old.value, str) and isinstance(op.value, str)
+                    and re.match(total, old.value)):
+                from core.planning_logic import replace_text_fragment
+                proposed = replace_text_fragment(old.value, op.previous_text, op.value) if op.previous_text else op.value
+                if re.sub(r'\d+', '#', proposed) == re.sub(r'\d+', '#', old.value):
+                    derived_counts.append((op, proposed))
+                    continue
             operations.append(proposal)
         apply_batch(candidate, processor.template, operations, source, start, end)
         if candidate.reviews:
@@ -429,6 +440,10 @@ class _TurnWindow:
         from updates.release_dependencies import reconcile_feature_exclusions, reconcile_release_feature_count
         reconcile_feature_exclusions(before,candidate,plan,source,start,end,trace)
         reconcile_release_feature_count(before,candidate,plan,source,start,end,trace)
+        for op, proposed in derived_counts:
+            current = candidate.state.cells.get(Target(path=op.path, item=op.item).key())
+            if current is None or current.value != proposed:
+                return None, ['derived_release_count_mismatch']
         from core.data_requirement_read import reconcile_named_conditions
         reconcile_named_conditions(before, candidate, source, start, end, trace)
         for qid, decision in decisions.items():

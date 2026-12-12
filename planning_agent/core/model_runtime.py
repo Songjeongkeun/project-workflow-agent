@@ -253,6 +253,7 @@ def run_model_stage(model, payload, schema, stage, *, trace=None, budget=None, c
                                    correction_response_recovery=correction_response_recovery)
         reserve = (retry_reserve() if retry_reserve else 0) if retry_pool == 'remaining' else 0
         if (kind in RETRYABLE_KINDS and origin == stage and attempt < limit and getattr(budget, retry_pool) > reserve and not repeated
+                and not (stage == 'repair_turn' and issues == ['empty_turn_repair'])
                 and not getattr(error, 'separate_transport_recovery', False)):
             backoff = getattr(error, 'retry_backoff', None)
             retry_delay = backoff.delay(attempt) if isinstance(backoff, RetryBackoff) else None

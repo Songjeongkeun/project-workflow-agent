@@ -62,7 +62,7 @@ CHOICE_PATTERNS = {
     'frontend': r'\breact(?:\s*native)?\b|\bvue(?:\.js)?\b|\bangular\b|\bsvelte(?:kit)?\b|\bnext(?:\.js|js)\b|\bnuxt(?:\.js|js)?\b|\bhtml(?:5)?\b|\bflutter\b|\bswiftui\b|jetpack\s*compose|\btkinter\b|\bpyqt\w*\b|\bqt\b|\belectron\b|\bstreamlit\b|\bgradio\b|\bwinforms\b|\bwpf\b',
     'backend': r'\bfastapi\b|\bdjango\b|\bflask\b|spring\s*boot|\bexpress(?:\.js)?\b|\bnestjs\b|\blaravel\b|ruby\s*on\s*rails|\basp\.net\b|\bkoa\b|\bgin\b|\bhono\b|\bactix\b',
     'database': r'postgres(?:ql)?|\bmysql\b|\bmariadb\b|\bsqlite\b|\bmongodb\b|\bdynamodb\b|\bfirestore\b|\bindexeddb\b|local\s*storage|\blocalstorage\b|\bduckdb\b|\bsql\s*server\b|\bneo4j\b|\bjson\s*(?:파일|file)|\bcsv\s*(?:파일|file)|파일\s*저장소|파일\s*기반\s*저장',
-    'authentication': r'\bjwt\b|\boauth(?:\s*2(?:\.0)?)?\b|\boidc\b|\bsaml\b|\bopenid\b|서버\s*관리\s*세션|세션\s*(?:인증|기반|쿠키)|(?:session|cookie)[ -]based|\bkeycloak\b|\bauth0\b|firebase\s*auth|supabase\s*auth',
+    'authentication': r'\bjwt\b|\boauth(?:\s*2(?:\.0)?)?\b|\boidc\b|\bsaml\b|\bopenid\b|서버\s*(?:관리\s*)?세션|세션\s*(?:인증|기반|쿠키)|(?<![A-Za-z0-9_])rbac(?![A-Za-z0-9_])|역할\s*기반\s*접근\s*제어|role[- ]based\s+access\s+control|(?:session|cookie)[ -]based|\bkeycloak\b|\bauth0\b|firebase\s*auth|supabase\s*auth',
     'ai_ml': r'\blanggraph\b|\blangchain\b|\bpytorch\b|\btensorflow\b|\bkeras\b|\bopenai\b|\banthropic\b|\bclaude\b|\bgpt[- ]?\w*\b|\bgemini\b|scikit[- ]learn|\bxgboost\b|\btransformers\b|\bollama\b',
     'integration': r'\bsmtp\b|\bstripe\b|\bpaypal\b|토스페이먼츠|\bwebhook\b|\bgrpc\b|\bmqtt\b',
     'runtime': r'\bpython\b|\bnode(?:\.js|js)\b|\bjavascript\b|\btypescript\b|\bjava\b|\bkotlin\b|\bswift\b|\brust\b|\bgolang\b|\bc\+\+|\bc#|\bphp\b|\bruby\b|\bperl\b|\bpowershell\b|\bbash\b|\bdart\b|\bdotnet\b|\b\.net\b|\blua\b',

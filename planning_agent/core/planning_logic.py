@@ -1377,7 +1377,7 @@ def check_edit_scope(state: ProjectState, target: Target, op: Proposal, old: Cel
 def explicit_list_replacement(old, new, evidence, text):
     numbers = {compact(number) for part in [old,*[ref.quote for ref in evidence]] for number in re.findall(NUMBER,part)}
     return (old != new and any(ref.quote in text for ref in evidence)
-            and all(compact(number) in numbers for number in re.findall(NUMBER,new)))
+            and all(compact(number) in numbers or (re.fullmatch(r'[+-]?\d+(?:[.,]\d+)*', compact(number)) and any(re.fullmatch(re.escape(compact(number)) + r'(?:[ \t]*[%‰]|[건회명초분일주월년개])', known) for known in numbers)) for number in re.findall(NUMBER,new)))
 
 # 기존 목록의 지정된 부분만 교체하고 다른 내용은 유지
 # 목록의 지정 부분만 교체하고 다른 항목은 유지한다.

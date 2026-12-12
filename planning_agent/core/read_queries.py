@@ -103,6 +103,13 @@ def _direct_collection_spec(state, text):
 def stored_read_spec(template, state, text):
     from core.read_targets import matching_targets, read_targets
 
+    body = target_read_body(text)
+    if body and not state.questions:
+        if re.fullmatch(r'(?:전체|모든)\s*데이터\s*(?:항목|필드)(?:을|를)?', body):
+            return {'kind': 'data'}
+        match = re.fullmatch(r'(FEAT-\d+)과?\s*관련된\s*예외\s*처리', body, re.I)
+        if match:
+            return {'kind': 'exceptions', 'subject': match.group(1).upper()}
     direct = _direct_collection_spec(state, text)
     if direct is not None:
         return direct
@@ -126,6 +133,26 @@ def stored_read_spec(template, state, text):
     targets = read_targets(template.export(state))
     matches = matching_targets(targets, body)
     if not matches:
+        if standalone_lookup_body(text) is not None and re.search(r'기술\s*스택|사용\s*기술|확정\s*기술|기술\s*목록', body):
+            legacy = query_spec(text)
+            if legacy and legacy['kind'] == 'technology' and legacy.get('subject'):
+                # 실제 저장된 기술 영역만 연결한다. 다른 문맥의 기술 언급은 제외한다.
+                from core.planning_schema import identity
+                subject = identity(legacy['subject']).casefold().replace('·', '').replace('ㆍ', '')
+                rows = [target for target in targets.values()
+                        if target.path == 'release_scope.tech_stack' and isinstance(target.value, dict)
+                        and identity(target.value.get('area', '')).casefold().replace('·', '').replace('ㆍ', '') == subject]
+                if len(rows) == 1:
+                    return {'kind': 'target', 'ref': rows[0].ref}
+                if len(rows) > 1:
+                    return {'kind': 'ambiguous_target', 'candidates': [row.ref for row in rows]}
+        excluded_spec = query_spec(text) if standalone_lookup_body(text) is not None else None
+        if excluded_spec and excluded_spec['kind'] in ('feature', 'features') and excluded_spec.get('subject'):
+            from core.planning_schema import identity
+            subject = identity(excluded_spec['subject']).casefold()
+            if any(identity(value).casefold() in (subject, subject + '기능')
+                   for value in template.export(state)['release_scope']['out_of_scope']):
+                return excluded_spec
         feature_id = re.match(r'^(FEAT-\d+)(?=\s|을|를|$)', body, re.I)
         if feature_id and not matching_targets(targets, feature_id[1]):
             return {'kind': 'target', 'ref': None}
@@ -346,6 +373,10 @@ def read_message(template,state,text,*,spec=None):
             selected = [f for f in selected if f['included_in_release'] is True]
         data_rows=[d for d in doc['data_rules']['fields'] if subject is not None and norm(d['name'])==norm(subject)]
         feature_kinds={'feature','criteria','features','permissions','exceptions','behavior','data','screens'}
+        if subject and kind in ('feature', 'features') and not selected:
+            excluded = [value for value in scope['out_of_scope'] if norm(value) in (norm(subject), norm(subject + ' 기능'))]
+            if excluded:
+                return '출시 제외 항목이에요: ' + ', '.join(excluded) + '.', 'success'
         if subject and kind in feature_kinds and not selected and not (kind=='data' and data_rows):
             return ('요청한 기능 또는 데이터 항목을 찾지 못했어요: '+subject+'. 정확한 이름을 알려 주세요.','blocked')
         if subject and len(selected)>1:

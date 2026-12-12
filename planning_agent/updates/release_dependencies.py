@@ -104,11 +104,19 @@ def reconcile_release_feature_count(before, result, plan, source, start, end, tr
                 and cell.value is True}
 
     old_ids, new_ids = included(before), included(result.state)
-    if len(old_ids) == len(new_ids) or not old_ids:
+    if not old_ids:
+        return []
+    def criteria_count(state, ids):
+        return sum(len(cell.value) for rid in ids
+                   if (cell := state.cells.get(f'release_scope.features.done_criteria@{rid}'))
+                   and isinstance(cell.value, list))
+
+    old_criteria, new_criteria = criteria_count(before, old_ids), criteria_count(result.state, new_ids)
+    if len(old_ids) == len(new_ids) and old_criteria == new_criteria:
         return []
     feature_ops = [op for op in plan.operations
-                   if op.path in ('release_scope.features.name', FEATURE_INCLUDED)
-                   and op.action in ('record', 'replace', 'answer', 'remove_item')]
+                   if op.path in ('release_scope.features.name', FEATURE_INCLUDED, 'release_scope.features.done_criteria')
+                   and op.action in ('record', 'extend', 'replace', 'clear', 'answer', 'remove_item')]
     if not feature_ops:
         return []
     proofs = source_evidence(source, start, end,
@@ -119,6 +127,9 @@ def reconcile_release_feature_count(before, result, plan, source, start, end, tr
     pattern = re.compile(r'^(?P<prefix>\s*(?:(?:전체|총)\s*)?)(?P<count>\d+)'
                          r'(?P<suffix>\s*개(?:의)?\s*(?:주요|전체|출시\s*(?:대상|포함))\s*기능)'
                          r'(?=\s|의|을|를|이|가|은|는|과|와|에|[,.]|$)')
+    pair_pattern = re.compile(r'^(?:전체\s*)?출시\s*(?:포함|대상)\s*기능\s*'
+                              r'(?P<count>\d+)\s*개\s*(?:와|과|및)\s*'
+                              r'완료\s*기준\s*(?P<criteria>\d+)\s*개(?=\s|[,.;]|$)')
     actions = []
     for key, old in before.cells.items():
         path, sep, rid = key.partition('@')
@@ -127,14 +138,20 @@ def reconcile_release_feature_count(before, result, plan, source, start, end, tr
         current = result.state.cells.get(key)
         if not current or current.value != old.value:
             continue
-        match = pattern.match(old.value)
+        match = pattern.match(old.value) or pair_pattern.match(old.value)
         if not match or int(match['count']) != len(old_ids):
+            continue
+        if 'criteria' in match.groupdict() and int(match['criteria']) != old_criteria:
             continue
         following = old.value[match.end():]
         if re.search(r'(?:^|\s)(?:중(?:에서)?|가운데|일부|선택|우선|대표|최소|최대|이상|이하|내외|가량|정도|한정)(?:\s|$|의)', following) or re.match(r'\s*만', following):
             continue
         # '주요 기능' 등 실제 전체 수와 같은 기존 완료 기준을 보존하며 숫자만 갱신한다.
         revised = old.value[:match.start('count')] + str(len(new_ids)) + old.value[match.end('count'):]
+        if 'criteria' in match.groupdict():
+            updated = pair_pattern.match(revised)
+            revised = (revised[:updated.start('criteria')] + str(new_criteria) +
+                       revised[updated.end('criteria'):])
         evidence = list(current.evidence)
         evidence.extend(ref for ref in proofs if ref not in evidence)
         target = Target(path=path, item=rid)
