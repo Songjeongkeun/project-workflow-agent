@@ -96,7 +96,7 @@ python seed_demo.py
 > 이 PC처럼 `python` 명령이 없고 uv만 있으면 `uv venv --python 3.12 .venv` 후 `uv pip install -r requirements.txt`로 같은 가상환경을 만들 수 있습니다.
 
 팀원 계정은 `jeongkeun`(송정근), `juyeong`(조주영), `hyeongjun`(심형준), `nayeong`(양나영), `suyeon`(양수연)이고
-비밀번호는 모두 `1111`입니다 (개발용). 다섯 명 모두 "회의실 예약" 프로젝트에서 네 역할을 다 가지고 있어 누구나 G1~G4를 시험할 수 있습니다.
+다섯 명 모두 "회의실 예약" 프로젝트에서 네 역할을 다 가지고 있어 누구나 G1~G4를 시험할 수 있습니다.
 프로젝트를 만든 사람은 `jeongkeun`이라 멤버 화면에서 역할을 바꿀 수 있습니다.
 처음부터 다시 하려면 `data/` 폴더를 지우고 `python seed_demo.py`를 다시 실행합니다.
 
