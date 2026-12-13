@@ -167,10 +167,23 @@ export function Decide({ agent, project, run, reload, children, note }) {
 
   let buttons = children;
   if (ask.kind === "failed" && ask.can_decide) {
-    buttons = (
+    const redevelop = (
       <Button block className={styles.go} disabled={busy} onClick={() => act(() => postJson(`/runs/${run.run_id}/retry`))}>
         {["test_failed", "fix_limit"].includes(run.failure?.kind) ? "다시 개발" : "다시 시도"}
       </Button>
+    );
+    // 테스트가 하나도 돌지 않았으면(테스트 환경 문제일 수 있다) A03 없이 같은 커밋을 다시 검사할 수도 있다
+    buttons = run.failure?.nothing_ran ? (
+      <>
+        <Button block className={styles.go} disabled={busy} onClick={() => act(() => postJson(`/runs/${run.run_id}/retry`, { retest: true }))}>
+          다시 검사
+        </Button>
+        <Button block variant="secondary" className={styles.again} disabled={busy} onClick={() => act(() => postJson(`/runs/${run.run_id}/retry`))}>
+          다시 개발
+        </Button>
+      </>
+    ) : (
+      redevelop
     );
   } else if (!ask.can_decide) {
     buttons = slack?.status === "sent" && (

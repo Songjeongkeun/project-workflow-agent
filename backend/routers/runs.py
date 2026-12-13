@@ -371,12 +371,16 @@ def scope_confirm(rid: int, request: Request):
     return {"status": "running"}
 
 
+class RetryRequest(BaseModel):
+    retest: bool = False  # 테스트가 하나도 돌지 않은 A04를 A03 없이 다시 검사
+
+
 @router.post("/runs/{rid}/retry")
-def retry(rid: int, request: Request):
+def retry(rid: int, request: Request, body: RetryRequest | None = None):
     with get_connection() as conn:
         user = sessions.get_login_user(conn, request)
         run = _run_for_member(conn, rid, user)
-        controller.retry(conn, run, user["id"])
+        controller.retry(conn, run, user["id"], retest=bool(body and body.retest))
     jobs.submit_run(rid)
     return {"status": "running"}
 

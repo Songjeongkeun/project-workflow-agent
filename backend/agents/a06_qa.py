@@ -307,10 +307,16 @@ def _sync_issues(repository: str | None, project_id: int, sha: str, defects: lis
             continue
         current[marker] = None
         issue = issues.get(marker)
-        try:
-            if issue and issue["state"] == "open":
+        if issue and issue["state"] == "open":
+            # 이슈는 이미 있다. 재현 댓글을 달지 못해도 결함은 그 이슈에 이어 둔다
+            d["issue_url"] = current[marker] = issue["url"]
+            try:
                 github.comment_issue(repository, issue["number"], f"커밋 `{short}`에서도 재현됩니다.")
-            elif issue:
+            except Exception:
+                pass
+            continue
+        try:
+            if issue:
                 github.set_issue_state(repository, issue["number"], "open", f"커밋 `{short}`에서 다시 나타나 이슈를 다시 엽니다.")
             else:
                 title = d.get("title") or f"[QA] {d['id']} {d['name']}"

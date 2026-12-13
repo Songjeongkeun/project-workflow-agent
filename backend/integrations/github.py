@@ -149,9 +149,15 @@ def comment_issue(repository: str, number: int, body: str) -> None:
 
 
 def set_issue_state(repository: str, number: int, state: str, comment: str | None = None) -> None:
-    """이슈를 닫거나("closed") 다시 연다("open"). comment가 있으면 먼저 댓글을 단다."""
+    """이슈를 닫거나("closed") 다시 연다("open"). comment가 있으면 먼저 댓글을 단다.
+
+    댓글은 덧붙이는 설명이라, 댓글을 달지 못해도(토큰에 댓글 권한이 없는 등) 상태는 바꾼다.
+    """
     if comment:
-        comment_issue(repository, number, comment)
+        try:
+            comment_issue(repository, number, comment)
+        except McpError:
+            pass
     body = {"state": state} | ({"state_reason": "completed"} if state == "closed" else {})
     try:
         r = httpx.patch(

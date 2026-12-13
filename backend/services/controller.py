@@ -451,12 +451,18 @@ def _apply(conn, run: dict, step: str, out: dict) -> None:
             _move(conn, run, step)
         else:
             # 실패 → 멈추고 개발 담당이 고른다: 직접 확인해 통과로 바꾸거나(override_test), 다시 개발(retry → A03)
-            count = run["retry_count"] + 1
+            # 테스트가 하나도 돌지 않았으면(테스트 환경 문제일 수 있다) 수정 반복으로 세지 않고, A04만 다시 검사할 수도 있다
+            nothing_ran = bool(out["results"]) and all(r["result"] == "not_run" for r in out["results"])
+            count = run["retry_count"] + (0 if nothing_ran else 1)
             limit = get_plan(conn, run["plan_id"])["limits"].get("fix_retry", config.FIX_RETRY_LIMIT)
             update(conn, "runs", run["id"], retry_count=count)
-            _add_step(conn, run, "A04", "failed", f"검사 실패 ({count}/{limit})", out, error=out["summary"])
+            title = "검사가 돌지 않음" if nothing_ran else f"검사 실패 ({count}/{limit})"
+            _add_step(conn, run, "A04", "failed", title, out, error=out["summary"])
             # kind: 다시 시도할 때 A03부터 다시 개발하라는 표시 (A04가 오류로 멈춘 것과 구분)
-            if count >= limit:
+            if nothing_ran:
+                reason, kind = (f"완료 조건 {len(out['results'])}개 모두 테스트가 돌지 않았습니다. 테스트 환경 문제라면 다시 검사하고, "
+                                "코드 문제라면 다시 개발하거나 직접 확인해 통과로 바꿔 주세요."), "test_failed"
+            elif count >= limit:
                 reason, kind = f"수정 반복 {limit}회 한도에 닿았습니다.", "fix_limit"
             else:
                 required = _required_ids(conn, run)
@@ -467,6 +473,8 @@ def _apply(conn, run: dict, step: str, out: dict) -> None:
                     what += f" 필수 완료 조건 {not_run}개는 테스트가 돌지 않았습니다."
                 reason, kind = f"{what.strip()} 직접 확인해 통과로 바꾸거나 다시 개발해 주세요.", "test_failed"
             failure = {"step": "A04", "reason": reason, "role": "developer", "can_retry": True, "kind": kind}
+            if nothing_ran:
+                failure["nothing_ran"] = True  # 화면에 [다시 검사]를 함께 보인다 (retry(retest=True))
             update(conn, "runs", run["id"], status="failed", failure=failure)
             notify.failed(conn, run, failure)
 
@@ -859,16 +867,19 @@ TEST_FAILED = ("test_failed", "fix_limit")
 DEPLOY_CHECK = "deploy_check"
 
 
-def retry(conn, run: dict, user_id: int) -> None:
+def retry(conn, run: dict, user_id: int, retest: bool = False) -> None:
+    """실패한 실행을 다시 움직인다. retest=True는 테스트가 하나도 돌지 않은 A04를 같은 커밋으로 다시 검사한다."""
     if run["status"] != "failed" or not run["failure"]:
         raise HTTPException(status_code=409, detail="실패한 실행이 아닙니다.")
+    if retest and not (run["current_step"] == "A04" and run["failure"].get("nothing_ran")):
+        raise HTTPException(status_code=409, detail="테스트가 하나도 돌지 않은 검사만 다시 검사할 수 있습니다.")
     role = run["failure"].get("role", "developer")
     if role not in members.require_member(conn, run["project_id"], user_id):
         raise HTTPException(status_code=403, detail=f"{members.role_label(role)} 담당만 다시 시도할 수 있습니다.")
 
     step = run["current_step"] or "A05"
     retry_count = run["retry_count"]
-    if run["failure"].get("kind") in TEST_FAILED and step == "A04":
+    if run["failure"].get("kind") in TEST_FAILED and step == "A04" and not retest:
         if run["failure"]["kind"] == "fix_limit":
             retry_count = 0  # 한도에 닿아 멈춘 수정 반복을 처음부터 다시 센다
         step = "A03"

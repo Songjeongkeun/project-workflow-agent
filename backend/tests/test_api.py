@@ -1330,3 +1330,56 @@ def test_cancel_change_request_restores_confirmed_planning(client, monkeypatch):
     _approve_g4(client, rid, choi)  # 막혀 있던 배포 승인을 할 수 있다
     assert ok(client.get(f"/api/projects/{pid}/run", headers=kim))["status"] == "done"
     ok(client.post(f"/api/projects/{pid}/change-requests", json={"text": "다른 변경"}, headers=kim), 201)
+
+
+def test_nothing_ran_can_retest_a04_without_redevelop(client, monkeypatch):
+    """테스트가 하나도 돌지 않으면(테스트 환경 문제) 수정 반복으로 세지 않고, A03 없이 A04만 다시 검사할 수 있다."""
+    calls = {"test": 0, "develop": 0}
+
+    def nothing_ran(ctx, phase, sha, url=None):
+        calls["test"] += 1
+        if calls["test"] == 1:
+            return {"sha": sha, "results": [{"ac_id": c["id"], "result": "not_run"} for c in ctx["criteria"]], "summary": "미실행"}
+        return stubs.test(ctx, phase, sha, url)
+
+    def develop(ctx):
+        calls["develop"] += 1
+        return stubs.develop(ctx)
+
+    monkeypatch.setitem(AGENTS, "test", nothing_ran)
+    monkeypatch.setitem(AGENTS, "develop", develop)
+    kim, park = login(client, "kim"), login(client, "park")
+    pid = ok(client.post("/api/projects", json={"name": "p"}, headers=kim), 201)["id"]
+    ok(client.post(f"/api/projects/{pid}/members", json={"login_id": "park", "roles": ["developer"]}, headers=kim), 201)
+    ok(client.post(f"/api/projects/{pid}/messages", json={"kind": "description", "body": "메모장"}, headers=kim), 202)
+    q = next(q for q in ok(client.get(f"/api/projects/{pid}/messages", headers=kim))["questions"] if q["status"] == "open")
+    ok(client.post(f"/api/projects/{pid}/messages", json={"kind": "answer", "body": "나", "answers": [{"question_id": q["id"]}]}, headers=kim), 202)
+    plan = ok(client.get(f"/api/projects/{pid}/planning", headers=kim))
+    with get_connection() as conn:
+        update(conn, "projects", pid, has_ui=0)
+    rid = ok(client.post(f"/api/projects/{pid}/planning/confirm", json={"version": plan["version"], "hash": plan["hash"]}, headers=kim))["run_id"]
+
+    st = ok(client.get(f"/api/projects/{pid}/run", headers=park))
+    assert st["status"] == "failed" and st["failure"]["nothing_ran"] is True and st["failure"]["kind"] == "test_failed"
+    assert st["retry"]["count"] == 0  # 수정 반복으로 세지 않는다
+    developed = calls["develop"]
+    ok(client.post(f"/api/runs/{rid}/retry", json={"retest": True}, headers=park))
+    st = ok(client.get(f"/api/projects/{pid}/run", headers=park))
+    assert calls["develop"] == developed and calls["test"] == 2  # A03 없이 A04만 다시
+    assert st["status"] == "waiting_approval" and st["waiting"]["gate"] == "G4"
+
+
+def test_retest_is_refused_when_tests_actually_failed(client, monkeypatch):
+    monkeypatch.setitem(AGENTS, "test", failing_test)
+    kim, park = login(client, "kim"), login(client, "park")
+    pid = ok(client.post("/api/projects", json={"name": "p"}, headers=kim), 201)["id"]
+    ok(client.post(f"/api/projects/{pid}/members", json={"login_id": "park", "roles": ["developer"]}, headers=kim), 201)
+    ok(client.post(f"/api/projects/{pid}/messages", json={"kind": "description", "body": "메모장"}, headers=kim), 202)
+    q = next(q for q in ok(client.get(f"/api/projects/{pid}/messages", headers=kim))["questions"] if q["status"] == "open")
+    ok(client.post(f"/api/projects/{pid}/messages", json={"kind": "answer", "body": "나", "answers": [{"question_id": q["id"]}]}, headers=kim), 202)
+    plan = ok(client.get(f"/api/projects/{pid}/planning", headers=kim))
+    with get_connection() as conn:
+        update(conn, "projects", pid, has_ui=0)
+    rid = ok(client.post(f"/api/projects/{pid}/planning/confirm", json={"version": plan["version"], "hash": plan["hash"]}, headers=kim))["run_id"]
+    assert "nothing_ran" not in ok(client.get(f"/api/projects/{pid}/run", headers=park))["failure"]
+    err(client.post(f"/api/runs/{rid}/retry", json={"retest": True}, headers=park), 409, "하나도 돌지 않은")

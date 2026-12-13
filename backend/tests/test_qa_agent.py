@@ -266,3 +266,28 @@ def test_compose_down_uses_same_file_and_reports_failure(monkeypatch, tmp_path):
         a06_qa._compose_down(tmp_path, "orbit-qa-p1", {"ORBIT_PORT": "9001"})
     assert seen["cmd"][:4] == ["docker", "compose", "-f", "docker-compose.yml"] and "down" in seen["cmd"]
     assert seen["env"]["ORBIT_PORT"] == "9001"
+
+
+def test_comment_failure_does_not_lose_issue_link_or_close(monkeypatch):
+    """토큰에 댓글 권한이 없어 댓글이 403이어도, 열린 이슈에 결함을 잇고 고쳐진 이슈는 닫는다."""
+    from integrations import github
+    real_set_state = github.set_issue_state  # FakeIssues가 바꾸기 전의 진짜 함수
+    gh = FakeIssues(monkeypatch)
+    still = gh.add("orbit-qa:p3:EXP-02-01")
+    fixed = gh.add("orbit-qa:p3:EXP-03-01")
+
+    def no_comment(repo, number, body):
+        raise github.McpError("403 Resource not accessible by personal access token")
+
+    monkeypatch.setattr(a06_qa.github, "comment_issue", no_comment)
+    monkeypatch.setattr(github, "comment_issue", no_comment)
+    patched = []
+    monkeypatch.setattr(github.httpx, "patch", lambda url, **kw: patched.append((url, kw["json"])) or type("R", (), {"status_code": 200})())
+    monkeypatch.setattr(github, "set_issue_state", real_set_state)
+    monkeypatch.setattr(github.config, "GITHUB_TOKEN", "t")
+
+    defects = [_d("EXP-02-01")]
+    failed, closed = a06_qa._sync_issues("team/demo", 3, "e" * 40, defects, {"EXP-03-01"}, [])
+    assert failed == 0 and defects[0]["issue_url"] == gh.url(still)
+    assert closed == [gh.url(fixed)]
+    assert patched == [(f"https://api.github.com/repos/team/demo/issues/{fixed}", {"state": "closed", "state_reason": "completed"})]
