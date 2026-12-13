@@ -342,6 +342,11 @@ def _sync_issues(repository: str | None, project_id: int, sha: str, defects: lis
 # ── A06 ───────────────────────────────────────────────────
 
 
+def qa_url(pid: int) -> str:
+    """QA 환경 주소. A06은 같은 서버에서 열므로, QA_HOST가 있으면 그것을(예: 127.0.0.1), 없으면 배포 주소의 호스트를 쓴다."""
+    return f"http://{config.QA_HOST or config.DEPLOY_HOST}:{config.QA_PORT_BASE + pid}"
+
+
 def qa(ctx: dict, sha: str) -> dict:
     pid, run_id = ctx["project_id"], ctx["run_id"]
     if not re.fullmatch(r"[0-9a-f]{40}", sha or ""):
@@ -352,7 +357,7 @@ def qa(ctx: dict, sha: str) -> dict:
     folder = config.DATA_DIR / "qa" / "checkout" / root.name
     project = f"orbit-qa-p{pid}"
     port = config.QA_PORT_BASE + pid
-    url = f"http://{config.DEPLOY_HOST}:{port}"
+    url = qa_url(pid)
 
     _checkout(root, folder, sha)
     if not (folder / "docker-compose.yml").exists():

@@ -234,6 +234,8 @@ v2.2 문서에 반영되어 있습니다(02 1.6, 05 SCR-015).
 
 - **위치**: A04 테스트를 통과한 다음, G4 배포 승인 앞입니다. 순서는 `A04 → A06 → G4 → A05`이고, A01~A05 번호는 그대로 둡니다.
 - **하는 일**: A04가 검사한 커밋을 QA 전용 Docker Compose 프로젝트(`orbit-qa-p{번호}`, 포트 `ORBIT_QA_PORT_BASE`+번호)로 띄웁니다.
+  A06은 같은 서버에서 `http://{ORBIT_QA_HOST}:{포트}`로 엽니다. `ORBIT_QA_HOST`를 비우면 `ORBIT_DEPLOY_HOST`를 씁니다.
+  배포 호스트가 공개 도메인이고 방화벽이 QA 포트(9500번대)를 막는 서버에서는 `127.0.0.1`로 둡니다.
   `backend/agents/qa_phase1.py`가 qa_agent의 1차 탐색 함수를 불러, Codex와 Playwright MCP로 사전 정보 없이 화면을 눌러 보며 검사하고 PDF 보고서를 만듭니다. 끝나면 QA 환경을 내립니다.
   qa_agent의 2차 요구사항 확인은 A04 테스트 에이전트(완료 조건 검사)와 겹쳐서 쓰지 않습니다.
   `osv-scanner`가 있으면 잠금 파일의 의존성도 검사합니다. QA 도구에는 Orbit의 토큰·키 환경 변수를 넘기지 않습니다.
