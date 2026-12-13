@@ -197,7 +197,7 @@ API 서버와 workspace 서버는 systemd 서비스(`orbit-api`, `orbit-workspac
 | A03 개발 | `develop(ctx)` | RunContext → DevelopOutput (`out_of_plan`이 있으면 G3를 거친다) |
 | A04 테스트 | `test(ctx, phase, sha, url)`, `answer(question, report)` | RunContext → TestOutput, 검사 결과에 대한 질문 → 답 |
 | A05 배포 | `deploy(ctx, sha)` | RunContext → DeployOutput |
-| A06 QA | `qa(ctx, sha)` | RunContext → QAOutput (결함이 있어도 실패로 보지 않는다) |
+| A06 QA | `qa(ctx, sha)` | RunContext → QAOutput (결함이 있어도 실패로 보지 않고, 개발 담당의 결함 확인을 기다린다) |
 
 2. 같은 모양으로 함수를 만들고 `agents/__init__.py`에서 설정 값에 따라 `AGENTS`의 해당 자리에 넣습니다 (`a01_planner.py` ~ `a06_qa.py`가 예시).
    LangGraph로 만들었다면 `graph.invoke(...)` 결과에서 필요한 키를 꺼내 dict로 돌려주면 됩니다.
@@ -232,11 +232,12 @@ v2.1 문서에는 아직 `(계획)`으로 적혀 있습니다(02 1.6, 05 SCR-015
   `backend/agents/qa_phase1.py`가 qa_agent의 1차 탐색 함수를 불러, Codex와 Playwright MCP로 사전 정보 없이 화면을 눌러 보며 검사하고 PDF 보고서를 만듭니다. 끝나면 QA 환경을 내립니다.
   qa_agent의 2차 요구사항 확인은 A04 테스트 에이전트(완료 조건 검사)와 겹쳐서 쓰지 않습니다.
   `osv-scanner`가 있으면 잠금 파일의 의존성도 검사합니다. QA 도구에는 Orbit의 토큰·키 환경 변수를 넘기지 않습니다.
-- **결함이 나오면**: 실행을 멈추지 않습니다. 결함(FAIL)마다 Orbit의 GitHub 연결(REST API)로 프로젝트 저장소에 이슈를 남기고 G4로 넘어갑니다.
-  같은 커밋·같은 결함은 이슈 본문의 표시로 찾아 다시 만들지 않습니다. 배포 담당이 G4에서 결함 수, 이슈 링크, 보안 검사 상태를 보고 승인이나 반려를 정합니다.
-  반려하면 A03으로 돌아가고, 고친 커밋은 A04와 A06을 다시 거칩니다.
+- **결함이 나오면**: 결함(FAIL)마다 Orbit의 GitHub 연결(REST API)로 프로젝트 저장소에 이슈를 남기고, 개발 담당의 확인을 기다립니다(QA 결함 확인).
+  같은 결함은 이슈 본문의 표시로 찾아 다시 만들지 않습니다. 개발 담당은 QA 화면에서 고칠 결함을 체크하고, 체크한 결함마다 의견을 적어 개발로 보냅니다.
+  A03은 고른 결함의 이슈 본문과 의견만 받아 고치고, 고친 커밋은 A04와 A06을 다시 거칩니다. 하나도 고르지 않으면 고치지 않고 G4로 넘어갑니다.
+  결함이 없으면 확인 없이 바로 G4로 갑니다. 배포 담당은 G4에서 결함 수, 이슈 링크, 보안 검사 상태와 개발 담당이 확인했는지를 보고 정합니다.
 - **실패하면**: QA 환경이 뜨지 않거나 도구가 멈추면 실행이 실패로 멈추고, 개발 담당이 [다시 시도]를 누르면 A06부터 다시 합니다.
-- **화면**: 단계 줄의 테스트와 배포 사이에 QA 화면이 있습니다. 결함 목록, 이슈 링크, 단계별 통과·실패 수, QA 보고서(PDF)를 봅니다. 배포 화면과 G4 승인 상세에도 결과가 나옵니다.
+- **화면**: 단계 줄의 테스트와 배포 사이에 QA 화면이 있습니다. 결함 목록, 이슈 링크, 단계별 통과·실패 수, QA 보고서(PDF)를 보고, 결함 확인을 기다릴 때는 고칠 결함 체크와 의견 칸이 나옵니다. 배포 화면과 G4 승인 상세에도 결과가 나옵니다.
 - **QA 브랜치와 다르게 정한 것**: 이슈는 `gh` 대신 Orbit의 GitHub 토큰으로 올립니다. `can_open_g4()`(결함 0건이어야 G4)와 2차 요구사항 확인은 쓰지 않습니다.
 - **시간과 비용**: 1차 탐색 최대 `ORBIT_QA_TIMEOUT`초(기본 30분)이고, Codex(OpenAI 계정)를 씁니다.
 
@@ -290,13 +291,14 @@ npm run build
 | auth_sessions (새 테이블) | 토큰 해시, 만료, 로그아웃 시각 | 07 7장의 토큰 로그인과 로그아웃 |
 | agent_messages (새 테이블) | 프로젝트, 실행, 에이전트, 보낸 사람, 내용 | 에이전트 화면의 대화 |
 | test_overrides (새 테이블) | 실행, 완료 조건, 커밋, 바꾼 사람, 이유 | 실패한 조건을 사람이 직접 확인해 통과로 바꾼 기록 |
+| qa_reviews (새 테이블) | 실행, 커밋, 정한 사람, 개발로 보낸 결함과 의견(picks) | QA 결함을 개발 담당이 보고 정한 기록 (비면 고치지 않고 G4로 넘김) |
 | notion_pages (새 테이블) | 프로젝트, 문서 종류, Notion 페이지 ID와 주소 | 문서마다 페이지 하나를 만들고 그 뒤로는 내용을 바꾼다 (02 4.6) |
 | users | `github_login` | 프로젝트 저장소의 협력자로 초대한다 |
 | projects | `repository` | 프로젝트마다 만든 GitHub 저장소 |
 | questions | `required`, 상태 `dropped` | 필수 질문만 G1을 막는다. 다시 정리했더니 더 묻지 않게 된 질문을 닫는다 |
 | approval_requests | `detail` | 승인 상세 화면의 G2·G3·G4 내용 |
 | change_requests | `source_message_id` | 추적 경로 5 (변경 요청 → 원문 메시지) |
-| runs | `candidate_sha`, `failure`, `waiting_input` | 후보 커밋(G3·A04 대상), 실패 이유, 범위 확인 대기 내용 |
+| runs | `candidate_sha`, `failure`, `waiting_input` | 후보 커밋(G3·A04 대상), 실패 이유, 범위 확인·QA 결함 확인 대기 내용 |
 | run_steps | `links` | 단계별 산출물 링크 |
 | notifications | 상태 `pending`, `payload`, `attempts`, `next_try_at`, `last_error`, `sent_at` | 알림을 먼저 쌓아 두고 따로 보내며, 실패하면 간격을 두고 다시 보낸다 (04 7.5) |
 

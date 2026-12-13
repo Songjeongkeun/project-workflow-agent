@@ -11,7 +11,7 @@ import config
 from agents import AGENTS, stubs
 from db import fetch_one, get_connection, init_db, insert, update
 from main import app
-from services import approvals, controller, sessions
+from services import approvals, controller, notify, sessions
 from workspace_server import guards
 from workspace_server.record import record
 
@@ -772,43 +772,99 @@ def _qa_with_defects(ctx, sha):
     }
 
 
-def test_qa_defects_do_not_stop_the_run(client, monkeypatch):
-    """결함이 있어도 G4로 넘어가고, G4와 QA 화면에 결함 수와 이슈가 보인다."""
+def _to_qa_review(client, monkeypatch) -> tuple[int, int, dict, dict, dict, str]:
+    """QA 결함 2건이 나와 개발 담당의 확인을 기다리는 데까지 진행한다. (pid, run_id, kim, choi, park, 검사한 커밋)"""
     monkeypatch.setitem(AGENTS, "qa", _qa_with_defects)
-    pid, rid, kim, choi = _to_g4(client, monkeypatch)
-    st = ok(client.get(f"/api/projects/{pid}/run", headers=kim))
-    qa_step = next(s for s in st["steps"] if s["agent"] == "A06")
-    assert qa_step["label"] == "QA" and qa_step["status"] == "completed" and "결함 2건" in qa_step["summary"]
-    assert [l["url"] for l in qa_step["links"]] == ["https://github.com/team/demo/issues/1"]
+    pid, rid, kim, choi = _to_g4(client, monkeypatch, expect_g4=False)
+    ok(client.post(f"/api/projects/{pid}/members", json={"login_id": "park", "roles": ["developer"]}, headers=kim), 201)
+    with get_connection() as conn:
+        sha = controller.get_run(conn, rid)["tested_sha"]
+    return pid, rid, kim, choi, login(client, "park"), sha
 
+
+def test_qa_defects_wait_for_developer(client, monkeypatch):
+    """결함이 나오면 G4로 가지 않고 개발 담당의 확인을 기다린다. 실행 상태와 QA 화면에 결함과 이슈가 보인다."""
+    pid, rid, kim, choi, park, sha = _to_qa_review(client, monkeypatch)
+    st = ok(client.get(f"/api/projects/{pid}/run", headers=park))
+    assert st["status"] == "waiting_input" and st["current_step"] == "A06" and st["waiting"] is None
+    assert st["input"] == {"type": "qa_review", "role": "developer", "sha": sha, "defect_count": 2, "can_confirm": True}
+    assert st["ask"]["kind"] == "qa_review" and st["ask"]["agent"] == "A06" and st["ask"]["can_decide"] is True
+    assert ok(client.get(f"/api/projects/{pid}/run", headers=choi))["ask"]["can_decide"] is False
+    qa_step = next(s for s in st["steps"] if s["agent"] == "A06")
+    assert qa_step["label"] == "QA" and qa_step["status"] == "waiting" and "결함 2건" in qa_step["summary"]
+    assert [l["url"] for l in qa_step["links"]] == ["https://github.com/team/demo/issues/1"]
+    qa_view = ok(client.get(f"/api/projects/{pid}/agents/A06", headers=kim))
+    assert [d["id"] for d in qa_view["qa"]["defects"]] == ["EXP-02-01", "REQ-01-03"] and "report_path" not in qa_view["qa"]
+    assert qa_view["review"] is None
+    err(client.get(f"/api/projects/{pid}/runs/{rid}/qa/report", headers=kim), 404, "QA 보고서")
+    with get_connection() as conn:  # 개발 담당에게 Slack으로 확인을 요청한다
+        conn.execute("update users set slack_user_id = 'UPARK' where login_id = 'park'")
+        notify.qa_review(conn, controller.get_run(conn, rid), 2)
+        sent = fetch_one(conn, "select * from notifications where run_id = ? and event = 'qa_review'", (rid,))
+    assert sent["recipient"] == "UPARK" and "QA에서 결함 2건" in sent["payload"]["text"] and f"/projects/{pid}/agents/A06" in sent["payload"]["text"]
+
+    # 개발 담당만, 지금 QA 결과의 결함만 고를 수 있다
+    review = f"/api/projects/{pid}/agents/A06/review"
+    err(client.post(review, json={"sha": sha, "picks": []}, headers=choi), 403)
+    err(client.post(review, json={"sha": "0" * 40, "picks": []}, headers=park), 409, "QA 결과가 바뀌었습니다")
+    err(client.post(review, json={"sha": sha, "picks": [{"index": 2}]}, headers=park), 400, "결함이 QA 결과에 없습니다")
+    err(client.post(review, json={"sha": sha, "picks": [{"index": 0}, {"index": 0}]}, headers=park), 400)
+    err(client.post(review, json={"sha": sha, "picks": [{"index": 0, "comment": "가" * 1001}]}, headers=park), 400, "1,000자")
+
+    # 하나도 고르지 않으면 고치지 않고 배포 승인으로 넘어간다. G4에 개발 담당이 확인했다고 보인다
+    assert ok(client.post(review, json={"sha": sha, "picks": []}, headers=park), 202)["next"] == "G4"
+    err(client.post(review, json={"sha": sha, "picks": []}, headers=park), 409, "기다리는 실행이 아닙니다")
+    assert ok(client.get(f"/api/projects/{pid}/run", headers=kim))["waiting"]["gate"] == "G4"
+    assert ok(client.get(f"/api/projects/{pid}/agents/A06", headers=kim))["review"]["picks"] == []
     detail = _approve_g4(client, rid, choi)
     assert detail["g4"]["qa"]["defect_count"] == 2 and detail["g4"]["qa"]["issue_urls"] == ["https://github.com/team/demo/issues/1"]
-    qa_view = ok(client.get(f"/api/projects/{pid}/agents/A06", headers=kim))["qa"]
-    assert [d["id"] for d in qa_view["defects"]] == ["EXP-02-01", "REQ-01-03"] and "report_path" not in qa_view
+    assert detail["g4"]["qa"]["review"]["by"] == "박개발"
     assert ok(client.get(f"/api/projects/{pid}/agents/A05", headers=kim))["qa"]["defect_count"] == 2
-    err(client.get(f"/api/projects/{pid}/runs/{rid}/qa/report", headers=kim), 404, "QA 보고서")
     assert ok(client.get(f"/api/projects/{pid}/run", headers=kim))["status"] == "done"
 
 
-def test_g4_rejection_sends_qa_defects_to_a03(client, monkeypatch):
-    """G4에서 반려하면 반려 의견 뒤에 QA 결함이 이슈 본문과 함께 모두 A03에 넘어가고, A03이 고친 뒤에는 다시 넘기지 않는다.
-    본문이 없는 예전 결과는 비고만 넘긴다."""
-    monkeypatch.setitem(AGENTS, "qa", _qa_with_defects)
-    pid, rid, kim, choi = _to_g4(client, monkeypatch)
+def test_picked_qa_defects_go_to_a03_with_comments(client, monkeypatch):
+    """고른 결함만 이슈 본문과 개발 담당 의견을 붙여 A03에 넘어가고, 고친 코드는 A04 → A06을 다시 거쳐 다시 확인을 기다린다.
+    A03이 고친 뒤에는 같은 결함을 다시 넘기지 않는다."""
+    pid, rid, kim, choi, park, sha = _to_qa_review(client, monkeypatch)
+    got = []
+    monkeypatch.setitem(AGENTS, "develop", lambda ctx: (got.append(list(ctx["feedback"])), stubs.develop(ctx))[1])
+    picks = [{"index": 1, "comment": "  같은 회의실 같은 시간이면 막아 주세요.  "}]
+    assert ok(client.post(f"/api/projects/{pid}/agents/A06/review", json={"sha": sha, "picks": picks}, headers=park), 202)["next"] == "A03"
+    assert got == [["QA 결함 REQ-01-03 중복 예약: 같은 시간대가 두 번 예약된다\n  개발 담당 의견: 같은 회의실 같은 시간이면 막아 주세요."]]
+
+    view = ok(client.get(f"/api/projects/{pid}/agents/A06", headers=kim))
+    st = ok(client.get(f"/api/projects/{pid}/run", headers=kim))
+    assert st["status"] == "waiting_input" and st["input"]["type"] == "qa_review"  # 고친 코드의 QA에서 또 결함이 나왔다
+    assert view["review"] is None  # 새 커밋의 QA는 아직 정하지 않았다
+    assert any("QA 결함 1건을 개발로 보냈습니다.\n- REQ-01-03 중복 예약: 같은 회의실" in m["body"] for m in view["messages"])
+
+    # 정한 뒤 A03이 한 번 고쳤으면, 같은 커밋의 QA를 다시 정하기 전에는 그 결함을 또 넘기지 않는다 (예: G3 반려로 다시 A03)
+    with get_connection() as conn:
+        run = {**controller.get_run(conn, rid), "current_step": "A03"}
+        new_sha = run["tested_sha"]
+        insert(conn, "qa_reviews", run_id=rid, sha=new_sha, user_id=1, picks=[{"index": 0, "id": "EXP-02-01", "name": "x", "comment": ""}])
+        assert controller._feedback(conn, run)[0].startswith("QA 결함 EXP-02-01")
+        controller._add_step(conn, run, "A03", "completed", "수정")
+        assert not any(f.startswith("QA 결함") for f in controller._feedback(conn, run))
+
+
+def test_g4_rejection_after_qa_review_sends_only_the_comment(client, monkeypatch):
+    """고치지 않기로 하고 넘긴 결함은 G4에서 반려해도 A03에 넘기지 않는다 (반려 의견만).
+    확인 단계를 넣기 전의 실행(정한 기록이 없음)은 예전처럼 결함을 모두 넘긴다."""
+    pid, rid, kim, choi, park, sha = _to_qa_review(client, monkeypatch)
+    ok(client.post(f"/api/projects/{pid}/agents/A06/review", json={"sha": sha, "picks": []}, headers=park), 202)
     got = []
     monkeypatch.setitem(AGENTS, "develop", lambda ctx: (got.append(list(ctx["feedback"])), stubs.develop(ctx))[1])
     with get_connection() as conn:
         req = fetch_one(conn, "select * from approval_requests where run_id = ? and gate = 'G4' and status = 'pending'", (rid,))
-    ok(client.post(f"/api/approvals/{req['id']}/reject", json={"target_hash": req["target_hash"], "comment": "결함을 고쳐 주세요."}, headers=choi))
-    assert got[0] == [
-        "G4 반려: 결함을 고쳐 주세요.",
-        "QA 결함 EXP-02-01 필수 입력 검증:\n  - 입력과 행동: 제목을 비우고 저장\n  - 기대 결과: 필수 입력 안내\n  - 실제 결과: 빈 값이 저장된다",
-        "QA 결함 REQ-01-03 중복 예약: 같은 시간대가 두 번 예약된다",
-    ]
-    with get_connection() as conn:  # A03이 고친 뒤(그 뒤 QA 전) 다시 개발하면 지난 QA 결함은 넘기지 않는다
+        # 예전 실행: 정한 기록이 없으면 G4 반려 때 결함을 모두 넘긴다
         run = {**controller.get_run(conn, rid), "current_step": "A03"}
-        controller._add_step(conn, run, "A03", "completed", "수정")
-        assert not any(f.startswith("QA 결함") for f in controller._feedback(conn, run))
+        conn.execute("delete from qa_reviews where run_id = ?", (rid,))
+        assert [f.split(":")[0] for f in controller._feedback(conn, run)] == ["QA 결함 EXP-02-01 필수 입력 검증", "QA 결함 REQ-01-03 중복 예약"]
+        conn.rollback()
+    ok(client.post(f"/api/approvals/{req['id']}/reject", json={"target_hash": req["target_hash"], "comment": "문구를 고쳐 주세요."}, headers=choi))
+    assert got[0] == ["G4 반려: 문구를 고쳐 주세요."]
 
 
 def test_qa_report_download(client, monkeypatch, tmp_path):

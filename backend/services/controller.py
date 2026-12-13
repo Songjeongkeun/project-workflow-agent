@@ -2,7 +2,8 @@
 
 단계 순서 (화면이 있는 프로젝트):
     A02_scope(범위 확인 대기) → A02 → G2 → A03 → G3(계획 밖 변경이 있을 때만) → A04 → A06(QA) → G4 → A05(배포와 배포 확인) → 완료
-    A06은 결함이 있어도 멈추지 않는다. 결함은 GitHub 이슈로 남기고 G4에서 배포 담당이 결과를 보고 정한다.
+    A06에서 결함이 나오면 개발 담당의 확인을 기다린다(waiting_input, type qa_review). 고칠 결함을 골라 의견과 함께
+    A03으로 보내거나(→ A04 → A06을 다시 거친다), 고치지 않고 G4로 넘긴다. 결함이 없으면 바로 G4로 간다.
 
 - 단계 하나가 그래프의 노드 하나다. 노드는 일을 마치면 다음 단계(state["step"])를 정하고,
   승인·입력 대기, 실패, 완료면 state["stop"]에 이유를 넣어 그래프를 끝낸다.
@@ -221,31 +222,43 @@ def _feedback(conn, run: dict) -> list[str]:
 
 
 def _qa_feedback(conn, run: dict, since: str) -> list[str]:
-    """마지막 QA에서 나온 결함 전부. A03이 마지막으로 끝난 뒤에 한 QA일 때만 넘긴다 (이미 고친 결함을 또 넘기지 않게).
+    """개발 담당이 QA 결함 확인에서 골라 보낸 결함과 그 의견. A03이 마지막으로 끝난 뒤에 정한 것만 넘긴다
+    (이미 고친 결함을 또 넘기지 않게). 고치지 않고 G4로 넘겼으면 넘길 결함이 없다.
 
-    A03은 GitHub 이슈를 읽지 않으므로 개수로 자르지 않고, 이슈 본문(입력과 행동, 기대·실제 결과)을 그대로 넘긴다.
+    확인 단계를 넣기 전의 실행(정한 기록이 없음)은 예전처럼, A03 뒤에 한 QA의 결함을 모두 넘긴다.
+    A03은 GitHub 이슈를 읽지 않으므로 이슈 본문(입력과 행동, 기대·실제 결과)을 그대로 넘긴다.
     본문이 없는 예전 QA 결과는 비고만 200자로 넘긴다.
     """
     if "A06" not in get_plan(conn, run["plan_id"])["steps"]:
         return []
+    qa = load_qa(run)
+    if not qa or qa.get("sha") != run["tested_sha"]:  # 지금 코드를 검사한 QA가 아니면 넘기지 않는다
+        return []
+    defects = qa.get("defects") or []
+    review = last_qa_review(conn, run)
+    if review is not None:
+        if review["created_at"] <= since:
+            return []
+        return [_qa_defect_line(defects[p["index"]], p.get("comment")) for p in review["picks"] if p["index"] < len(defects)]
     done = fetch_one(
         conn, "select created_at from run_steps where run_id = ? and agent = 'A06' and status = 'completed' order by id desc limit 1",
         (run["id"],),
     )
     if not done or done["created_at"] <= since:
         return []
-    qa = load_qa(run)
-    if not qa or qa.get("sha") != run["tested_sha"]:  # 지금 코드를 검사한 QA가 아니면 넘기지 않는다
-        return []
-    return [_qa_defect_line(d) for d in qa.get("defects") or []]
+    return [_qa_defect_line(d) for d in defects]
 
 
-def _qa_defect_line(d: dict) -> str:
-    """A03 수정 요청 한 줄. 본문은 목록 안에 들어가도록 두 칸 들여 쓴다."""
+def _qa_defect_line(d: dict, comment: str | None = None) -> str:
+    """A03 수정 요청 한 줄. 본문은 목록 안에 들어가도록 두 칸 들여 쓰고, 개발 담당 의견은 맨 끝에 붙인다."""
     head = f"QA 결함 {d.get('id')} {d.get('name')}"
     if str(d.get("body") or "").strip():
-        return f"{head}:\n" + textwrap.indent(str(d["body"]).strip(), "  ")
-    return head + (f": {str(d['note'])[:200]}" if d.get("note") else "")
+        line = f"{head}:\n" + textwrap.indent(str(d["body"]).strip(), "  ")
+    else:
+        line = head + (f": {str(d['note'])[:200]}" if d.get("note") else "")
+    if comment:
+        line += "\n" + textwrap.indent(f"개발 담당 의견: {comment}", "  ")
+    return line
 
 
 def _call_agent(step: str, ctx: dict, run: dict) -> dict:
@@ -452,7 +465,14 @@ def _apply(conn, run: dict, step: str, out: dict) -> None:
         links = [{"label": "QA 보고서", "url": f"/api/projects/{pid}/runs/{run['id']}/qa/report"}] if out.get("report_path") else []
         links += [{"label": f"이슈 {i + 1}", "url": u} for i, u in enumerate(out.get("issue_urls", [])[:5])]
         _add_step(conn, run, "A06", "completed", out["summary"], out, links)
-        _move(conn, run, step)
+        defects = out.get("defects") or []
+        if defects:
+            # 결함이 있으면 개발 담당이 보고 정할 때까지 멈춘다 (review_qa)
+            waiting = {"type": "qa_review", "role": "developer", "sha": out["sha"], "defect_count": len(defects)}
+            update(conn, "runs", run["id"], status="waiting_input", waiting_input=waiting)
+            notify.qa_review(conn, run, len(defects))
+        else:
+            _move(conn, run, step)
 
     elif step == "A05":
         problem = _deploy_problem(conn, run, out)
@@ -527,6 +547,10 @@ def _open_gate(conn, run: dict, gate: str) -> None:
         if qa and qa.get("sha") == run["tested_sha"]:
             detail["qa"] = {k: qa.get(k) for k in ("defect_count", "defects", "issue_urls", "security_status", "counts", "summary")}
             note += f" QA 결함 {qa.get('defect_count', 0)}건."
+            review = last_qa_review(conn, run)
+            if review is not None and not review["picks"]:
+                detail["qa"]["review"] = {"by": review["name"], "at": review["created_at"]}
+                note += " 개발 담당이 확인하고 고치지 않기로 했습니다."
         req = approvals.create_request(
             conn, pid, "G4", run["tested_sha"] or "", run_id=run["id"], deploy_target=target,
             detail=detail,
@@ -897,6 +921,56 @@ def confirm_tests(conn, run: dict, user_id: int) -> None:
     step = next_step(get_plan(conn, run["plan_id"]), "A04")
     update(conn, "runs", run["id"], status="running", failure=None, tested_sha=sha, current_step=step)
     _add_step(conn, run, "A04", "completed", f"사람이 직접 확인한 {len(confirmed)}개를 포함해 필수 완료 조건이 모두 통과했습니다.")
+
+
+# ── QA 결함 확인 (A06 뒤) ─────────────────────────────────
+
+MAX_QA_COMMENT = 1000  # 결함 하나에 붙이는 의견의 글자 수. 그대로 A03 모델 입력에 들어간다
+
+
+def qa_review_waiting(run: dict | None) -> bool:
+    """QA에서 결함이 나와 개발 담당의 확인을 기다리는 실행인지."""
+    return (run is not None and run["status"] == "waiting_input" and run["current_step"] == "A06"
+            and (run["waiting_input"] or {}).get("type") == "qa_review")
+
+
+def last_qa_review(conn, run: dict) -> dict | None:
+    """지금 검사한 커밋(tested_sha)의 QA 결함을 개발 담당이 마지막으로 정한 기록 (정한 사람 이름 name 포함)."""
+    return fetch_one(
+        conn,
+        "select q.*, u.name from qa_reviews q join users u on u.id = q.user_id "
+        "where q.run_id = ? and q.sha = ? order by q.id desc limit 1",
+        (run["id"], run["tested_sha"] or ""),
+    )
+
+
+def review_qa(conn, run: dict, user_id: int, sha: str, picks: list[dict]) -> list[dict]:
+    """QA 결함을 개발 담당이 보고 정한다. picks: [{index, comment}] 고칠 결함(QA 결과의 결함 순서)과 의견.
+
+    고른 결함이 있으면 A03이 그 결함과 의견만 받아 고친다 (→ G3 → A04 → A06을 다시 거친다).
+    하나도 고르지 않으면 고치지 않고 G4(배포 승인)로 넘어간다. 저장한 picks를 돌려준다.
+    """
+    members.require_role(conn, run["project_id"], user_id, "developer")
+    write_lock(conn)  # 두 번 눌러도 한 번만 정해지게
+    run = get_run(conn, run["id"])
+    if not qa_review_waiting(run):
+        raise HTTPException(status_code=409, detail="QA 결함 확인을 기다리는 실행이 아닙니다.")
+    qa = load_qa(run)
+    if not qa or qa.get("sha") != run["tested_sha"] or qa.get("sha") != sha:
+        raise HTTPException(status_code=409, detail="QA 결과가 바뀌었습니다. 화면을 새로 고친 뒤 다시 골라 주세요.")
+    defects = qa.get("defects") or []
+    indexes = [p["index"] for p in picks]
+    if len(set(indexes)) != len(indexes) or any(not 0 <= i < len(defects) for i in indexes):
+        raise HTTPException(status_code=400, detail="고른 결함이 QA 결과에 없습니다.")
+    saved = [
+        {"index": p["index"], "id": defects[p["index"]].get("id"), "name": defects[p["index"]].get("name"),
+         "comment": (p.get("comment") or "").strip()[:MAX_QA_COMMENT]}
+        for p in sorted(picks, key=lambda p: p["index"])
+    ]
+    insert(conn, "qa_reviews", run_id=run["id"], sha=sha, user_id=user_id, picks=saved)
+    step = "A03" if saved else next_step(get_plan(conn, run["plan_id"]), "A06")
+    update(conn, "runs", run["id"], status="running", waiting_input=None, current_step=step)
+    return saved
 
 
 def redeploy(conn, source: dict, user_id: int) -> tuple[int, int]:

@@ -213,6 +213,18 @@ def scope_waiting(conn, run: dict, waiting: dict) -> None:
     enqueue(conn, p["id"], "scope_waiting", f"run{run['id']}-scope", text, run_id=run["id"], roles=("designer",))
 
 
+def qa_review(conn, run: dict, count: int) -> None:
+    """A06 QA에서 결함이 나와 확인을 기다림 → 개발 담당 (고칠 결함을 골라 개발로 보내거나 배포 승인으로 넘긴다)."""
+    p = _project(conn, run["project_id"])
+    n = fetch_one(conn, "select count(*) as n from run_steps where run_id = ?", (run["id"],))["n"]
+    text = (
+        f"[{_esc(p['name'])}] QA 결함을 확인해 주세요\n"
+        f"QA에서 결함 {count}건을 찾았습니다. 고칠 결함을 골라 개발로 보내거나, 고치지 않고 배포 승인으로 넘겨 주세요.\n"
+        + slack_link(agent_page(p["id"], "A06"), "QA 결함 확인하기")
+    )
+    enqueue(conn, p["id"], "qa_review", f"run{run['id']}-qa-review-{n}", text, run_id=run["id"], roles=("developer",))
+
+
 def a03_done(conn, run: dict, out: dict) -> None:
     """A03 개발 완료 → Notion 기술 명세 페이지 (Slack은 보내지 않는다)."""
     p = _project(conn, run["project_id"])

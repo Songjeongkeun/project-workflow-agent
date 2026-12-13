@@ -50,6 +50,8 @@ def _asked(conn, project_id: int, run: dict | None) -> tuple[dict, tuple] | None
 
     last_step = fetch_one(conn, "select created_at from run_steps where run_id = ? order by id desc limit 1", (run["id"],))
     since = last_step["created_at"] if last_step else ""
+    if controller.qa_review_waiting(run):
+        return {"kind": "qa_review", "agent": "A06", "role": "developer", "blocked": None}, (("qa_review",), run["id"], since)
     if run["status"] == "waiting_input" and run["waiting_input"]:
         return {"kind": "scope", "agent": "A02", "role": "designer", "blocked": None}, (("scope_waiting",), run["id"], since)
     if run["status"] == "failed" and run["failure"]:
@@ -294,7 +296,7 @@ def agent_view(conn, project: dict, run: dict | None, agent: str) -> dict:
     out = {"messages": _messages(conn, pid, agent), "features": _features(conn, pid)}
     if agent == "A02":
         out |= _screens(conn, pid)
-        out["scope"] = run["waiting_input"] if run and run["status"] == "waiting_input" else None
+        out["scope"] = run["waiting_input"] if run and run["status"] == "waiting_input" and run["current_step"] == "A02_scope" else None
     elif agent == "A03":
         version = artifacts.latest(conn, pid, "tech_spec")
         spec = artifacts.read_json(version, "tech_spec.json") if version else {}
@@ -309,6 +311,7 @@ def agent_view(conn, project: dict, run: dict | None, agent: str) -> dict:
         out["ready"] = controller.ready_to_confirm(conn, run)  # 검사 결과 확정 버튼을 켤지
     elif agent == "A06":
         out["qa"] = _qa(run)
+        out["review"] = _qa_review(conn, run)
     else:
         out |= _deploy(conn, run)
     return out
@@ -347,6 +350,15 @@ def _qa(run: dict | None) -> dict | None:
         return None
     report = f"/api/projects/{run['project_id']}/runs/{run['id']}/qa/report" if qa.get("report_path") else None
     return {**{k: v for k, v in qa.items() if k != "report_path"}, "report_url": report}
+
+
+def _qa_review(conn, run: dict | None) -> dict | None:
+    """지금 QA 결과에 대해 개발 담당이 마지막으로 정한 것: {by, at, picks}. 아직 정하지 않았으면 None."""
+    qa = controller.load_qa(run) if run else None
+    if qa is None or qa.get("sha") != run["tested_sha"]:
+        return None
+    review = controller.last_qa_review(conn, run)
+    return {"by": review["name"], "at": review["created_at"], "picks": review["picks"]} if review else None
 
 
 # ── 화면에서 하는 말 ───────────────────────────────────────

@@ -97,6 +97,27 @@
 .confirm p b { display: block; color: var(--ok); font-size: 15px; }
 .confirm p small { color: var(--muted); font-size: 13px; }
 
+/* QA 결함 확인: 고칠 결함 체크, 체크하면 의견 칸 */
+.review { margin: 21px 22px 4px; padding: 17px 19px 19px; border: 1px solid var(--edge); border-radius: 12px; background: var(--primary-weak); }
+.review > p { line-height: 1.6; }
+.review > p b { display: block; font-size: 15px; }
+.review > p small { color: var(--muted); font-size: 13px; }
+.review ul { display: grid; gap: 8px; margin: 14px 0 0; padding: 0; list-style: none; }
+.review li { padding: 12px 14px; border: 1px solid var(--line); border-radius: 9px; background: #fff; }
+.review li.pickedDefect { border-color: var(--bad); box-shadow: inset 3px 0 0 var(--bad); }
+.review label { display: flex; flex-direction: row; align-items: flex-start; gap: 10px; cursor: pointer; }
+.review label input { flex: none; width: 17px; height: 17px; margin-top: 2px; accent-color: var(--bad); }
+.review label > span { display: grid; gap: 3px; min-width: 0; font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
+.review label b { font-size: 14px; }
+.review label small { color: var(--muted); font-size: 11px; letter-spacing: 0; }
+.review textarea { display: block; width: 100%; margin-top: 10px; padding: 9px 11px; border: 1px solid var(--edge); border-radius: 8px; font: inherit; font-size: 13px; line-height: 1.55; resize: vertical; }
+.review > div { display: flex; justify-content: flex-end; margin-top: 14px; }
+.reviewed { margin: 21px 22px 4px; padding: 15px 19px; border-left: 3px solid var(--primary); border-radius: 8px; background: var(--wash); font-size: 13px; line-height: 1.6; }
+.reviewed b { font-size: 14px; }
+.reviewed ul { display: grid; gap: 6px; margin: 8px 0 0; padding-left: 18px; }
+.reviewed li small { color: var(--muted); font-size: 11px; }
+.reviewed li span { display: block; color: var(--muted); overflow-wrap: anywhere; }
+
 /* 배포 */
 .deployTitle { margin-block: 23px 16px; /* 좌우 여백은 옆 패널(.side > *)이 준다 */ font-size: 20px; line-height: 1.35; letter-spacing: -0.045em; }
 .facts { flex: 1 !important; }

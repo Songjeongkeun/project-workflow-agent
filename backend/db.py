@@ -15,7 +15,7 @@ import config
 JSON_COLUMNS = {
     "deploy_target", "detail", "changed_ids", "impact", "reapproval_gates",
     "steps", "input_versions", "gates", "target", "limits", "failure", "waiting_input", "links",
-    "payload",
+    "payload", "picks",
 }
 # 0/1로 저장하는 참·거짓 열
 BOOL_COLUMNS = {"required", "has_ui", "allowed"}
@@ -327,6 +327,17 @@ create table if not exists test_overrides (
     sha varchar(64) not null,
     user_id integer not null references users(id),
     reason varchar(500) not null,
+    created_at varchar(40) not null
+);
+
+-- 06에 더한 것: QA 결함을 개발 담당이 보고 정한 기록. picks는 개발로 보낸 결함 [{index, id, name, comment}]
+-- (index는 그 커밋 QA 결과의 결함 순서). 비어 있으면 고치지 않고 배포 승인(G4)으로 넘긴 것이다
+create table if not exists qa_reviews (
+    id integer primary key autoincrement,
+    run_id integer not null references runs(id),
+    sha varchar(64) not null,
+    user_id integer not null references users(id),
+    picks text not null,
     created_at varchar(40) not null
 );
 

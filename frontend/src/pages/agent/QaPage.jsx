@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useOutletContext } from "react-router-dom";
-import { getBlob } from "../../api/client";
+import { getBlob, postJson } from "../../api/client";
 import useApi, { POLL_MS } from "../../hooks/useApi";
 import { AgentLayout, ArtHead, Decide, Before, Nothing, Sheet, useAction } from "../../components/agent/Agent";
 import Button from "../../components/button/Button";
@@ -20,7 +20,7 @@ const STATUS = [
 ];
 
 // A06 QA: 테스트를 통과한 커밋을 따로 띄워 실제 화면을 눌러 보고, 찾은 결함은 GitHub 이슈로 남긴다.
-// 결함이 있어도 실행은 G4(배포 승인)로 넘어가고, 배포 담당이 이 결과를 보고 정한다.
+// 결함이 있으면 개발 담당이 여기서 고칠 결함을 골라 의견과 함께 개발(A03)로 보내거나, 고치지 않고 배포 승인으로 넘긴다.
 export default function QaPage() {
   const { project, reloadProject, run, reloadRun } = useOutletContext();
   const [, error, data, reload] = useApi(`/projects/${project.id}/agents/A06`, POLL_MS);
@@ -28,12 +28,28 @@ export default function QaPage() {
   const [busy, actionError, act] = useAction(refresh);
   const [phase, setPhase] = useState(null); // 고른 단계 탭 (null이면 첫 단계)
   const [status, setStatus] = useState(null); // 고른 판정 탭 (null이면 실패가 있을 때 실패, 없으면 통과)
+  const [picked, setPicked] = useState({ sha: null, items: {} }); // 개발로 보낼 결함 {결함 순서: 의견}. QA 커밋이 바뀌면 비운다
 
   if (!data) return <div className={styles.message}>{error ? <ErrorBox error={error} /> : <Loading />}</div>;
 
   const qa = data.qa;
   const working = run.status === "running" && run.current_step === "A06";
   const failed = run.ask?.kind === "failed" && run.ask.agent === "A06";
+  const reviewing = run.ask?.kind === "qa_review" && qa && run.input?.sha === qa.sha;
+  const canReview = reviewing && run.ask.can_decide;
+  const items = qa && picked.sha === qa.sha ? picked.items : {};
+  const count = Object.keys(items).length;
+  const toggle = (i) => {
+    const next = { ...items };
+    if (i in next) delete next[i];
+    else next[i] = "";
+    setPicked({ sha: qa.sha, items: next });
+  };
+  const setComment = (i, text) => setPicked({ sha: qa.sha, items: { ...items, [i]: text } });
+  const sendReview = async () => {
+    const picks = Object.entries(items).map(([i, comment]) => ({ index: Number(i), comment }));
+    if (await act(() => postJson(`/projects/${project.id}/agents/A06/review`, { sha: qa.sha, picks }))) setPicked({ sha: null, items: {} });
+  };
   // 보고서는 로그인 정보를 실어 받아야 해서 링크 대신 파일로 내려받는다 (주소는 /api로 시작한다)
   const openReport = (url) =>
     act(async () => {
@@ -72,9 +88,11 @@ export default function QaPage() {
         </Button>
       )}
       <Decide agent="A06" project={project} run={run} reload={refresh}>
-        <Button block className={styles.main} to={`/projects/${project.id}/agents/A05`}>
-          배포 승인 화면 열기
-        </Button>
+        {run.ask?.kind === "G4" && (
+          <Button block className={styles.main} to={`/projects/${project.id}/agents/A05`}>
+            배포 승인 화면 열기
+          </Button>
+        )}
       </Decide>
     </>
   );
@@ -112,6 +130,81 @@ export default function QaPage() {
     <AgentLayout side={side} title="QA">
       <ArtHead title="QA 결과" sub={qa.defect_count ? `결함 ${qa.defect_count}건` : "결함 없음"} />
       <Sheet>
+        {reviewing && (
+          <section className={styles.review} aria-label="고칠 결함 고르기">
+            <p>
+              <b>{canReview ? "고칠 결함을 골라 주세요" : "개발 담당이 고칠 결함을 고르는 중입니다"}</b>
+              <small>
+                체크한 결함은 적은 의견과 함께 개발로 보내 고칩니다. 고친 코드는 테스트와 QA를 다시 거칩니다. 하나도 고르지 않으면 고치지 않고 배포 승인으로
+                넘어갑니다.
+              </small>
+            </p>
+            <ul>
+              {qa.defects.map((d, i) => (
+                <li key={i} className={i in items ? styles.pickedDefect : ""}>
+                  <label>
+                    <input type="checkbox" checked={i in items} disabled={!canReview || busy} onChange={() => toggle(i)} />
+                    <span>
+                      <b>{d.name}</b>
+                      {d.note && <span>{d.note}</span>}
+                      <small>
+                        {d.phase} · {d.id}
+                        {d.issue_url && (
+                          <>
+                            {" · "}
+                            <a href={d.issue_url} target="_blank" rel="noreferrer">
+                              GitHub 이슈 #{d.issue_url.split("/").pop()}
+                            </a>
+                          </>
+                        )}
+                      </small>
+                    </span>
+                  </label>
+                  {i in items && (
+                    <textarea
+                      aria-label={`${d.name}에 붙일 의견`}
+                      placeholder="개발에 전할 의견 (선택). 예: 같은 시간대 예약은 저장하지 말고 안내 문구를 보여 주세요"
+                      value={items[i]}
+                      maxLength={1000}
+                      rows={3}
+                      disabled={busy}
+                      autoFocus
+                      onChange={(e) => setComment(i, e.target.value)}
+                    />
+                  )}
+                </li>
+              ))}
+            </ul>
+            {canReview && (
+              <div>
+                <Button disabled={busy} onClick={sendReview}>
+                  {count ? `결함 ${count}건 개발로 보내기` : "고치지 않고 배포 승인으로 넘기기"}
+                </Button>
+              </div>
+            )}
+          </section>
+        )}
+        {!reviewing && data.review && (
+          <section className={styles.reviewed}>
+            <p>
+              <b>
+                {data.review.picks.length
+                  ? `${data.review.by} 님이 결함 ${data.review.picks.length}건을 개발로 보냈습니다`
+                  : `${data.review.by} 님이 결함을 확인하고 고치지 않고 배포 승인으로 넘겼습니다`}
+              </b>
+            </p>
+            {data.review.picks.length > 0 && (
+              <ul>
+                {data.review.picks.map((p) => (
+                  <li key={p.index}>
+                    {p.name} <small>{p.id}</small>
+                    {p.comment && <span>{p.comment}</span>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
         {phases.length > 0 && (
           <div className={styles.qaTabs}>
             <Tabs

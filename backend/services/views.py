@@ -102,7 +102,8 @@ def run_view(conn, project: dict, user_id: int) -> dict:
 
     inp = None
     if run["status"] == "waiting_input" and run["waiting_input"]:
-        inp = {**run["waiting_input"], "can_confirm": "designer" in roles}
+        # 범위 확인은 디자인 담당, QA 결함 확인은 개발 담당이 한다
+        inp = {**run["waiting_input"], "can_confirm": run["waiting_input"].get("role", "designer") in roles}
 
     failure = None
     if run["status"] == "failed" and run["failure"]:
