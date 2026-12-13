@@ -118,7 +118,7 @@ function subText(data) {
 function footerText(data) {
   if (data.gate === "G2") return `${ROLE_LABEL[data.role]} 담당으로 화면 계획 v${data.target_version ?? "-"}을 승인합니다.`;
   if (data.gate === "G3") return `승인은 후보 커밋 ${shortSha(data.g3?.candidate_sha)}에만 적용됩니다.`;
-  return "승인한 SHA만 배포합니다. 완료는 실제 주소 검사까지 통과한 후 표시합니다.";
+  return "승인한 SHA만 배포합니다. 배포한 주소에서 첫 화면과 커밋을 확인한 뒤 완료로 표시합니다.";
 }
 
 // 제목 오른쪽 상태 표시
