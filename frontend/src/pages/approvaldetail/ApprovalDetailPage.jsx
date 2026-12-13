@@ -8,6 +8,7 @@ import ErrorBox from "../../components/errorbox/ErrorBox";
 import Loading from "../../components/loading/Loading";
 import PageTitle from "../../components/pagetitle/PageTitle";
 import TableCard from "../../components/tablecard/TableCard";
+import { sentText } from "../../utils/agents";
 import { DECISION_LABEL, RESULT_LABEL, ROLE_LABEL, dayTimeText, shortSha } from "../../utils/labels";
 import styles from "./ApprovalDetailPage.module.css";
 
@@ -257,8 +258,14 @@ function G4({ data }) {
           </div>
           {g4.qa && (
             <div>
-              <dt>QA (결함이 있어도 승인할 수 있음)</dt>
+              <dt>QA</dt>
               <dd className={g4.qa.defect_count ? styles.failText : ""}>{g4.qa.summary}</dd>
+            </div>
+          )}
+          {g4.qa?.review && (
+            <div>
+              <dt>QA 결정</dt>
+              <dd>{`${g4.qa.review.by} 님이 결함을 확인하고 고치지 않기로 했습니다 (${sentText(g4.qa.review.at)})`}</dd>
             </div>
           )}
         </dl>

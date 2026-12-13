@@ -66,12 +66,16 @@ export default function DeployPage() {
       : failed
         ? "배포를 마치지 못했습니다"
         : "이 버전을 배포할까요?";
+  // 개발 담당이 QA 결함을 보고 고치지 않기로 했으면 G4에서 그 결정을 보여 준다
+  const notFixed = data.qa_review && !data.qa_review.picks.length && data.qa?.defect_count > 0;
+  const qaDecision = notFixed && `${data.qa_review.by} 님이 고치지 않기로 함, ${sentText(data.qa_review.at)}`;
   const facts = done
     ? [
         ["주소", run.deployment_url?.replace(/^https?:\/\//, "")],
         ["승인", data.approval && `${data.approval.name}, ${sentText(data.approval.created_at)}`],
         ["배포 확인", data.check || (Object.keys(data.post).length ? `배포 후 검사 ${passText(data.post)}` : null)],
         ["QA", data.qa?.summary],
+        ["QA 결정", qaDecision],
         ["저장소", repo],
         ["Slack으로 알린 곳", data.notified.join(", ")],
       ]
@@ -80,6 +84,7 @@ export default function DeployPage() {
         ["저장소", repo],
         ["커밋", shortSha(data.sha)],
         ["QA", data.qa?.summary],
+        ["QA 결정", qaDecision],
         ["멈춘 이유", failed && run.failure?.reason],
       ];
 

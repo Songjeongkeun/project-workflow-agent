@@ -859,7 +859,9 @@ def test_qa_defects_wait_for_developer(client, monkeypatch):
     detail = _approve_g4(client, rid, choi)
     assert detail["g4"]["qa"]["defect_count"] == 2 and detail["g4"]["qa"]["issue_urls"] == ["https://github.com/team/demo/issues/1"]
     assert detail["g4"]["qa"]["review"]["by"] == "박개발"
-    assert ok(client.get(f"/api/projects/{pid}/agents/A05", headers=kim))["qa"]["defect_count"] == 2
+    deploy_view = ok(client.get(f"/api/projects/{pid}/agents/A05", headers=kim))
+    assert deploy_view["qa"]["defect_count"] == 2
+    assert deploy_view["qa_review"]["by"] == "박개발" and deploy_view["qa_review"]["picks"] == []
     assert ok(client.get(f"/api/projects/{pid}/run", headers=kim))["status"] == "done"
 
 

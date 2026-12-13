@@ -344,6 +344,7 @@ def _deploy(conn, run: dict | None) -> dict:
         "approval": approval,
         "notified": [names.get(r["recipient"], "프로젝트 채널") for r in rows if r["status"] == "sent"],
         "qa": _qa(run),  # 배포 담당이 G4에서 볼 QA 결과
+        "qa_review": _qa_review(conn, run),  # 결함을 고치지 않기로 했으면 누가 언제 정했는지
     }
 
 
