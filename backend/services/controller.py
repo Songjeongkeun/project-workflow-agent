@@ -43,6 +43,8 @@ STEP_ROLE = {"A01": "planner", "A02": "designer", "A03": "developer", "A04": "de
 GATE_STEPS = ("G2", "G3", "G4")
 ACTIVE = ("running", "waiting_input", "waiting_approval", "failed")
 BRANCH_STEPS = ("A02", "A03", "A04", "A05")
+# A03 어댑터가 작업 계획과 상관없이 직접 쓰는 파일 (배포 설정, API 명세서 PDF). G3의 계획 밖 변경으로 보지 않는다
+ORBIT_WRITTEN = ("docker-compose.yml", "docs/API_명세서.pdf")
 
 # ── 조회 ──────────────────────────────────────────────────
 
@@ -518,16 +520,18 @@ def _open_gate(conn, run: dict, gate: str) -> None:
             # 2. 후보 커밋에서 실제로 바뀐 파일 목록 (처음부터 후보 커밋까지)
             changed = gitops.changed_paths(workspace_dir(pid), run["candidate_sha"], spec.get("base_sha"))
 
-            # 3. 바뀐 파일 중 계획 목록에 없는 것
+            # 3. 바뀐 파일 중 계획 목록에 없는 것 (Orbit이 직접 쓰는 파일은 뺀다)
             out_of_plan = [
                 {"path": p, "reason": "기술 명세의 바꿀 파일 목록에 없습니다."}
                 for p in changed
-                if not any(p == x or p.startswith(x.rstrip("/") + "/") for x in planned)
+                if p not in ORBIT_WRITTEN and not any(p == x or p.startswith(x.rstrip("/") + "/") for x in planned)
             ]
+            kind = "changed"  # 실제로 바뀐 파일
         else:
-            # workspace 서버를 안 쓸 때(임시 에이전트, 테스트): A03이 돌려준 out_of _plan을 쓴다.
-            # 임시 에이전트는 실제 커밋을 만들지 않아서 git으로 비교할 수 없다
+            # workspace 서버를 안 쓸 때(지금 서버, 임시 에이전트, 테스트): A03이 돌려준 out_of_plan을 쓴다.
+            # code_agent가 작업 계획 밖이라 쓰기를 거부한 파일이다. 커밋에는 들어 있지 않다
             out_of_plan = artifacts.read_json(ts, "out_of_plan.json") if ts else []
+            kind = "refused"  # 쓰려다 막혀 쓰지 않은 파일
 
         # 4. 계획 밖 변경이 없으면 승인 없이 G3를 건너뜀
         if not out_of_plan:
@@ -537,9 +541,11 @@ def _open_gate(conn, run: dict, gate: str) -> None:
         # 5. 있으면 개발 담당에게 승인 요청. 승인은 후보 커밋 SHA에 묶인다.
         req = approvals.create_request(
             conn, pid, "G3", run["candidate_sha"] or "", run_id=run["id"],
-            detail={"changes": out_of_plan, "candidate_sha": run["candidate_sha"]},
+            detail={"changes": out_of_plan, "candidate_sha": run["candidate_sha"], "kind": kind},
         )
-        notify.gate_opened(conn, run, "G3", req, f"계획에 없던 파일 {len(out_of_plan)}개가 바뀌었습니다.")
+        what = (f"계획에 없던 파일 {len(out_of_plan)}개가 바뀌었습니다." if kind == "changed"
+                else f"개발 에이전트가 작업 계획 밖 파일 {len(out_of_plan)}개를 쓰려다 쓰지 못했습니다.")
+        notify.gate_opened(conn, run, "G3", req, what)
     elif gate == "G4":
         target = get_plan(conn, run["plan_id"])["target"]
         results = fetch_all(
@@ -547,12 +553,13 @@ def _open_gate(conn, run: dict, gate: str) -> None:
             "select ac_id, result from test_results where run_id = ? and phase = 'pre' and sha = ?",
             (run["id"], run["tested_sha"]),
         )
-        # 사람이 직접 확인한 조건: 검사 결과는 그대로 두고 표시만 붙인다
+        # 사람이 직접 확인한 조건(실패, 또는 테스트가 돌지 않은 필수 조건): 검사 결과는 그대로 두고 표시만 붙인다
         confirmed = confirmed_ids(conn, run["id"], run["tested_sha"] or "")
-        results = [{**r, "confirmed": True} if r["ac_id"] in confirmed and r["result"] == "fail" else r for r in results]
+        results = [{**r, "confirmed": True} if r["ac_id"] in confirmed and r["result"] in ("fail", "not_run") else r
+                   for r in results]
         by_hand = sum(1 for r in results if r.get("confirmed"))
         passed = sum(1 for r in results if r["result"] == "pass")
-        note = f" 실패한 {by_hand}개는 사람이 직접 확인했습니다." if by_hand else ""
+        note = f" 통과하지 못한 {by_hand}개는 사람이 직접 확인했습니다." if by_hand else ""
         detail = {"sha": run["tested_sha"], "target": target, "results": results}
         qa = load_qa(run) if "A06" in get_plan(conn, run["plan_id"])["steps"] else None
         if qa and qa.get("sha") == run["tested_sha"]:
@@ -1017,6 +1024,10 @@ def redeploy(conn, source: dict, user_id: int) -> tuple[int, int]:
     qa = load_qa(source)
     if qa and qa.get("sha") == source["tested_sha"]:
         save_qa(get_run(conn, run_id), qa)
+    # QA 결함을 개발 담당이 정한 기록도 옮긴다. 없으면 재배포 G4와 배포 화면에 '고치지 않기로 함'이 빠진다
+    reviews = fetch_all(conn, "select * from qa_reviews where run_id = ? and sha = ? order by id", (source["id"], source["tested_sha"]))
+    for q in reviews:
+        insert(conn, "qa_reviews", run_id=run_id, sha=q["sha"], user_id=q["user_id"], picks=q["picks"], created_at=q["created_at"])
 
     _open_gate(conn, get_run(conn, run_id), "G4")
     req = approvals.pending(conn, source["project_id"], "G4", run_id)[0]

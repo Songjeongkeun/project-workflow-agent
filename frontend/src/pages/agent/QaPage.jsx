@@ -221,10 +221,11 @@ export default function QaPage() {
         {!qa.checks && <p className={styles.oldNote}>예전 QA 결과라 실패 항목만 볼 수 있습니다.</p>}
         {phases.length === 0 && <Nothing>찾은 결함이 없습니다.</Nothing>}
         {phases.length > 0 && shown.length === 0 && <p className={styles.oldNote}>{nowPhase}에서 {nowLabel} 판정을 받은 항목이 없습니다.</p>}
-        {shown.map((c) => {
+        {shown.map((c, i) => {
           const issue = issueOf(c);
           return (
-            <section key={`${c.phase}-${c.id}-${c.name}`} className={`${styles.check} ${styles[`check_${c.status}`] ?? ""}`}>
+            // 보안 결함은 id가 모두 OSV이고 이름이 같을 수 있어(잠금 파일만 다름) 순서까지 key에 넣는다
+            <section key={`${c.phase}-${c.id}-${c.name}-${i}`} className={`${styles.check} ${styles[`check_${c.status}`] ?? ""}`}>
               <h3>
                 {c.status === "FAIL" && <Icon name="fail" size={17} />}
                 {c.name}

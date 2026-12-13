@@ -131,12 +131,14 @@ export default function DeployPage() {
               autoFocus
               rows={3}
               aria-label="반려하는 이유"
-              placeholder="고칠 내용을 적으면 개발 에이전트가 다시 고칩니다"
+              placeholder={
+                run.redeploy ? "반려하는 이유를 적어 주세요. 이번 재배포만 취소하고 지금 떠 있는 서비스는 그대로 둡니다" : "고칠 내용을 적으면 개발 에이전트가 다시 고칩니다"
+              }
               value={comment}
               onChange={(e) => setComment(e.target.value)}
             />
             <Button block className={styles.main} disabled={busy || !comment.trim()}>
-              반려하고 다시 고치기
+              {run.redeploy ? "반려하고 재배포 취소" : "반려하고 다시 고치기"}
             </Button>
             <button type="button" className={styles.quietLink} onClick={closeReject}>
               취소

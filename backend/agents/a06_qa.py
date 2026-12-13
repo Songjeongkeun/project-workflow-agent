@@ -10,7 +10,8 @@
 4. 서버에 osv-scanner가 있으면 잠금 파일의 알려진 취약 의존성도 검사한다 (없으면 not_run).
 5. QA 환경을 내린다.
 
-결함이 있어도 예외를 던지지 않는다. 실행은 G4로 넘어가고 배포 담당이 QA 결과를 보고 승인하거나 반려한다.
+결함이 있어도 예외를 던지지 않는다. 결함이 있으면 실행은 개발 담당의 QA 결함 확인에서 멈추고(controller.review_qa),
+개발 담당이 고칠 결함을 골라 A03으로 보내거나 고치지 않고 G4로 넘긴다. 결함이 없으면 바로 G4로 간다.
 QA 도구 자체가 실패하면 예외를 던진다 → 실행이 멈추고 [다시 시도]가 보인다.
 """
 
@@ -372,7 +373,8 @@ def qa(ctx: dict, sha: str) -> dict:
 
     failed, closed = _sync_issues(ctx["target"].get("repository"), pid, sha, defects, passed, scanned)
     pdf = _report_pdf(out, out / "qa_stdout.log")
-    issue_urls = [d["issue_url"] for d in defects if d.get("issue_url")]
+    # 같은 표시의 결함은 이슈 하나를 같이 쓰므로, 주소는 한 번씩만 모은다 (실행 기록의 이슈 링크가 겹치지 않게)
+    issue_urls = list(dict.fromkeys(d["issue_url"] for d in defects if d.get("issue_url")))
 
     summary = f"QA 결함 {len(defects)}건"
     if defects:

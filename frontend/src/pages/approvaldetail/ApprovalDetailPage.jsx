@@ -196,19 +196,23 @@ function G2({ data }) {
   );
 }
 
-// G3 범위 밖 변경: 안내 상자와 파일 표
+// G3 계획 밖 파일: 안내 상자와 파일 표
+// kind: changed = 계획에 없던 파일이 실제로 바뀜, refused = 개발 에이전트가 쓰려다 막혀 쓰지 않음 (커밋에 없다)
 function G3({ data }) {
   const g3 = data.g3;
+  const refused = g3.kind === "refused";
   return (
     <>
-      <Box tone="warn" title="계획 범위를 넘는 변경입니다">
-        {`기술 명세에 없던 파일 ${g3.changes.length}개가 바뀌었습니다. 승인 전에는 다음 단계로 진행하지 않습니다.`}
+      <Box tone="warn" title={refused ? "작업 계획 밖 파일을 쓰려고 했습니다" : "계획 범위를 넘는 변경입니다"}>
+        {refused
+          ? `개발 에이전트가 작업 계획에 없던 파일 ${g3.changes.length}개를 쓰려다 막혀 쓰지 않았습니다. 승인하면 이 파일 없이 테스트로 넘어가고, 반려하면 의견과 함께 다시 개발합니다.`
+          : `기술 명세에 없던 파일 ${g3.changes.length}개가 바뀌었습니다. 승인 전에는 다음 단계로 진행하지 않습니다.`}
       </Box>
       <TableCard>
         <table className={styles.table}>
           <thead>
             <tr>
-              <th>변경 파일</th>
+              <th>{refused ? "쓰지 않은 파일" : "변경 파일"}</th>
               <th>이유</th>
             </tr>
           </thead>
@@ -281,8 +285,8 @@ function G4({ data }) {
               </tr>
             </thead>
             <tbody>
-              {g4.qa.defects.map((d) => (
-                <tr key={`${d.phase}-${d.id}-${d.name}`}>
+              {g4.qa.defects.map((d, i) => (
+                <tr key={`${d.phase}-${d.id}-${d.name}-${i}`}>
                   <td className={styles.strong}>{d.name}</td>
                   <td>{`${d.phase} · ${d.id}`}</td>
                   <td>
@@ -313,9 +317,9 @@ function G4({ data }) {
               <tr key={r.ac_id}>
                 <td className={styles.strong}>{r.ac_id}</td>
                 {r.confirmed ? (
-                  // 검사는 실패했지만 개발 담당이 직접 확인해 통과로 본 조건 (누가 왜 했는지는 테스트 화면에 있다)
+                  // 검사는 실패했거나 돌지 않았지만 개발 담당이 직접 확인해 통과로 본 조건 (누가 왜 했는지는 테스트 화면에 있다)
                   <td className={styles.byHandText}>
-                    직접 확인함 <small>검사 결과는 실패</small>
+                    직접 확인함 <small>검사 결과는 {RESULT_LABEL[r.result]}</small>
                   </td>
                 ) : (
                   <td className={r.result === "fail" ? styles.failText : ""}>{RESULT_LABEL[r.result]}</td>

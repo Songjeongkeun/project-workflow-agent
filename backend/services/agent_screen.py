@@ -241,14 +241,14 @@ def _rounds(conn, run: dict | None, phase: str = "pre") -> list[dict]:
         if r["reason"]:
             one["reasons"][r["ac_id"]] = r["reason"]
     if phase == "pre":
-        # 사람이 직접 확인하고 통과로 본 조건 (검사 결과는 실패 그대로)
+        # 사람이 직접 확인하고 통과로 본 조건 (검사 결과는 실패·미실행 그대로)
         rows = fetch_all(
             conn,
             "select o.ac_id, o.sha, o.reason, u.name from test_overrides o join users u on u.id = o.user_id where o.run_id = ? order by o.id",
             (run["id"],),
         )
         for o in rows:
-            if o["sha"] in rounds and rounds[o["sha"]]["results"].get(o["ac_id"]) == "fail":
+            if o["sha"] in rounds and rounds[o["sha"]]["results"].get(o["ac_id"]) in ("fail", "not_run"):
                 rounds[o["sha"]]["confirmed"][o["ac_id"]] = {"by": o["name"], "reason": o["reason"]}
     return list(rounds.values())
 
@@ -308,6 +308,7 @@ def agent_view(conn, project: dict, run: dict | None, agent: str) -> dict:
         out["spec"] = {k: spec.get(k) for k in ("architecture", "components", "apis", "data_entities")} if version else None
         reqs = approvals.pending(conn, pid, "G3", run["id"]) if run else []
         out["out_of_plan"] = (reqs[0]["detail"] or {}).get("changes", []) if reqs else []
+        out["out_of_plan_kind"] = (reqs[0]["detail"] or {}).get("kind", "changed") if reqs else None
         # 코드는 화면에 싣지 않고, A03의 브랜치가 올라간 GitHub 주소를 준다 (커밋이 생긴 뒤부터)
         out["repository_url"] = publish.branch_url(project, "A03") if run and run["candidate_sha"] else None
     elif agent == "A04":

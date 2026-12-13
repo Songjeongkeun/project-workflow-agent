@@ -248,7 +248,15 @@ def test_tests_that_did_not_run_can_be_fixed_or_confirmed(client, monkeypatch):
     path = f"/api/projects/{pid}/agents/A04/override"
     for ac in sorted(required):
         ok(client.post(path, json={"ac_id": ac, "reason": "화면에서 직접 확인"}, headers=park))
-    assert ok(client.get(f"/api/projects/{pid}/agents/A04", headers=park))["ready"] is True
+    view = ok(client.get(f"/api/projects/{pid}/agents/A04", headers=park))
+    assert view["ready"] is True
+    # 미실행을 통과로 바꾼 것도 화면에 '직접 확인'으로 보인다 (실패만 보이면 '테스트가 돌지 않음'이 그대로 남는다)
+    assert sorted(view["rounds"][-1]["confirmed"]) == sorted(required)
+
+    ok(client.post(f"/api/projects/{pid}/agents/A04/confirm", headers=park))
+    aid = ok(client.get(f"/api/projects/{pid}/run", headers=park))["waiting"]["approval_id"]
+    g4 = ok(client.get(f"/api/approvals/{aid}", headers=park))["g4"]
+    assert sorted(r["ac_id"] for r in g4["results"] if r.get("confirmed")) == sorted(required)
 
 
 def reasoned_test(ctx, phase, sha, url=None):
@@ -795,6 +803,38 @@ def test_github_collaborator_invites(client, monkeypatch):
     assert (choi["slack_user_id"], choi["github_login"]) == ("UCHOI", "choi-gh")
 
 
+# ── G3 계획 밖 파일 ───────────────────────────────────────
+
+
+def test_g3_lists_files_a03_refused_to_write(client, monkeypatch):
+    """workspace 서버를 안 쓰면 G3에는 A03이 계획 밖이라 쓰지 않은 파일이 올라오고, 화면이 그렇게 알 수 있다(kind=refused)."""
+    refused = [{"path": "app/new.py", "reason": "작업 계획 밖이라 쓰지 않습니다."}]
+    monkeypatch.setitem(AGENTS, "develop", lambda ctx: {**stubs.develop(ctx), "out_of_plan": refused})
+    pid, rid, kim, choi = _to_g4(client, monkeypatch, expect_g4=False)
+    st = ok(client.get(f"/api/projects/{pid}/run", headers=kim))
+    assert st["waiting"]["gate"] == "G3"
+    detail = ok(client.get(f"/api/approvals/{st['waiting']['approval_id']}", headers=kim))
+    assert detail["g3"]["kind"] == "refused" and detail["g3"]["changes"] == refused and detail["summary"] == "계획 밖 파일 1개"
+    assert ok(client.get(f"/api/projects/{pid}/agents/A03", headers=kim))["out_of_plan_kind"] == "refused"
+
+
+def test_g3_ignores_files_orbit_writes(client, monkeypatch):
+    """git으로 비교할 때(workspace 서버), A03 어댑터가 직접 쓰는 docker-compose.yml과 API 명세서 PDF는 계획 밖 변경이 아니다."""
+    pid, rid, kim, choi = _to_g4(client, monkeypatch)
+    monkeypatch.setattr(config, "USE_WORKSPACE", True)
+    changed = ["docker-compose.yml", "docs/API_명세서.pdf", "backend/app.py"]
+    monkeypatch.setattr(controller.gitops, "changed_paths", lambda *a, **k: list(changed))
+    with get_connection() as conn:
+        run = {**controller.get_run(conn, rid), "current_step": "G3", "status": "running"}
+        controller._open_gate(conn, run, "G3")  # 계획 안(backend/)과 Orbit 파일뿐 → 승인 없이 넘어간다
+        assert controller.get_run(conn, rid)["current_step"] == "A04" and not approvals.pending(conn, pid, "G3", rid)
+        changed.append("secret.py")
+        controller._open_gate(conn, run, "G3")
+        req = approvals.pending(conn, pid, "G3", rid)[0]
+        assert req["detail"]["kind"] == "changed" and [c["path"] for c in req["detail"]["changes"]] == ["secret.py"]
+        conn.rollback()
+
+
 # ── A06 QA ────────────────────────────────────────────────
 
 
@@ -863,6 +903,11 @@ def test_qa_defects_wait_for_developer(client, monkeypatch):
     assert deploy_view["qa"]["defect_count"] == 2
     assert deploy_view["qa_review"]["by"] == "박개발" and deploy_view["qa_review"]["picks"] == []
     assert ok(client.get(f"/api/projects/{pid}/run", headers=kim))["status"] == "done"
+
+    # 재배포도 같은 커밋이므로 '고치지 않기로 함'이 G4와 배포 화면에 그대로 보인다
+    re = ok(client.post(f"/api/runs/{rid}/redeploy", headers=choi), 201)
+    assert ok(client.get(f"/api/approvals/{re['approval_id']}", headers=choi))["g4"]["qa"]["review"]["by"] == "박개발"
+    assert ok(client.get(f"/api/projects/{pid}/agents/A05", headers=kim))["qa_review"]["by"] == "박개발"
 
 
 def test_picked_qa_defects_go_to_a03_with_comments(client, monkeypatch):
