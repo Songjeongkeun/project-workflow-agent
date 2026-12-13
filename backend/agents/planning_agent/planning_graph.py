@@ -51,6 +51,27 @@ def is_proposal_request(message: str) -> bool:
     return bool(PROPOSAL_REQUEST.fullmatch(text) or PROPOSAL_DIRECT.fullmatch(text) or explicit_recommendation(text))
 
 
+# 명확한 단일 기능 ID 삭제 요청에서만 존재하지 않는 대상을 미리 판별한다.
+def missing_feature_delete(state, message):
+    if (not state.cells or state.source_review_status != 'verified' or state.questions
+            or state.pending_answer_notes or state.pending_declarations
+            or state.initial_analysis_status != 'completed'):
+        return None
+    match = re.fullmatch(
+        r'\s*(?:기능\s+)?(FEAT-\d{3,})(?:\s*기능)?(?:을|를)?\s*'
+        r'(?:삭제\s*해\s*(?:줘|주세요)|삭제\s*부탁해(?:요)?)\s*[.!?。！？]*\s*',
+        message, re.I)
+    if not match:
+        return None
+    feature_id = match.group(1).upper()
+    feature_rows = [rid for rid, row in state.rows.items() if row.path == 'release_scope.features']
+    if any(not state.public_ids.get(rid) for rid in feature_rows):
+        return None
+    if any(state.public_ids[rid].upper() == feature_id for rid in feature_rows):
+        return None
+    return feature_id
+
+
 # 그래프 노드 사이에서 전달하는 후보·작업·검토·저장 상태를 정의한다.
 class PlanningGraphState(TypedDict, total=False):
     original: ProjectState
@@ -273,7 +294,12 @@ def build_planning_graph(processor):
                         local_reads = [{**part, 'query': query_spec(part['text'])} for part in parts]
                 semantic=(not data.get('before_registration') and data.get('source_name') is None and not data['text'].strip().startswith('/')
                           and callable(getattr(processor,'plan_request',None)))
-                if local_read:
+                missing_id = (missing_feature_delete(data['original'], data['text'])
+                              if data.get('source_name') is None and not data.get('before_registration') else None)
+                if missing_id:
+                    planned = [{'text': data['text'], 'command': '@clarify',
+                                'clarification': f'{missing_id} 기능을 현재 요구사항에서 찾지 못했어요. 기능 ID를 확인해 주세요.'}]
+                elif local_read:
                     planned = [{'text': data['text'], 'command': '@read', 'query': local_read}]
                 elif local_reads:
                     planned = local_reads
@@ -653,6 +679,13 @@ def build_planning_graph(processor):
             result.state.assessment_pending = True
             return 'finish'
         if result.replay or (result.reviews and not result.saved):
+            return 'finish'
+        if (data.get('answer_handled') and not result.saved and result.source_review_verified
+                and not result.reviews and not result.state.assessment_pending
+                and not data.get('source_name') and result.state.questions == data['original'].questions
+                and processor.template.export(result.state) == processor.template.export(data['original'])):
+            if data.get('trace'):
+                data['trace']('required_skipped', {'reason':'verified_no_change'})
             return 'finish'
         simple=(getattr(processor,'use_simple_questions',False) and processor.assess == processor.model.assess
                 and processor.review_questions == processor.model.review_questions)
