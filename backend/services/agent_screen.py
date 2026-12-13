@@ -143,8 +143,9 @@ def _screens(conn, project_id: int) -> dict:
     }
 
 
-def figma_images(conn, project_id: int) -> dict[str, str]:
-    """화면 그림 주소 {화면 ID: 주소}. FIGMA_TOKEN이 없으면 비어 있고, 화면은 Figma 미리보기를 대신 보인다."""
+def figma_images(conn, project_id: int, scale: float = 1) -> dict[str, str]:
+    """화면 그림 주소 {화면 ID: 주소}. FIGMA_TOKEN이 없으면 비어 있고, 화면은 Figma 미리보기를 대신 보인다.
+    scale은 그림 배율 (브랜치에 올릴 그림은 2)."""
     version = artifacts.latest(conn, project_id, "screen_plan")
     if version is None or not config.FIGMA_TOKEN:
         return {}
@@ -159,7 +160,7 @@ def figma_images(conn, project_id: int) -> dict[str, str]:
     urls = {}
     for file_key in {k for k, _ in nodes.values()}:
         ids = [n for k, n in nodes.values() if k == file_key]
-        urls |= {(file_key, n): u for n, u in figma.image_urls(file_key, ids).items()}
+        urls |= {(file_key, n): u for n, u in figma.image_urls(file_key, ids, scale).items()}
     return {sid: urls[node] for sid, node in nodes.items() if node in urls}
 
 

@@ -291,3 +291,15 @@ def test_comment_failure_does_not_lose_issue_link_or_close(monkeypatch):
     assert failed == 0 and defects[0]["issue_url"] == gh.url(still)
     assert closed == [gh.url(fixed)]
     assert patched == [(f"https://api.github.com/repos/team/demo/issues/{fixed}", {"state": "closed", "state_reason": "completed"})]
+
+
+def test_qa_url_uses_qa_host_and_falls_back_to_deploy_host(monkeypatch):
+    """QA 환경은 같은 서버의 A06만 연다. QA_HOST가 있으면 그 주소로, 없으면 배포 호스트로 연다."""
+    import config
+
+    monkeypatch.setattr(config, "DEPLOY_HOST", "orbit.example.com")
+    monkeypatch.setattr(config, "QA_PORT_BASE", 9500)
+    monkeypatch.setattr(config, "QA_HOST", "")
+    assert a06_qa.qa_url(17) == "http://orbit.example.com:9517"
+    monkeypatch.setattr(config, "QA_HOST", "127.0.0.1")
+    assert a06_qa.qa_url(17) == "http://127.0.0.1:9517"

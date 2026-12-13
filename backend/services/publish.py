@@ -9,6 +9,7 @@
 
 import json
 import logging
+import re
 import shutil
 import time
 from pathlib import Path
@@ -47,7 +48,51 @@ def _extra_files(project_id: int, agent: str) -> dict[str, Path]:
     files = {}
     if agent == "A01":
         files["기획서.pdf"] = artifacts.planning_pdf(project_id)  # 지금 기획서로 만든 PDF가 아니면 None
+    if agent == "A02":
+        files |= _screen_images(project_id)
     return {name: path for name, path in files.items() if path and path.is_file()}
+
+
+SCREEN_FOLDER = "screens"  # A02 화면 그림을 넣는 하위 폴더
+
+
+def _safe_name(text: str) -> str:
+    """파일 이름에 쓸 수 없는 글자를 _로 바꾼다 (화면 이름은 사람이 쓴 글이다)."""
+    return re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", text).strip(" .") or "screen"
+
+
+def _screen_images(project_id: int) -> dict[str, Path]:
+    """A02: Figma 화면 그림 {screens/SCR-001_화면 이름.png: 내려받은 파일}.
+
+    FIGMA_TOKEN이 없거나 그림을 받지 못하면 그 그림만 빠진다 (화면 계획은 그대로 올린다).
+    Codex·LLM은 부르지 않고 Figma API만 쓴다. 선명하게 2배로 받는다.
+    """
+    if not config.FIGMA_TOKEN:
+        return {}
+    from integrations import figma
+    from services import agent_screen
+
+    try:
+        with get_connection() as conn:
+            urls = agent_screen.figma_images(conn, project_id, scale=2)
+            version = artifacts.latest(conn, project_id, "screen_plan")
+            screens = artifacts.read_json(version, "screen_plan.json").get("screens", []) if version else []
+    except Exception:
+        log.warning("화면 그림 주소를 받지 못했습니다: project=%s", project_id, exc_info=True)
+        return {}
+    names = {s.get("screen_id"): s.get("name") or "" for s in screens}
+    folder = config.DATA_DIR / "publish" / f"p{project_id}" / "A02_screens"
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
+    files = {}
+    for screen_id, url in sorted(urls.items()):
+        name = _safe_name(f"{screen_id}_{names.get(screen_id, '')}".rstrip("_")) + ".png"
+        try:
+            (folder / name).write_bytes(figma.download(url))
+            files[f"{SCREEN_FOLDER}/{name}"] = folder / name
+        except Exception:
+            log.warning("화면 그림을 받지 못했습니다: project=%s, %s", project_id, screen_id, exc_info=True)
+    return files
 
 
 def _copy_into(source: Path, target: Path, extra: dict[str, Path] | None) -> None:
@@ -55,15 +100,17 @@ def _copy_into(source: Path, target: Path, extra: dict[str, Path] | None) -> Non
         if f.is_file():
             shutil.copy(f, target / f.name)
     for name, path in (extra or {}).items():
+        (target / name).parent.mkdir(parents=True, exist_ok=True)  # screens/처럼 하위 폴더에 넣는 파일
         shutil.copy(path, target / name)
 
 
 def _commit_folder(source: Path, repo: Path, message: str, extra: dict[str, Path] | None = None) -> str:
     """source 폴더의 파일(과 extra)을 repo에 옮겨 커밋하고 그 SHA를 돌려준다."""
     gitops.ensure_repo(repo)
-    for old in repo.iterdir():
-        if old.is_file():
-            old.unlink()
+    for old in repo.iterdir():  # 지난번에 올린 파일과 폴더(screens/)를 비운다
+        if old.name == ".git":
+            continue
+        shutil.rmtree(old) if old.is_dir() else old.unlink()
     _copy_into(source, repo, extra)
     gitops.git(repo, "add", "-A")
     if gitops.git(repo, "status", "--porcelain"):

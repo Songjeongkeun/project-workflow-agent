@@ -96,7 +96,7 @@ python seed_demo.py
 > 이 PC처럼 `python` 명령이 없고 uv만 있으면 `uv venv --python 3.12 .venv` 후 `uv pip install -r requirements.txt`로 같은 가상환경을 만들 수 있습니다.
 
 팀원 계정은 `jeongkeun`(송정근), `juyeong`(조주영), `hyeongjun`(심형준), `nayeong`(양나영), `suyeon`(양수연)이고
-비밀번호는 모두 `1111`입니다 (개발용). 다섯 명 모두 "회의실 예약" 프로젝트에서 네 역할을 다 가지고 있어 누구나 G1~G4를 시험할 수 있습니다.
+다섯 명 모두 "회의실 예약" 프로젝트에서 네 역할을 다 가지고 있어 누구나 G1~G4를 시험할 수 있습니다.
 프로젝트를 만든 사람은 `jeongkeun`이라 멤버 화면에서 역할을 바꿀 수 있습니다.
 처음부터 다시 하려면 `data/` 폴더를 지우고 `python seed_demo.py`를 다시 실행합니다.
 
@@ -165,7 +165,7 @@ python create_user.py kim --name 김기획
 |---|---|
 | `ORBIT_NOTIFY_ENABLED` | Slack 알림과 Notion 게시를 실제로 보낸다. Slack·Notion 토큰과 Node.js(npx)가 필요 |
 | `ORBIT_CREATE_REPOSITORY` | 프로젝트를 만들 때 GitHub 저장소를 만들고 멤버를 협력자로 초대한다 |
-| `ORBIT_PUBLISH_BRANCHES` | 단계가 끝날 때마다 결과를 에이전트별 브랜치(`A01/planning_agent` ~ `A05/deployer`)에 올린다. G4 승인과 상관없이 올라간다 |
+| `ORBIT_PUBLISH_BRANCHES` | 단계가 끝날 때마다 결과를 에이전트별 브랜치(`A01/planning_agent` ~ `A05/deployer`)에 올린다. G4 승인과 상관없이 올라간다. `FIGMA_TOKEN`이 있으면 A02 브랜치에 Figma 화면 그림(2배 PNG)도 `screens/`에 함께 올린다 |
 | `ORBIT_USE_WORKSPACE` | A04의 테스트 파일 쓰기·커밋과 A05의 게시·배포가 workspace 서버를 HTTP로 거친다. 끄면 A04는 작업 공간 git에 직접 쓰고, A05는 같은 검사 함수를 서버 안에서 바로 부른다. A03은 이 값과 상관없이 작업 공간에 직접 쓴다. G3도 이 값에 따라 판단이 달라진다(아래 실행 제어기) |
 | `ORBIT_USE_CONTAINER`, `ORBIT_A04_USE_CONTAINER` | 생성한 코드의 명령과 테스트를 `orbit-runner:2` 컨테이너에서 실행한다 (`docker build -t orbit-runner:2 backend/workspace_server/runner`). 이미지에 Playwright와 Chromium이 있어 A04의 화면 테스트도 돌고, 화면 테스트가 있으면 테스트 전에 프런트를 빌드한 뒤 끝나면 지운다. 끄면 서버에서 바로 실행한다 |
 
@@ -234,6 +234,8 @@ v2.2 문서에 반영되어 있습니다(02 1.6, 05 SCR-015).
 
 - **위치**: A04 테스트를 통과한 다음, G4 배포 승인 앞입니다. 순서는 `A04 → A06 → G4 → A05`이고, A01~A05 번호는 그대로 둡니다.
 - **하는 일**: A04가 검사한 커밋을 QA 전용 Docker Compose 프로젝트(`orbit-qa-p{번호}`, 포트 `ORBIT_QA_PORT_BASE`+번호)로 띄웁니다.
+  A06은 같은 서버에서 `http://{ORBIT_QA_HOST}:{포트}`로 엽니다. `ORBIT_QA_HOST`를 비우면 `ORBIT_DEPLOY_HOST`를 씁니다.
+  배포 호스트가 공개 도메인이고 방화벽이 QA 포트(9500번대)를 막는 서버에서는 `127.0.0.1`로 둡니다.
   `backend/agents/qa_phase1.py`가 qa_agent의 1차 탐색 함수를 불러, Codex와 Playwright MCP로 사전 정보 없이 화면을 눌러 보며 검사하고 PDF 보고서를 만듭니다. 끝나면 QA 환경을 내립니다.
   qa_agent의 2차 요구사항 확인은 A04 테스트 에이전트(완료 조건 검사)와 겹쳐서 쓰지 않습니다.
   `osv-scanner`가 있으면 잠금 파일의 의존성도 검사합니다. QA 도구에는 Orbit의 토큰·키 환경 변수를 넘기지 않습니다.

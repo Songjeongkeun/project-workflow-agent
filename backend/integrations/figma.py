@@ -31,18 +31,26 @@ def file_stamp(file_key: str) -> str | None:
         return None
 
 
-def image_urls(file_key: str, node_ids: list[str]) -> dict[str, str]:
-    """{프레임 ID: PNG 주소}. 파일이 고쳐졌으면 새로 받고, 아니면 받아 둔 주소를 쓴다."""
-    return _image_urls(file_key, tuple(sorted(node_ids)), file_stamp(file_key), date.today())
+def image_urls(file_key: str, node_ids: list[str], scale: float = 1) -> dict[str, str]:
+    """{프레임 ID: PNG 주소}. 파일이 고쳐졌으면 새로 받고, 아니면 받아 둔 주소를 쓴다.
+    scale: 1이면 화면 미리보기용, 2면 깃에 올리는 결과물용(선명하게)."""
+    return _image_urls(file_key, tuple(sorted(node_ids)), file_stamp(file_key), date.today(), scale)
 
 
 @lru_cache(maxsize=64)
-def _image_urls(file_key: str, node_ids: tuple[str, ...], stamp: str | None, day: date) -> dict[str, str]:
+def _image_urls(file_key: str, node_ids: tuple[str, ...], stamp: str | None, day: date, scale: float = 1) -> dict[str, str]:
     r = httpx.get(
         f"https://api.figma.com/v1/images/{file_key}",
-        params={"ids": ",".join(node_ids), "format": "png", "scale": 1},
+        params={"ids": ",".join(node_ids), "format": "png", "scale": scale},
         headers=_headers(),
         timeout=60,
     )
     r.raise_for_status()
     return {k: v for k, v in r.json()["images"].items() if v}
+
+
+def download(url: str) -> bytes:
+    """image_urls가 준 PNG 주소에서 그림을 내려받는다."""
+    r = httpx.get(url, timeout=60, follow_redirects=True)
+    r.raise_for_status()
+    return r.content
