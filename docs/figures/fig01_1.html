@@ -5,17 +5,27 @@
 <style>
   .l { font-size: 16px; }
   .tool { font-size: 15px; fill: #3d3b48; }
+  .gold { fill: none; stroke: #9a6a0c; stroke-width: 2.2; }
+  .gold-l { font-size: 17px; fill: #9a6a0c; }
 </style>
-<svg width="1460" height="462" viewBox="0 0 1460 462" xmlns="http://www.w3.org/2000/svg">
+<svg width="1460" height="502" viewBox="0 0 1460 502" xmlns="http://www.w3.org/2000/svg">
   <defs>
     <marker id="ar" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M1 1L11 6L1 11Z" fill="#5f5d6b"/></marker>
     <marker id="arr" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M1 1L11 6L1 11Z" fill="#b3261e"/></marker>
+    <marker id="arg" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M1 1L11 6L1 11Z" fill="#9a6a0c"/></marker>
   </defs>
   <text class="h" x="20" y="32" style="fill:#5f5d6b;font-size:20px">사용자 요청 → 배포 결과</text>
 
+  <!-- QA 결함을 고치기로 하면 A03으로 -->
+  <path class="gold" d="M1102 100V44H596V96" marker-end="url(#arg)"/>
+  <text class="gold-l mid" x="849" y="34">QA 결함이 나오면 멈춤 · 개발 담당이 고칠 결함을 골라 A03으로</text>
+
   <!-- 다시 개발 -->
-  <path class="red" d="M854 60V40H606V56" marker-end="url(#arr)"/>
-  <text class="red-l mid" x="730" y="30">실패하면 멈춤 · 개발 담당이 [다시 개발]을 누르면 A03부터 (한도 5회)</text>
+  <path class="red" d="M854 100V76H616V96" marker-end="url(#arr)"/>
+  <text class="red-l" x="866" y="70" style="font-size:16px">테스트 실패하면 멈춤 · [다시 개발]</text>
+  <text class="red-l" x="866" y="90" style="font-size:16px">A03부터 다시 (한도 5회)</text>
+
+  <g transform="translate(0,40)">
 
   <!-- 에이전트: x = 20 + 248i, 너비 180 -->
   <rect class="llm" x="20" y="60" width="180" height="116" rx="12"/>
@@ -38,10 +48,10 @@
   <text class="s mid llm-s" x="854" y="130">완료 조건별</text>
   <text class="s mid llm-s" x="854" y="154">테스트 작성 · 검사</text>
 
-  <rect class="llm" x="1012" y="60" width="180" height="116" rx="12" style="stroke-dasharray:8 6"/>
+  <rect class="llm" x="1012" y="60" width="180" height="116" rx="12"/>
   <text class="t mid llm-t" x="1102" y="100" style="font-size:23px">A06 QA</text>
   <text class="s mid llm-s" x="1102" y="130">기능 · 보안 검사</text>
-  <text class="s mid llm-s" x="1102" y="154">(계획)</text>
+  <text class="s mid llm-s" x="1102" y="154">결함 GitHub 이슈</text>
 
   <rect class="gray" x="1260" y="60" width="180" height="116" rx="12"/>
   <text class="t mid" x="1350" y="100" style="font-size:23px">A05 배포</text>
@@ -68,22 +78,22 @@
   <text class="l mid" x="606" y="234">계획 밖 코드 변경만</text>
   <text class="l mid" x="854" y="210">통과한 커밋을</text>
   <text class="l mid" x="854" y="234">QA로 넘김</text>
-  <text class="l mid" x="1102" y="210">결함은 GitHub 이슈로</text>
-  <text class="l mid" x="1102" y="234">결과를 배포 승인에 제시</text>
+  <text class="l mid" x="1102" y="210"><tspan style="fill:#9a6a0c">결함 확인</tspan> 개발 담당</text>
+  <text class="l mid" x="1102" y="234">고치지 않으면 배포 승인으로</text>
   <text class="l mid" x="1350" y="210"><tspan style="fill:#9a6a0c">승인</tspan> 배포 담당</text>
   <text class="l mid" x="1350" y="234">배포 대상 · 버전</text>
 
   <!-- 도구 -->
   <rect class="ext" x="20" y="262" width="180" height="50" rx="10"/>
-  <text class="tool mid" x="110" y="292">Claude</text>
+  <text class="tool mid" x="110" y="292">GPT</text>
   <rect class="ext" x="268" y="262" width="180" height="50" rx="10"/>
   <text class="tool mid" x="358" y="292">Claude · Codex(Figma)</text>
   <rect class="ext" x="516" y="262" width="180" height="50" rx="10"/>
   <text class="tool mid" x="606" y="292">Claude · 작업 공간 git</text>
   <rect class="ext" x="764" y="262" width="180" height="50" rx="10"/>
-  <text class="tool mid" x="854" y="292">Claude · 테스트 컨테이너</text>
+  <text class="tool mid" x="854" y="292">Claude/Gemini · 컨테이너</text>
   <rect class="ext" x="1012" y="262" width="180" height="50" rx="10"/>
-  <text class="tool mid" x="1102" y="292">Claude · Playwright · OSV</text>
+  <text class="tool mid" x="1102" y="292">Codex · Playwright · OSV</text>
   <rect class="ext" x="1260" y="262" width="180" height="50" rx="10"/>
   <text class="tool mid" x="1350" y="292" style="font-size:14px">GitHub · Docker Compose</text>
 
@@ -94,9 +104,9 @@
 
   <!-- 범례 -->
   <rect class="llm" x="20" y="436" width="24" height="18" rx="4"/><text class="s" x="52" y="451">LLM 에이전트</text>
-  <rect class="llm" x="172" y="436" width="24" height="18" rx="4" style="stroke-dasharray:5 4"/><text class="s" x="204" y="451">계획 단계</text>
-  <rect class="gate" x="304" y="436" width="30" height="18" rx="9"/><text class="s" x="342" y="451">사람의 승인 지점</text>
-  <rect class="gate" x="490" y="436" width="30" height="18" rx="9" style="stroke-dasharray:5 4"/><text class="s" x="528" y="451">필요할 때만 묻는 승인</text>
-  <rect class="ext" x="710" y="436" width="24" height="18" rx="4"/><text class="s" x="742" y="451">에이전트가 쓰는 도구</text>
-  <rect class="gray" x="908" y="436" width="24" height="18" rx="4"/><text class="s" x="940" y="451">코드로 동작 (LLM 없음)</text>
+  <rect class="gate" x="172" y="436" width="30" height="18" rx="9"/><text class="s" x="210" y="451">사람의 승인 지점</text>
+  <rect class="gate" x="358" y="436" width="30" height="18" rx="9" style="stroke-dasharray:5 4"/><text class="s" x="396" y="451">필요할 때만 묻는 승인</text>
+  <rect class="ext" x="578" y="436" width="24" height="18" rx="4"/><text class="s" x="610" y="451">에이전트가 쓰는 도구</text>
+  <rect class="gray" x="776" y="436" width="24" height="18" rx="4"/><text class="s" x="808" y="451">코드로 동작 (LLM 없음)</text>
+  </g>
 </svg>
