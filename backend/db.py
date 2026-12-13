@@ -1,6 +1,6 @@
 """SQLite 연결과 테이블 만들기.
 
-06 데이터 모델의 16개 테이블 + 로그인 세션(auth_sessions).
+06 데이터 모델의 테이블 21개 (로그인 세션 auth_sessions 포함).
 JSON 값(실행 계획의 steps, 변경 영향 impact 등)은 TEXT 열에 JSON 문자열로 저장한다.
 """
 

@@ -6,8 +6,8 @@
 에이전트 여섯 개가 모두 연결되어 있고, `.env`에서 에이전트마다 임시 구현(stub)과 실제 구현 중 하나를 고릅니다.
 아무것도 설정하지 않으면 모두 임시 구현이라, 키 없이도 G1~G4 전체 흐름을 화면에서 끝까지 돌려볼 수 있습니다.
 
-기준 문서는 이 폴더의 docx 6개입니다. v2.0은 처음 계획을 적은 것이고, v2.1은 지금 코드에 맞게 고친 것입니다.
-v2.1에서 `(계획)`이 붙은 내용은 아직 만들지 않은 계획입니다. v2.0과 달라진 큰 줄기는 맨 아래 "문서와 다르게 정한 것"에 적었습니다.
+기준 문서는 이 폴더의 docx 6개(v2.2)입니다. v2.0은 처음 계획을 적은 것이고, v2.1부터 지금 코드에 맞게 고쳤습니다.
+v2.2에서 `(계획)`이 붙은 내용은 아직 만들지 않은 계획입니다. v2.0과 달라진 큰 줄기는 맨 아래 "문서와 다르게 정한 것"에 적었습니다.
 
 코드는 수업에서 배운 방식에 맞췄습니다.
 - 서버: FastAPI + `sqlite3`(직접 SQL), 오류는 `HTTPException`, 실행 제어는 LangGraph `StateGraph`
@@ -24,7 +24,7 @@ backend/                  FastAPI 서버
   routers/                API 45개 (auth, projects, planning, runs, approvals, changes)
   services/               DB 작업과 흐름
     planning.py           명세서·대화 접수, A01 실행, G1 확정, 변경 요청 분석
-    controller.py         ★ LangGraph 실행 제어기: A02 → G2 → A03 → (G3) → A04 → A06 → G4 → A05(배포·응답 확인)
+    controller.py         ★ LangGraph 실행 제어기: A02 → G2 → A03 → (G3) → A04 → A06 → (QA 결함 확인) → G4 → A05(배포·응답 확인)
     approvals.py          승인 요청과 결정
     jobs.py               에이전트를 백그라운드 스레드에서 돌린다
     agent_screen.py       에이전트 화면 여섯 개에 줄 데이터
@@ -151,7 +151,7 @@ python create_user.py kim --name 김기획
 | `ORBIT_A01_AGENT` | `planning_agent` | `OPENAI_API_KEY`와 `openai` 패키지. 기획서 PDF를 만들려면 LibreOffice |
 | `ORBIT_A02_AGENT` | `design_agent` | `ANTHROPIC_API_KEY`, Codex CLI 로그인과 Figma MCP 연결 (`backend/agents/design_agent/README.md`) |
 | `ORBIT_A03_AGENT` | `code_agent` | `ANTHROPIC_API_KEY` |
-| `ORBIT_A04_AGENT` | `test_agent` | `ANTHROPIC_API_KEY`. 배포 전 검사. 배포 뒤에는 A05가 첫 화면과 `/version` 커밋을 확인 |
+| `ORBIT_A04_AGENT` | `test_agent` | `ANTHROPIC_API_KEY`(Gemini를 쓰면 `GOOGLE_API_KEY`). 배포 전 검사. 배포 뒤에는 A05가 첫 화면과 `/version` 커밋을 확인 |
 | `ORBIT_A05_AGENT` | `deployer` | Docker, `GITHUB_TOKEN`(또는 `GITHUB_PUSH_TOKEN`), 배포 저장소 설정 |
 | `ORBIT_A06_AGENT` | `qa_agent` | Docker, Codex CLI 로그인, Node.js의 `npx`와 Playwright 브라우저, `reportlab`, Issues 쓰기 권한이 있는 GitHub 토큰. 보안 검사는 `osv-scanner`가 있을 때만 |
 
@@ -166,7 +166,7 @@ python create_user.py kim --name 김기획
 | `ORBIT_NOTIFY_ENABLED` | Slack 알림과 Notion 게시를 실제로 보낸다. Slack·Notion 토큰과 Node.js(npx)가 필요 |
 | `ORBIT_CREATE_REPOSITORY` | 프로젝트를 만들 때 GitHub 저장소를 만들고 멤버를 협력자로 초대한다 |
 | `ORBIT_PUBLISH_BRANCHES` | 단계가 끝날 때마다 결과를 에이전트별 브랜치(`A01/planning_agent` ~ `A05/deployer`)에 올린다. G4 승인과 상관없이 올라간다 |
-| `ORBIT_USE_WORKSPACE` | A04·A05가 workspace 서버를 HTTP로 거친다. 끄면 같은 검사 함수를 서버 안에서 바로 부른다 |
+| `ORBIT_USE_WORKSPACE` | A03·A04의 파일 쓰기·커밋과 A05의 게시·배포가 workspace 서버를 HTTP로 거친다. 끄면 A03·A04는 작업 공간 git에 직접 쓰고, A05는 같은 검사 함수를 서버 안에서 바로 부른다. G3도 이 값에 따라 판단이 달라진다(아래 실행 제어기) |
 | `ORBIT_USE_CONTAINER`, `ORBIT_A04_USE_CONTAINER` | 생성한 코드의 명령과 테스트를 `orbit-runner` 컨테이너에서 실행한다. 끄면 서버에서 바로 실행한다 |
 
 설정 이름과 기본값 전체는 `backend/config.py`에 있고, `.env.example`에 모두 설명과 함께 적어 두었습니다.
@@ -215,18 +215,21 @@ API 서버와 workspace 서버는 systemd 서비스(`orbit-api`, `orbit-workspac
 - `START`에서 DB의 `runs.current_step`을 보고 시작 노드를 고르고(`add_conditional_edges`),
   각 노드 뒤에서는 `stop`이 있으면 `END`, 없으면 `step`의 노드로 갑니다.
 - 승인 지점에서는 승인 요청을 만들고 그래프를 끝냅니다. 사람이 승인하면 그 단계부터 그래프를 다시 실행합니다.
-  반려하면 G2는 A02로, G3·G4는 A03으로 돌아갑니다.
+  반려하면 G2는 A02로, G3·G4는 A03으로 돌아갑니다. 단, 재배포 실행의 G4를 반려하면 A03으로 가지 않고 그 재배포만 취소합니다(실행은 void, 떠 있는 서비스는 그대로).
 - A03으로 돌아올 때 고칠 것(반려 의견, 실패한 완료 조건, 개발 담당 요청)이 있으면 코드를 처음부터 다시 쓰지 않고
   code_agent의 `revise_code`로 있는 파일에서 고칠 곳만 고칩니다. 새 파일이 필요해 아무것도 못 고치면 이유와 함께 실패합니다.
-- 화면이 없는 프로젝트는 A02와 G2를 건너뜁니다. G3는 A03이 계획에 없던 파일을 바꿨을 때만 엽니다.
-- 테스트가 실패하면 실행이 멈춥니다. 개발 담당이 [다시 개발]을 누르면 A03부터 다시 하고, 직접 확인한 조건은 이유를 적고 통과로 바꿀 수 있습니다.
+- 화면이 없는 프로젝트는 A02와 G2를 건너뜁니다. G3는 A03이 작업 계획 밖 파일을 쓰려다 막혔을 때만 엽니다(그 파일은 커밋에 없습니다).
+  `ORBIT_USE_WORKSPACE`를 켜면 대신 후보 커밋에서 실제로 바뀐 파일을 계획 목록과 비교하고, Orbit이 쓰는 `docker-compose.yml`과 API 명세서 PDF는 뺍니다.
+- 테스트가 실패하면 실행이 멈춥니다. 개발 담당이 [다시 개발]을 누르면 A03부터 다시 하고, 실패했거나 돌지 않은 필수 조건은 직접 확인한 뒤 이유를 적고 통과로 바꿀 수 있습니다.
   실패 횟수가 `ORBIT_FIX_RETRY_LIMIT`(기본 5)에 닿으면 한도에 닿았다고 알리고, 다시 개발을 누르면 횟수를 0부터 다시 셉니다.
-- 변경 요청을 등록하면 진행 중인 실행은 무효가 되고, 기획서를 다시 확정한 뒤 새 실행이 시작됩니다.
+- A06에서 결함이 나오면 개발 담당의 QA 결함 확인에서 멈춥니다. 고칠 결함을 고르면 A03으로, 하나도 고르지 않으면 G4로 갑니다.
+- 배포 결과가 승인 기록과 달라 멈추면(`deploy_check`) [다시 시도]는 A05가 아니라 G4 승인 요청부터 다시 엽니다. 다른 실패는 멈춘 단계부터 다시 합니다.
+- 변경 요청을 등록해도 진행 중인 실행은 그대로 두고, 그동안 승인(G2~G4)과 재배포만 막습니다. 바뀐 기획서를 다시 확정할 때 다시 할 단계가 있으면 그 실행은 무효가 되고 새 실행이 시작되며, 없으면 그대로 이어 갑니다.
 
 ## QA 에이전트 (A06)
 
 실행 흐름에 연결했습니다. 연결 코드는 `backend/agents/a06_qa.py`이고, 검사 도구는 `backend/agents/qa_agent/`(`feature/QA-agent` 브랜치)를 고치지 않고 부릅니다.
-v2.1 문서에는 아직 `(계획)`으로 적혀 있습니다(02 1.6, 05 SCR-015).
+v2.2 문서에 반영되어 있습니다(02 1.6, 05 SCR-015).
 
 - **위치**: A04 테스트를 통과한 다음, G4 배포 승인 앞입니다. 순서는 `A04 → A06 → G4 → A05`이고, A01~A05 번호는 그대로 둡니다.
 - **하는 일**: A04가 검사한 커밋을 QA 전용 Docker Compose 프로젝트(`orbit-qa-p{번호}`, 포트 `ORBIT_QA_PORT_BASE`+번호)로 띄웁니다.
@@ -276,7 +279,7 @@ npm run build
 
 ## 문서와 다르게 정한 것 (팀 확인 필요)
 
-아래는 지금 코드가 처음 문서(v2.0)와 다른 큰 줄기입니다. v2.1 문서에는 이 내용을 반영했습니다.
+아래는 지금 코드가 처음 문서(v2.0)와 다른 큰 줄기입니다. v2.1부터 문서에 이 내용을 반영했고, v2.2도 같습니다.
 
 - **화면 구조 (05)**: 왼쪽 메뉴와 대화·기획서 검토·실행 상태 화면 대신, 위쪽 줄과 여섯 단계 줄, 에이전트 화면 여섯 개를 씁니다. 승인도 승인 상세가 아니라 각 에이전트 화면에서 합니다.
 - **기획 입력 (01, 02)**: 대화로 설명하는 대신 요구사항 명세서 txt를 올려 시작하고, 초안이 나온 뒤 대화로 다듬습니다.
