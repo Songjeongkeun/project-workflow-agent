@@ -229,3 +229,54 @@ def test_auto_merge_failure_leaves_pr_open(client, monkeypatch, tmp_path):  # no
     assert "approving review" in step["error"]
     [note] = notes
     assert "병합하지 못한 PR을 확인" in note["payload"]["text"]
+
+
+def test_design_branch_gets_figma_screen_images(client, monkeypatch, tmp_path):  # noqa: F811
+    """FIGMA_TOKEN이 있으면 A02 브랜치에 화면 그림(2배 PNG)을 screens/ 아래로 같이 올린다. 받지 못한 그림만 빠진다."""
+    from integrations import figma
+    from services import agent_screen, artifacts
+
+    remote = tmp_path / "remote.git"
+    remote.mkdir()
+    gitops.git(remote, "init", "--bare")
+    monkeypatch.setattr(config, "PUBLISH_BRANCHES", True)
+    monkeypatch.setattr(config, "DEPLOY_REPOSITORY", "team/demo")
+    monkeypatch.setattr(config, "WORKSPACE_ROOT", tmp_path / "ws")
+    monkeypatch.setattr(config, "FIGMA_TOKEN", "test-token")
+    monkeypatch.setattr(publish, "_remote", lambda repository: str(remote))
+    monkeypatch.setattr(publish, "_push", lambda root, sha, repo, branch: gitops.git(root, "push", "--force", str(remote), f"{sha}:refs/heads/{branch}"))
+
+    scales = []
+
+    def images(conn, project_id, scale=1):  # 화면마다 그림 주소 하나, 그리고 받지 못하는 그림 하나
+        scales.append(scale)
+        screens = artifacts.read_json(artifacts.latest(conn, project_id, "screen_plan"), "screen_plan.json")["screens"]
+        return {**{s["screen_id"]: f"https://img/{s['screen_id']}" for s in screens}, "SCR-999": "https://img/fail/SCR-999"}
+
+    def download(url):
+        if "/fail/" in url:
+            raise OSError("만료된 주소")
+        return f"png:{url}".encode()
+
+    monkeypatch.setattr(agent_screen, "figma_images", images)
+    monkeypatch.setattr(figma, "download", download)
+    pid, kim, lee, _, _ = start(client)
+    from db import get_connection
+
+    with get_connection() as conn:
+        screens = artifacts.read_json(artifacts.latest(conn, pid, "screen_plan"), "screen_plan.json")["screens"]
+    publish.publish(pid, "A02")
+
+    branch = f"p{pid}/A02/design_agent"
+    tree = gitops.git(remote, "-c", "core.quotepath=false", "ls-tree", "-r", "--name-only", branch).split("\n")  # 한글 이름을 그대로
+    expected = [f"screens/{publish._safe_name(s['screen_id'] + '_' + s['name'])}.png" for s in screens]
+    assert scales and set(scales) == {2}
+    assert [t for t in tree if t.startswith("screens/")] == sorted(expected)
+    assert "screen_plan.json" in tree
+    first = screens[0]["screen_id"]
+    assert gitops.git(remote, "show", f"{branch}:{expected[0]}") == f"png:https://img/{first}"
+
+
+def test_safe_name_replaces_characters_files_cannot_use():
+    assert publish._safe_name('SCR-001_목록/상세: "보기"?') == "SCR-001_목록_상세_ _보기__"
+    assert publish._safe_name(" . ") == "screen"
