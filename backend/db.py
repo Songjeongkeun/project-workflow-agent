@@ -316,6 +316,7 @@ create table if not exists test_results (
     sha varchar(64) not null,
     phase varchar(4) not null check (phase in ('pre', 'post')),
     evidence_path varchar(500),
+    reason varchar(500), -- A04가 남긴 실패·미실행 이유 (화면과 A03 수정 요청에 쓴다)
     created_at varchar(40) not null
 );
 
@@ -445,6 +446,7 @@ def init_db() -> None:
         _add_column(conn, "projects", "repository", "varchar(200)")  # 프로젝트마다 만든 GitHub 저장소 "owner/name"
         _add_column(conn, "runs", "deploy_check", "varchar(300)")
         _add_column(conn, "run_steps", "last_message_id", "integer")
+        _add_column(conn, "test_results", "reason", "varchar(500)")
 
 
 def _add_column(conn, table: str, column: str, kind: str) -> None:

@@ -209,9 +209,11 @@ def _feedback(conn, run: dict) -> list[str]:
         required = _required_ids(conn, run) if results else set()
         for r in results:
             if r["result"] == "fail" and r["ac_id"] not in confirmed:
-                out.append(f"{r['ac_id']} 실패" + ("" if r["ac_id"] in required else " (선택 조건)"))
+                why = f": {r['reason']}" if r["reason"] else ""
+                out.append(f"{r['ac_id']} 실패" + ("" if r["ac_id"] in required else " (선택 조건)") + why)
             elif r["result"] == "not_run" and r["ac_id"] in required and r["ac_id"] not in confirmed:
-                out.append(f"{r['ac_id']} 미실행 (테스트가 돌지 않았습니다)")
+                why = f": {r['reason']}" if r["reason"] else ""
+                out.append(f"{r['ac_id']} 미실행 (테스트가 돌지 않았습니다)" + why)
         # 테스트가 아예 돌지 못했으면(가져오기 오류, 의존성 설치 실패 등) A04가 남긴 실행 오류를 넘긴다
         if results:
             last = fetch_one(conn, "select error from run_steps where run_id = ? and agent = 'A04' and status = 'failed' "
@@ -331,8 +333,17 @@ def _record_tests(conn, run: dict, out: dict, phase: str) -> None:
         insert(
             conn, "test_results",
             run_id=run["id"], ac_id=r["ac_id"], result=r["result"], sha=out["sha"], phase=phase,
-            evidence_path=r.get("evidence_path"),
+            evidence_path=r.get("evidence_path"), reason=_test_reason(r),
         )
+
+
+MAX_TEST_REASON = 500
+
+
+def _test_reason(r: dict) -> str | None:
+    """A04가 남긴 실패·미실행 이유 (통과면 버린다). 길면 자른다."""
+    reason = (r.get("reason") or "").strip()
+    return reason[:MAX_TEST_REASON] if reason and r["result"] != "pass" else None
 
 
 def confirmed_ids(conn, run_id: int, sha: str) -> set[str]:
@@ -872,7 +883,7 @@ def _last_pre_results(conn, run: dict) -> tuple[str, list[dict]]:
     """마지막 배포 전 검사의 커밋과 결과"""
     last = fetch_one(conn, "select sha from test_results where run_id = ? and phase = 'pre' order by id desc limit 1", (run["id"],))
     sha = last["sha"] if last else ""
-    return sha, fetch_all(conn, "select ac_id, result from test_results where run_id = ? and phase = 'pre' and sha = ?", (run["id"], sha))
+    return sha, fetch_all(conn, "select ac_id, result, reason from test_results where run_id = ? and phase = 'pre' and sha = ?", (run["id"], sha))
 
 
 def ready_to_confirm(conn, run: dict | None) -> bool:
@@ -995,7 +1006,8 @@ def redeploy(conn, source: dict, user_id: int) -> tuple[int, int]:
         (source["id"], source["tested_sha"]),
     )
     for r in rows:
-        insert(conn, "test_results", run_id=run_id, ac_id=r["ac_id"], result=r["result"], sha=r["sha"], phase="pre", evidence_path=r["evidence_path"])
+        insert(conn, "test_results", run_id=run_id, ac_id=r["ac_id"], result=r["result"], sha=r["sha"], phase="pre", evidence_path=r["evidence_path"],
+               reason=r["reason"])
     # 사람이 직접 확인한 기록도 옮긴다. 없으면 재배포 G4와 검사 화면에 그 조건이 그냥 "실패"로 보인다
     overrides = fetch_all(conn, "select * from test_overrides where run_id = ? and sha = ? order by id", (source["id"], source["tested_sha"]))
     for o in overrides:

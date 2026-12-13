@@ -230,12 +230,16 @@ def code_lines(conn, project_id: int, path: str) -> dict:
 
 
 def _rounds(conn, run: dict | None, phase: str = "pre") -> list[dict]:
-    """검사 회차마다의 결과 (같은 커밋이 한 회차): [{sha, results: {완료 조건 ID: pass|fail|not_run}}]"""
+    """검사 회차마다의 결과 (같은 커밋이 한 회차): [{sha, results: {완료 조건 ID: pass|fail|not_run}, reasons: {ID: 실패·미실행 이유}}]"""
     if run is None:
         return []
     rounds: dict[str, dict] = {}
-    for r in fetch_all(conn, "select ac_id, result, sha from test_results where run_id = ? and phase = ? order by id", (run["id"], phase)):
-        rounds.setdefault(r["sha"], {"sha": r["sha"], "results": {}, "confirmed": {}})["results"][r["ac_id"]] = r["result"]
+    for r in fetch_all(conn, "select ac_id, result, sha, reason from test_results where run_id = ? and phase = ? order by id",
+                       (run["id"], phase)):
+        one = rounds.setdefault(r["sha"], {"sha": r["sha"], "results": {}, "reasons": {}, "confirmed": {}})
+        one["results"][r["ac_id"]] = r["result"]
+        if r["reason"]:
+            one["reasons"][r["ac_id"]] = r["reason"]
     if phase == "pre":
         # 사람이 직접 확인하고 통과로 본 조건 (검사 결과는 실패 그대로)
         rows = fetch_all(

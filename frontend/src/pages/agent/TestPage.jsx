@@ -27,6 +27,7 @@ export default function TestPage() {
   const rounds = data.rounds.slice(first).map((r) => r.results);
   const last = Object.values(rounds.at(-1) ?? {});
   const confirmed = data.rounds.at(-1)?.confirmed ?? {}; // 사람이 직접 확인한 조건
+  const reasons = data.rounds.at(-1)?.reasons ?? {}; // 마지막 검사에서 A04가 남긴 실패·미실행 이유
   const byHand = Object.keys(confirmed).length;
   const passed = last.filter((r) => r === "pass").length + byHand;
   // 검사 실패로 멈춘 실행에서 개발 담당만 실패를 직접 확인하고 통과로 바꿀 수 있다
@@ -125,6 +126,12 @@ export default function TestPage() {
                   {data.features.find((f) => f.criteria.includes(c))?.name} · {failing.includes(c) ? "실패" : "테스트가 돌지 않음"}
                 </h3>
                 <p>{c.condition}</p>
+                {reasons[c.id] && (
+                  <dl className={styles.why}>
+                    <dt>{failing.includes(c) ? "실패 이유" : "돌지 않은 이유"}</dt>
+                    <dd>{reasons[c.id]}</dd>
+                  </dl>
+                )}
                 <small>{c.id}</small>
               </section>
             ))}

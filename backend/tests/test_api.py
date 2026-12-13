@@ -251,6 +251,46 @@ def test_tests_that_did_not_run_can_be_fixed_or_confirmed(client, monkeypatch):
     assert ok(client.get(f"/api/projects/{pid}/agents/A04", headers=park))["ready"] is True
 
 
+def reasoned_test(ctx, phase, sha, url=None):
+    """정상 조건이 실패하고 이유를 남기는 A04. 통과한 조건의 이유는 버려야 한다."""
+    results = [
+        {"ac_id": c["id"], "result": "fail", "reason": "  두 번 저장되었습니다  "} if c["kind"] == "정상"
+        else {"ac_id": c["id"], "result": "pass", "reason": "통과인데 이유가 붙음"}
+        for c in ctx["criteria"]
+    ]
+    return {"sha": sha, "results": results, "summary": "실패"}
+
+
+def test_test_failure_reasons_reach_screen_and_a03(client, monkeypatch):
+    """A04가 남긴 실패 이유는 검사 화면과 A03 수정 요청에 같이 간다. 통과한 조건의 이유는 저장하지 않는다."""
+    monkeypatch.setattr(config, "FIX_RETRY_LIMIT", 3)
+    monkeypatch.setitem(AGENTS, "test", reasoned_test)
+    kim, park = login(client, "kim"), login(client, "park")
+    pid = ok(client.post("/api/projects", json={"name": "p"}, headers=kim), 201)["id"]
+    ok(client.post(f"/api/projects/{pid}/members", json={"login_id": "park", "roles": ["developer"]}, headers=kim), 201)
+    ok(client.post(f"/api/projects/{pid}/messages", json={"kind": "description", "body": "메모장"}, headers=kim), 202)
+    q = next(q for q in ok(client.get(f"/api/projects/{pid}/messages", headers=kim))["questions"] if q["status"] == "open")
+    ok(client.post(f"/api/projects/{pid}/messages", json={"kind": "answer", "body": "나", "answers": [{"question_id": q["id"]}]}, headers=kim), 202)
+    plan = ok(client.get(f"/api/projects/{pid}/planning", headers=kim))
+    with get_connection() as conn:
+        update(conn, "projects", pid, has_ui=0)
+    rid = ok(client.post(f"/api/projects/{pid}/planning/confirm", json={"version": plan["version"], "hash": plan["hash"]}, headers=kim))["run_id"]
+    assert ok(client.get(f"/api/projects/{pid}/run", headers=park))["status"] == "failed"
+
+    last = ok(client.get(f"/api/projects/{pid}/agents/A04", headers=park))["rounds"][-1]
+    failed = sorted(ac for ac, r in last["results"].items() if r == "fail")
+    assert failed and sorted(last["reasons"]) == failed  # 통과한 조건은 이유가 없다
+    assert all(last["reasons"][ac] == "두 번 저장되었습니다" for ac in failed)
+
+    with get_connection() as conn:
+        run = {**controller.get_run(conn, rid), "current_step": "A03"}
+        feedback = controller._feedback(conn, run)
+    assert [f for f in feedback if "실패" in f] == [f"{ac} 실패: 두 번 저장되었습니다" for ac in failed]
+
+    trace = ok(client.get(f"/api/runs/{rid}", headers=park))["test_results"]
+    assert {t["ac_id"]: t["reason"] for t in trace if t["result"] == "fail"} == {ac: "두 번 저장되었습니다" for ac in failed}
+
+
 def test_override_failed_criteria_resumes_run(client, monkeypatch):
     monkeypatch.setattr(config, "FIX_RETRY_LIMIT", 1)
     monkeypatch.setitem(AGENTS, "test", failing_test)

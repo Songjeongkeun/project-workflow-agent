@@ -70,6 +70,9 @@
 .failure h3 { display: flex; align-items: center; gap: 7px; color: var(--bad); font-size: 15px; }
 .failure p { margin-top: 6px; line-height: 1.6; }
 .failure small { display: block; margin-top: 5px; color: var(--muted); font-size: 11px; letter-spacing: 0; }
+.why { display: grid; grid-template-columns: 6.5em minmax(0, 1fr); gap: 10px; margin-top: 8px; font-size: 13px; line-height: 1.6; }
+.why dt { color: var(--muted); }
+.why dd { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* QA: 단계 탭 + 판정 탭, 판정 카드 */
 .qaTabs { padding: 4px 22px 0; border-bottom: 1px solid var(--line); background: var(--wash); }

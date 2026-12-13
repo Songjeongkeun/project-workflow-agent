@@ -352,7 +352,8 @@ def run_detail(rid: int, request: Request):
                 "source_message_ids": sources, "target": plan["target"],
             },
             "test_results": [
-                {"ac_id": t["ac_id"], "result": t["result"], "phase": t["phase"], "sha": t["sha"], "evidence_path": t["evidence_path"]}
+                {"ac_id": t["ac_id"], "result": t["result"], "phase": t["phase"], "sha": t["sha"], "evidence_path": t["evidence_path"],
+                 "reason": t["reason"]}
                 for t in tests
             ],
             "approvals": [{**h, "approver": h["approver"] or "(승계)"} for h in history],
