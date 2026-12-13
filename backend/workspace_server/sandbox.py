@@ -19,6 +19,7 @@ from workspace_server.guards import Denied
 # 패키지를 받아야 하는 명령만 네트워크를 연다. 빌드·테스트는 네트워크 없이 (밖으로 보내기 방지)
 NEEDS_NETWORK = (
     ["npm", "install"],
+    ["npm", "install", "--prefix", "frontend"],  # A04 화면 테스트 전 프런트 빌드 (a04_tester.FRONTEND_DIRS)
     ["pip", "install", "-r", "requirements.txt"],
 )
 

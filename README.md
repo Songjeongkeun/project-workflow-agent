@@ -167,7 +167,7 @@ python create_user.py kim --name 김기획
 | `ORBIT_CREATE_REPOSITORY` | 프로젝트를 만들 때 GitHub 저장소를 만들고 멤버를 협력자로 초대한다 |
 | `ORBIT_PUBLISH_BRANCHES` | 단계가 끝날 때마다 결과를 에이전트별 브랜치(`A01/planning_agent` ~ `A05/deployer`)에 올린다. G4 승인과 상관없이 올라간다 |
 | `ORBIT_USE_WORKSPACE` | A04의 테스트 파일 쓰기·커밋과 A05의 게시·배포가 workspace 서버를 HTTP로 거친다. 끄면 A04는 작업 공간 git에 직접 쓰고, A05는 같은 검사 함수를 서버 안에서 바로 부른다. A03은 이 값과 상관없이 작업 공간에 직접 쓴다. G3도 이 값에 따라 판단이 달라진다(아래 실행 제어기) |
-| `ORBIT_USE_CONTAINER`, `ORBIT_A04_USE_CONTAINER` | 생성한 코드의 명령과 테스트를 `orbit-runner` 컨테이너에서 실행한다. 끄면 서버에서 바로 실행한다 |
+| `ORBIT_USE_CONTAINER`, `ORBIT_A04_USE_CONTAINER` | 생성한 코드의 명령과 테스트를 `orbit-runner:2` 컨테이너에서 실행한다 (`docker build -t orbit-runner:2 backend/workspace_server/runner`). 이미지에 Playwright와 Chromium이 있어 A04의 화면 테스트도 돌고, 화면 테스트가 있으면 테스트 전에 프런트를 빌드한 뒤 끝나면 지운다. 끄면 서버에서 바로 실행한다 |
 
 설정 이름과 기본값 전체는 `backend/config.py`에 있고, `.env.example`에 모두 설명과 함께 적어 두었습니다.
 

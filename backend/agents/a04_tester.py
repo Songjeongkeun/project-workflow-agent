@@ -5,6 +5,7 @@ A04 순서 (배포 전 검사만): 테스트 계획(T01) -> 테스트 코드 작
 - A04는 자기 workspace 서버를 띄우는데, 여기서는 그 대신 _Workspace가 같은 도구 이름으로 답한다.
   USE_WORKSPACE=true면 Orbit workspace 서버로 보내고(tool_calls 기록), 아니면 작업 공간 git에 직접 쓴다 (A03 어댑터와 같은 방식).
 - pytest는 ORBIT_A04_USE_CONTAINER=true면 컨테이너(orbit-runner)에서 실행한다 (설치만 네트워크, 테스트는 네트워크 없이).
+  화면 테스트가 Playwright를 쓰면 테스트 전에 프런트를 빌드한다. 브라우저는 이미지에 들어 있다.
   false면 A04 코드대로 이 서버에서 직접 실행한다 (후보 커밋을 임시 폴더에 풀고 Orbit 백엔드의 Python으로 실행).
 - 배포 뒤에는 다시 검사하지 않는다. A05가 띄운 서비스의 응답과 커밋을 확인한다.
 - 모델은 ORBIT_A04_PROVIDER로 고른다.
@@ -28,7 +29,7 @@ from workspace_server.guards import workspace_dir
 STATE_DIR = config.DATA_DIR / "test_agent"
 
 # A04 폴더는 이 파일 옆(backend/agents/A04)에 있다. A04는 상대 import를 써서 agents.A04 패키지로 그대로 불러온다
-from agents.A04.generation import analyze_test_failures, commit_test_drafts,  generate_test_drafts, run_candidate_tests, summarize_test_results  # noqa: E402
+from agents.A04.generation import NewTestFile, analyze_test_failures, commit_test_drafts,  generate_test_drafts, run_candidate_tests, summarize_test_results  # noqa: E402
 from agents.A04.planning import build_test_plan, extract_tech_spec  # noqa: E402
 from agents.A04.schemas import parse_acceptance_criteria  # noqa: E402
 
@@ -219,16 +220,46 @@ A04_PREFIX = "test_a04_"
 
 
 def _own_test_files(plan: dict) -> dict:
-    """A04 테스트를 A03 테스트와 다른 파일에 쓴다 (tests/test_x.py -> tests/test_a04_x.py).
+    """A04 테스트를 완료 조건마다 따로, A03 테스트와 다른 파일에 쓴다 (AC-001-02 -> tests/test_a04_ac_001_02.py).
 
-    같은 파일이면 A04는 모델로 기존 파일과 병합하는데, 기존 코드가 그대로 남았는지 보는 검사에 걸리기 쉽다.
+    한 파일에 초안이 둘 이상이면 A04는 모델에게 파일을 합치게 하고, 합친 함수가 초안과 한 글자라도 다르면 멈춘다
+    (agents/A04/generation.py merge_test_file). 파일마다 초안이 하나면 모델 없이 초안을 그대로 쓴다.
     """
+    used: set[str] = set()
     for item in plan["items"]:
-        p = PurePosixPath(item["test_file"])
-        if not p.name.startswith(A04_PREFIX):
-            item["test_file"] = str(p.with_name(A04_PREFIX + p.name.removeprefix("test_")))
+        folder = PurePosixPath(item["test_file"]).parent
+        stem = A04_PREFIX + "".join(c if c.isalnum() else "_" for c in str(item["ac_id"]).lower())
+        name, n = stem, 2
+        while name in used:  # 한 완료 조건에 테스트가 둘 이상이면 _2, _3을 붙인다
+            name, n = f"{stem}_{n}", n + 1
+        used.add(name)
+        item["test_file"] = str(folder / f"{name}.py")
     return plan
 
+
+def _stale_test_files(root: Path, plan: dict) -> list[str]:
+    """지난 회차에 A04가 쓴 테스트 파일 가운데 이번 계획에 없는 것 (예전 이름 tests/test_a04_auth.py 등)."""
+    keep = {item["test_file"] for item in plan["items"]}
+    files = gitops.git(root, "ls-files", "--", f"*{A04_PREFIX}*.py").splitlines()
+    return sorted(p for p in files if PurePosixPath(p).name.startswith(A04_PREFIX) and p not in keep)
+
+
+
+def _commit_tests(ws, root: Path, sha: str, criteria: list, plan: dict, drafts: list, model) -> str:
+    """테스트 초안을 작업 공간에 쓰고 커밋한 SHA를 돌려준다 (A04의 commit_test_drafts)."""
+    # 지난 회차(수정 반복)의 A04 파일은 이번 계획으로 새로 쓴다. 비워 두면 병합 대신 새 파일처럼 작성된다
+    for path in sorted({item["test_file"] for item in plan["items"]}):
+        if (root / path).is_file():
+            ws._write_file(path, "")
+    # 이번 계획에 없는 지난 회차 A04 파일은 비워서 같이 커밋한다 (남겨 두면 옛 테스트가 다시 돈다)
+    stale = _stale_test_files(root, plan)
+    for path in stale:
+        ws._write_file(path, "")
+    try:
+        return asyncio.run(commit_test_drafts(ws, sha, criteria, drafts, model,
+                                              new_files={p: NewTestFile("", ()) for p in stale}))
+    except RuntimeError as e:
+        raise Exception(f"{e} ({getattr(ws, 'last_error', '')})") from None
 
 def _repo_context(root: Path, sha: str, spec: dict | None) -> str:
     """테스트 작성에 참고할 소스: A03이 계획한 파일을 후보 커밋에서 읽는다 (상한까지)."""
@@ -258,16 +289,67 @@ def _save(run_id: int, name: str, data) -> Path:
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     return path
 
+
+def _git_exclude(root: Path, patterns: list[str]) -> None:
+    """작업 공간의 .git/info/exclude에 없는 패턴을 더한다."""
+    exclude = root / ".git" / "info" / "exclude"
+    have = set((exclude.read_text(encoding="utf-8") if exclude.exists() else "").split())
+    missing = [p for p in patterns if p not in have]
+    if missing:
+        exclude.parent.mkdir(parents=True, exist_ok=True)
+        with exclude.open("a", encoding="utf-8") as f:
+            f.write("\n" + "\n".join(missing) + "\n")
+
+
+FRONTEND_DIRS = (".", "frontend")  # sandbox.NEEDS_NETWORK에 이 위치의 npm install이 있다
+
+
+def _frontends_to_build(root: Path) -> list[str]:
+    """Playwright를 쓰는 테스트가 있으면, build 스크립트가 있는 프런트 폴더 목록."""
+    tests = [p for p in root.rglob("test*.py") if ".orbit" not in p.parts and "node_modules" not in p.parts]
+    if not any("playwright" in p.read_text(encoding="utf-8", errors="replace") for p in tests):
+        return []
+    found = []
+    for d in FRONTEND_DIRS:
+        try:
+            pkg = json.loads((root / d / "package.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(pkg, dict) and "build" in (pkg.get("scripts") or {}):
+            found.append(d)
+    return found
+
+
+def _npm(folder: str, *args: str) -> list[str]:
+    return ["npm", *args] if folder == "." else ["npm", *args, "--prefix", folder]
+
 REPORT = ".orbit/junit.xml"
 def _run_in_docker(root: Path, project_id: int, sha: str) -> tuple[dict, str | None]:
     """run_candidate_tests와 같은 모양(status, sha, exit_code, log, message)으로 컨테이너 실행 결과 생성"""
+    frontends = _frontends_to_build(root)
+    try:
+        return _docker_steps(root, project_id, sha, frontends)
+    finally:
+        _remove_build_outputs(root, frontends)
+
+
+def _remove_build_outputs(root: Path, frontends: list[str]) -> None:
+    """프런트 빌드로 생긴 node_modules·dist를 지운다 (git이 무시하는 것만).
+
+    남겨 두면 A03 수정이 작업 공간의 파일 목록(앞 500개까지, agents/code_agent/workspace.py)을 node_modules로 채워
+    frontend/src 같은 실제 소스를 고칠 수 없는 파일로 본다.
+    """
+    paths = [p for d in frontends for p in (("node_modules", "dist") if d == "." else (f"{d}/node_modules", f"{d}/dist"))]
+    if paths:
+        gitops.git(root, "clean", "-fdXq", "--", *paths)
+
+
+def _docker_steps(root: Path, project_id: int, sha: str, frontends: list[str]) -> tuple[dict, str | None]:
     result = {"status": "execution_error", "sha": sha, "exit_code": None, "log": "", "report_path": None, "message": None}
 
-    exclude = root / ".git" / "info" / "exclude"
-    if ".orbit/" not in (exclude.read_text(encoding="utf-8") if exclude.exists() else ""):
-        exclude.parent.mkdir(parents=True, exist_ok=True)
-        with exclude.open("a", encoding="utf-8") as f:
-            f.write("\n.orbit/\n")
+    # 실행 중에 생기는 파일은 커밋되지 않게 git에서 뺀다 (A05가 add -A로 올리지 않게)
+    built = ["node_modules/"] + ["/dist/" if d == "." else f"/{d}/dist/" for d in frontends] if frontends else []
+    _git_exclude(root, [".orbit/", *built])
 
     report = root / REPORT
     report.unlink(missing_ok=True)
@@ -281,8 +363,19 @@ def _run_in_docker(root: Path, project_id: int, sha: str) -> tuple[dict, str | N
             result.update(log="\n".join(logs)[-16 * 1024:], message="의존성 설치에 실패했습니다.")
             return result, None
 
-    # 2) 테스트
-    r = sandbox.run(root, project_id, ["python3", "-m", "pytest", "-p", "no:cacheprovider", f"--junitxml={REPORT}"])
+    # 2) 화면 테스트(Playwright)가 쓸 프런트 빌드. 테스트는 네트워크 없이 돌아 그 안에서 npm install을 못 한다.
+    #    빌드가 실패해도 멈추지 않는다: API 테스트는 돌고, 화면 테스트는 실패로 남는다
+    for d in frontends:
+        for args in (_npm(d, "install"), _npm(d, "run", "build")):
+            r = sandbox.run(root, project_id, args)
+            logs.append(r["stdout"] + r["stderr"])
+            if r["timed_out"] or r["exit_code"] != 0:
+                logs.append(f"[Orbit] 프런트 빌드 실패: {' '.join(args)}")
+                break
+
+    # 3) 테스트. 불러오지 못한 테스트 파일이 있어도 나머지는 돌린다 (그 파일은 오류로 집계)
+    r = sandbox.run(root, project_id, ["python3", "-m", "pytest", "-p", "no:cacheprovider",
+                                       "--continue-on-collection-errors", f"--junitxml={REPORT}"])
     logs.append(r["stdout"] + r["stderr"])
     result["log"] = "\n".join(logs)[-16 * 1024:]
     if r["timed_out"]:
@@ -367,15 +460,7 @@ def _pre(ctx: dict, sha: str) -> dict:
     drafts = generate_test_drafts(plan, criteria, tech_spec, _repo_context(root, sha, ctx.get("tech_spec")), model, feature_behaviors=behaviors)
 
     # T03 커밋 -> T04 실행·집계 (pytest는 이 서버에서 직접 실행)
-    ws = _Workspace(run_id, root)
-    # 지난 회차(수정 반복)의 A04 파일은 이번 계획으로 새로 쓴다. 비워 두면 병합 대신 새 파일처럼 작성된다
-    for path in sorted({item["test_file"] for item in plan["items"]}):
-        if (root / path).is_file():
-            ws._write_file(path, "")
-    try:
-        test_sha = asyncio.run(commit_test_drafts(ws, sha, criteria, drafts, model))
-    except RuntimeError as e:
-        raise Exception(f"{e} ({getattr(ws, 'last_error', '')})") from None
+    test_sha = _commit_tests(_Workspace(run_id, root), root, sha, criteria, plan, drafts, model)
 
     if gitops.git(root, "rev-parse", "HEAD") != test_sha:
         raise Exception(f"작업 공간이 테스트 커밋({test_sha[:12]})에 있지 않습니다.")

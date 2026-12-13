@@ -52,7 +52,7 @@ USE_CONTAINER = os.getenv("ORBIT_USE_CONTAINER", "false") == "true"
 
 # A01 기획 에이전트: "stub"(임시, 기본) 또는 "planning_agent"(저장소의 planning_agent, OPENAI_API_KEY 사용. 모델은 gpt-6-luna)
 A01_AGENT = os.getenv("ORBIT_A01_AGENT", "stub")
-SANDBOX_IMAGE = os.getenv("ORBIT_SANDBOX_IMAGE", "orbit-runner:1")
+SANDBOX_IMAGE = os.getenv("ORBIT_SANDBOX_IMAGE", "orbit-runner:2")
 SANDBOX_USER = os.getenv("ORBIT_SANDBOX_USER", "1000:1000")  # 서버 사용자(jeongkeun)의 uid:gid
 SANDBOX_MEMORY = os.getenv("ORBIT_SANDBOX_MEMORY", "2g")
 SANDBOX_CPUS = os.getenv("ORBIT_SANDBOX_CPUS", "2")
