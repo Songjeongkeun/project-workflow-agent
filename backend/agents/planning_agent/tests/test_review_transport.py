@@ -7,11 +7,9 @@ import random
 import pytest
 
 from core.review_transport import compact_review_payload, expand_review_payload, FORMAT, REF, INSTRUCTION
-from core.claude_runtime import output_budget, serialize_payload
+from providers.common.transport import output_budget, serialize_payload
 from core.model_runtime import RecoveryBudget, run_model_stage
 from core.planning_schema import TurnReview
-from tests.test_claude_runtime import runtime_for, StatusError
-from tests.test_stage2_slot_extraction import claude_message, decode_claude_payload
 
 
 def fixture():
@@ -84,70 +82,20 @@ def test_nested_random_changes_roundtrip_without_business_specific_rules():
         assert_roundtrip(payload)
 
 
-@pytest.mark.parametrize('native', [True, False])
-def test_actual_runtime_sends_compact_input_with_same_output_contract_and_limit(native):
-    payload = fixture()
-    seen, trace = [], []
-    verdict = TurnReview(valid=True, issues=[], reviewed_targets=['retention'])
-    def handler(**kwargs):
-        seen.append(kwargs)
-        wire = decode_claude_payload(kwargs)
-        assert expand_review_payload(wire) == payload
-        assert wire['transport_format'] == FORMAT
-        return claude_message(verdict.model_dump_json())
-    runtime = runtime_for(handler, transform=(lambda schema: schema) if native else (lambda schema: None))
-    result = runtime.request(payload, '원문과 후보를 검증한다.', '독립 검토', TurnReview, review=True,
-                             trace=lambda stage, data: trace.append((stage, data)))
-    assert result == verdict
-    assert seen[0]['max_tokens'] == output_budget(payload, review=True)
-    assert ('output_config' in seen[0]) == native
-    assert any(stage == 'turn_review_transport' for stage, _ in trace)
 
 
-def test_semantic_rejection_retries_full_payload_with_same_shared_budget():
-    payload = fixture()
-    seen = []
-    verdict = TurnReview(valid=True, issues=[], reviewed_targets=['retention'])
-    def handler(**kwargs):
-        seen.append(decode_claude_payload(kwargs))
-        return claude_message(verdict.model_dump_json())
-    runtime = runtime_for(handler)
-    budget = RecoveryBudget(1)
-    def check(candidate):
-        return ['후보를 전체 내용으로 다시 확인한다.'] if len(seen) == 1 else []
-    result = run_model_stage(lambda p: runtime.request(p, '검토', '검토', TurnReview, review=True),
-                             payload, TurnReview, 'review_turn', budget=budget, check=check)
-    assert result.valid and budget.remaining == 0
-    assert seen[0]['transport_format'] == FORMAT
-    assert 'transport_format' not in seen[1]
-    assert seen[1]['requirements'] == payload['requirements']
-    assert seen[1]['candidate_requirements'] == payload['candidate_requirements']
 
 
-def test_schema_fallback_keeps_compaction_and_existing_turn_scoped_recovery():
-    payload = fixture()
-    seen = []
-    def handler(**kwargs):
-        seen.append(kwargs)
-        if 'output_config' in kwargs:
-            raise StatusError(400, 'invalid_request_error', 'Schema is too complex for compilation.')
-        return claude_message(TurnReview(valid=True, issues=[]).model_dump_json())
-    runtime = runtime_for(handler)
-    budget = RecoveryBudget(1)
-    result = run_model_stage(lambda p: runtime.request(p, '검토', '검토', TurnReview, review=True),
-                             payload, TurnReview, 'review_turn', budget=budget)
-    assert result.valid and len(seen) == 2 and budget.remaining == 0
-    assert all(decode_claude_payload(row)['transport_format'] == FORMAT for row in seen)
-    assert 'output_config' not in seen[1]
 
 
 def test_other_contracts_and_generation_requests_are_unchanged():
-    from tests.test_claude_runtime import Result, good
-    seen = []
-    runtime = runtime_for(lambda **kwargs: (seen.append(kwargs) or good()))
+    from providers.gpt.runtime import GPTRuntime
+    from tests.test_gpt_runtime import Client, Result, response
+    client = Client(response())
     payload = fixture()
-    runtime.request(payload, '검토', '다른 작업', Result, review=True)
-    assert decode_claude_payload(seen[0]) == payload
+    GPTRuntime(client=client).request(payload, '검토', '다른 작업', Result, review=True)
+    content = client.calls[0]['input'][1]['content']
+    assert json.loads(content.split('\n', 1)[1].rsplit('\n', 1)[0]) == payload
 
 
 def test_invalid_reference_is_not_silently_resolved():

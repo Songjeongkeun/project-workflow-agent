@@ -50,6 +50,8 @@ def _asked(conn, project_id: int, run: dict | None) -> tuple[dict, tuple] | None
 
     last_step = fetch_one(conn, "select created_at from run_steps where run_id = ? order by id desc limit 1", (run["id"],))
     since = last_step["created_at"] if last_step else ""
+    if controller.qa_review_waiting(run):
+        return {"kind": "qa_review", "agent": "A06", "role": "developer", "blocked": None}, (("qa_review",), run["id"], since)
     if run["status"] == "waiting_input" and run["waiting_input"]:
         return {"kind": "scope", "agent": "A02", "role": "designer", "blocked": None}, (("scope_waiting",), run["id"], since)
     if run["status"] == "failed" and run["failure"]:
@@ -100,7 +102,8 @@ def _features(conn, project_id: int) -> list[dict]:
     bundle = artifacts.planning_bundle(version)
     return [
         {"id": f["id"], "name": f["name"],
-         "criteria": [{"id": c["id"], "condition": c["condition"]} for c in bundle["criteria"] if c["feature_id"] == f["id"]]}
+         "criteria": [{"id": c["id"], "condition": c["condition"], "required": bool(c.get("required")) and c.get("origin") != "미정"}
+                      for c in bundle["criteria"] if c["feature_id"] == f["id"]]}
         for f in bundle["planning"].get("release_scope", {}).get("features", [])
         if f.get("included_in_release") is not False
     ]
@@ -227,21 +230,25 @@ def code_lines(conn, project_id: int, path: str) -> dict:
 
 
 def _rounds(conn, run: dict | None, phase: str = "pre") -> list[dict]:
-    """검사 회차마다의 결과 (같은 커밋이 한 회차): [{sha, results: {완료 조건 ID: pass|fail|not_run}}]"""
+    """검사 회차마다의 결과 (같은 커밋이 한 회차): [{sha, results: {완료 조건 ID: pass|fail|not_run}, reasons: {ID: 실패·미실행 이유}}]"""
     if run is None:
         return []
     rounds: dict[str, dict] = {}
-    for r in fetch_all(conn, "select ac_id, result, sha from test_results where run_id = ? and phase = ? order by id", (run["id"], phase)):
-        rounds.setdefault(r["sha"], {"sha": r["sha"], "results": {}, "confirmed": {}})["results"][r["ac_id"]] = r["result"]
+    for r in fetch_all(conn, "select ac_id, result, sha, reason from test_results where run_id = ? and phase = ? order by id",
+                       (run["id"], phase)):
+        one = rounds.setdefault(r["sha"], {"sha": r["sha"], "results": {}, "reasons": {}, "confirmed": {}})
+        one["results"][r["ac_id"]] = r["result"]
+        if r["reason"]:
+            one["reasons"][r["ac_id"]] = r["reason"]
     if phase == "pre":
-        # 사람이 직접 확인하고 통과로 본 조건 (검사 결과는 실패 그대로)
+        # 사람이 직접 확인하고 통과로 본 조건 (검사 결과는 실패·미실행 그대로)
         rows = fetch_all(
             conn,
             "select o.ac_id, o.sha, o.reason, u.name from test_overrides o join users u on u.id = o.user_id where o.run_id = ? order by o.id",
             (run["id"],),
         )
         for o in rows:
-            if o["sha"] in rounds and rounds[o["sha"]]["results"].get(o["ac_id"]) == "fail":
+            if o["sha"] in rounds and rounds[o["sha"]]["results"].get(o["ac_id"]) in ("fail", "not_run"):
                 rounds[o["sha"]]["confirmed"][o["ac_id"]] = {"by": o["name"], "reason": o["reason"]}
     return list(rounds.values())
 
@@ -293,7 +300,7 @@ def agent_view(conn, project: dict, run: dict | None, agent: str) -> dict:
     out = {"messages": _messages(conn, pid, agent), "features": _features(conn, pid)}
     if agent == "A02":
         out |= _screens(conn, pid)
-        out["scope"] = run["waiting_input"] if run and run["status"] == "waiting_input" else None
+        out["scope"] = run["waiting_input"] if run and run["status"] == "waiting_input" and run["current_step"] == "A02_scope" else None
     elif agent == "A03":
         version = artifacts.latest(conn, pid, "tech_spec")
         spec = artifacts.read_json(version, "tech_spec.json") if version else {}
@@ -301,6 +308,7 @@ def agent_view(conn, project: dict, run: dict | None, agent: str) -> dict:
         out["spec"] = {k: spec.get(k) for k in ("architecture", "components", "apis", "data_entities")} if version else None
         reqs = approvals.pending(conn, pid, "G3", run["id"]) if run else []
         out["out_of_plan"] = (reqs[0]["detail"] or {}).get("changes", []) if reqs else []
+        out["out_of_plan_kind"] = (reqs[0]["detail"] or {}).get("kind", "changed") if reqs else None
         # 코드는 화면에 싣지 않고, A03의 브랜치가 올라간 GitHub 주소를 준다 (커밋이 생긴 뒤부터)
         out["repository_url"] = publish.branch_url(project, "A03") if run and run["candidate_sha"] else None
     elif agent == "A04":
@@ -308,6 +316,7 @@ def agent_view(conn, project: dict, run: dict | None, agent: str) -> dict:
         out["ready"] = controller.ready_to_confirm(conn, run)  # 검사 결과 확정 버튼을 켤지
     elif agent == "A06":
         out["qa"] = _qa(run)
+        out["review"] = _qa_review(conn, run)
     else:
         out |= _deploy(conn, run)
     return out
@@ -336,6 +345,7 @@ def _deploy(conn, run: dict | None) -> dict:
         "approval": approval,
         "notified": [names.get(r["recipient"], "프로젝트 채널") for r in rows if r["status"] == "sent"],
         "qa": _qa(run),  # 배포 담당이 G4에서 볼 QA 결과
+        "qa_review": _qa_review(conn, run),  # 결함을 고치지 않기로 했으면 누가 언제 정했는지
     }
 
 
@@ -346,6 +356,15 @@ def _qa(run: dict | None) -> dict | None:
         return None
     report = f"/api/projects/{run['project_id']}/runs/{run['id']}/qa/report" if qa.get("report_path") else None
     return {**{k: v for k, v in qa.items() if k != "report_path"}, "report_url": report}
+
+
+def _qa_review(conn, run: dict | None) -> dict | None:
+    """지금 QA 결과에 대해 개발 담당이 마지막으로 정한 것: {by, at, picks}. 아직 정하지 않았으면 None."""
+    qa = controller.load_qa(run) if run else None
+    if qa is None or qa.get("sha") != run["tested_sha"]:
+        return None
+    review = controller.last_qa_review(conn, run)
+    return {"by": review["name"], "at": review["created_at"], "picks": review["picks"]} if review else None
 
 
 # ── 화면에서 하는 말 ───────────────────────────────────────

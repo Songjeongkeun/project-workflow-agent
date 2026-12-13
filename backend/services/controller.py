@@ -2,7 +2,8 @@
 
 단계 순서 (화면이 있는 프로젝트):
     A02_scope(범위 확인 대기) → A02 → G2 → A03 → G3(계획 밖 변경이 있을 때만) → A04 → A06(QA) → G4 → A05(배포와 배포 확인) → 완료
-    A06은 결함이 있어도 멈추지 않는다. 결함은 GitHub 이슈로 남기고 G4에서 배포 담당이 결과를 보고 정한다.
+    A06에서 결함이 나오면 개발 담당의 확인을 기다린다(waiting_input, type qa_review). 고칠 결함을 골라 의견과 함께
+    A03으로 보내거나(→ A04 → A06을 다시 거친다), 고치지 않고 G4로 넘긴다. 결함이 없으면 바로 G4로 간다.
 
 - 단계 하나가 그래프의 노드 하나다. 노드는 일을 마치면 다음 단계(state["step"])를 정하고,
   승인·입력 대기, 실패, 완료면 state["stop"]에 이유를 넣어 그래프를 끝낸다.
@@ -12,6 +13,7 @@
 
 import json
 import logging
+import textwrap
 import threading
 from contextlib import contextmanager
 from pathlib import Path
@@ -41,6 +43,8 @@ STEP_ROLE = {"A01": "planner", "A02": "designer", "A03": "developer", "A04": "de
 GATE_STEPS = ("G2", "G3", "G4")
 ACTIVE = ("running", "waiting_input", "waiting_approval", "failed")
 BRANCH_STEPS = ("A02", "A03", "A04", "A05")
+# A03 어댑터가 작업 계획과 상관없이 직접 쓰는 파일 (배포 설정, API 명세서 PDF). G3의 계획 밖 변경으로 보지 않는다
+ORBIT_WRITTEN = ("docker-compose.yml", "docs/API_명세서.pdf")
 
 # ── 조회 ──────────────────────────────────────────────────
 
@@ -134,6 +138,10 @@ def void_active_run(conn, project_id: int) -> None:
     update(conn, "runs", run["id"], status="void", finished_at=now())
     update(conn, "run_plans", run["plan_id"], status="void")
     approvals.void_run_requests(conn, run["id"])
+    # 이 실행이 앞선 변경 요청의 재실행이었으면 그 변경 요청을 닫는다. 그 변경은 이미 확정본에 들어 있어
+    # 새 실행이 함께 구현한다 (그대로 두면 목록에 계속 '재실행 중'으로 남는다)
+    if run["change_request_id"]:
+        update_if(conn, "change_requests", run["change_request_id"], {"status": "rerunning"}, status="done")
 
 
 # ── 에이전트 부르기 ────────────────────────────────────────
@@ -190,6 +198,7 @@ def _feedback(conn, run: dict) -> list[str]:
             (run["id"], since),
         )
         out += [f"개발 담당 요청: {m['body']}" for m in asked]
+        out += _qa_feedback(conn, run, since)
         sha, results = _last_pre_results(conn, run)
         # 마지막 검사가 A03이 마지막으로 끝나기 전이면, 그 실패는 이미 고친 것이다
         # (예: 검사 실패 → A03 수정 → 계획 밖 변경으로 G3 반려 → 다시 A03)
@@ -202,8 +211,58 @@ def _feedback(conn, run: dict) -> list[str]:
         required = _required_ids(conn, run) if results else set()
         for r in results:
             if r["result"] == "fail" and r["ac_id"] not in confirmed:
-                out.append(f"{r['ac_id']} 실패" + ("" if r["ac_id"] in required else " (선택 조건)"))
+                why = f": {r['reason']}" if r["reason"] else ""
+                out.append(f"{r['ac_id']} 실패" + ("" if r["ac_id"] in required else " (선택 조건)") + why)
+            elif r["result"] == "not_run" and r["ac_id"] in required and r["ac_id"] not in confirmed:
+                why = f": {r['reason']}" if r["reason"] else ""
+                out.append(f"{r['ac_id']} 미실행 (테스트가 돌지 않았습니다)" + why)
+        # 테스트가 아예 돌지 못했으면(가져오기 오류, 의존성 설치 실패 등) A04가 남긴 실행 오류를 넘긴다
+        if results:
+            last = fetch_one(conn, "select error from run_steps where run_id = ? and agent = 'A04' and status = 'failed' "
+                                   "and created_at > ? order by id desc limit 1", (run["id"], since))
+            if last and last["error"] and "실행 오류" in last["error"]:
+                out.append(f"A04 {last['error']}")
     return out
+
+
+def _qa_feedback(conn, run: dict, since: str) -> list[str]:
+    """개발 담당이 QA 결함 확인에서 골라 보낸 결함과 그 의견. A03이 마지막으로 끝난 뒤에 정한 것만 넘긴다
+    (이미 고친 결함을 또 넘기지 않게). 고치지 않고 G4로 넘겼으면 넘길 결함이 없다.
+
+    확인 단계를 넣기 전의 실행(정한 기록이 없음)은 예전처럼, A03 뒤에 한 QA의 결함을 모두 넘긴다.
+    A03은 GitHub 이슈를 읽지 않으므로 이슈 본문(입력과 행동, 기대·실제 결과)을 그대로 넘긴다.
+    본문이 없는 예전 QA 결과는 비고만 200자로 넘긴다.
+    """
+    if "A06" not in get_plan(conn, run["plan_id"])["steps"]:
+        return []
+    qa = load_qa(run)
+    if not qa or qa.get("sha") != run["tested_sha"]:  # 지금 코드를 검사한 QA가 아니면 넘기지 않는다
+        return []
+    defects = qa.get("defects") or []
+    review = last_qa_review(conn, run)
+    if review is not None:
+        if review["created_at"] <= since:
+            return []
+        return [_qa_defect_line(defects[p["index"]], p.get("comment")) for p in review["picks"] if p["index"] < len(defects)]
+    done = fetch_one(
+        conn, "select created_at from run_steps where run_id = ? and agent = 'A06' and status = 'completed' order by id desc limit 1",
+        (run["id"],),
+    )
+    if not done or done["created_at"] <= since:
+        return []
+    return [_qa_defect_line(d) for d in defects]
+
+
+def _qa_defect_line(d: dict, comment: str | None = None) -> str:
+    """A03 수정 요청 한 줄. 본문은 목록 안에 들어가도록 두 칸 들여 쓰고, 개발 담당 의견은 맨 끝에 붙인다."""
+    head = f"QA 결함 {d.get('id')} {d.get('name')}"
+    if str(d.get("body") or "").strip():
+        line = f"{head}:\n" + textwrap.indent(str(d["body"]).strip(), "  ")
+    else:
+        line = head + (f": {str(d['note'])[:200]}" if d.get("note") else "")
+    if comment:
+        line += "\n" + textwrap.indent(f"개발 담당 의견: {comment}", "  ")
+    return line
 
 
 def _call_agent(step: str, ctx: dict, run: dict) -> dict:
@@ -276,8 +335,17 @@ def _record_tests(conn, run: dict, out: dict, phase: str) -> None:
         insert(
             conn, "test_results",
             run_id=run["id"], ac_id=r["ac_id"], result=r["result"], sha=out["sha"], phase=phase,
-            evidence_path=r.get("evidence_path"),
+            evidence_path=r.get("evidence_path"), reason=_test_reason(r),
         )
+
+
+MAX_TEST_REASON = 500
+
+
+def _test_reason(r: dict) -> str | None:
+    """A04가 남긴 실패·미실행 이유 (통과면 버린다). 길면 자른다."""
+    reason = (r.get("reason") or "").strip()
+    return reason[:MAX_TEST_REASON] if reason and r["result"] != "pass" else None
 
 
 def confirmed_ids(conn, run_id: int, sha: str) -> set[str]:
@@ -383,17 +451,30 @@ def _apply(conn, run: dict, step: str, out: dict) -> None:
             _move(conn, run, step)
         else:
             # 실패 → 멈추고 개발 담당이 고른다: 직접 확인해 통과로 바꾸거나(override_test), 다시 개발(retry → A03)
-            count = run["retry_count"] + 1
+            # 테스트가 하나도 돌지 않았으면(테스트 환경 문제일 수 있다) 수정 반복으로 세지 않고, A04만 다시 검사할 수도 있다
+            nothing_ran = bool(out["results"]) and all(r["result"] == "not_run" for r in out["results"])
+            count = run["retry_count"] + (0 if nothing_ran else 1)
             limit = get_plan(conn, run["plan_id"])["limits"].get("fix_retry", config.FIX_RETRY_LIMIT)
             update(conn, "runs", run["id"], retry_count=count)
-            _add_step(conn, run, "A04", "failed", f"검사 실패 ({count}/{limit})", out, error=out["summary"])
+            title = "검사가 돌지 않음" if nothing_ran else f"검사 실패 ({count}/{limit})"
+            _add_step(conn, run, "A04", "failed", title, out, error=out["summary"])
             # kind: 다시 시도할 때 A03부터 다시 개발하라는 표시 (A04가 오류로 멈춘 것과 구분)
-            if count >= limit:
+            if nothing_ran:
+                reason, kind = (f"완료 조건 {len(out['results'])}개 모두 테스트가 돌지 않았습니다. 테스트 환경 문제라면 다시 검사하고, "
+                                "코드 문제라면 다시 개발하거나 직접 확인해 통과로 바꿔 주세요."), "test_failed"
+            elif count >= limit:
                 reason, kind = f"수정 반복 {limit}회 한도에 닿았습니다.", "fix_limit"
             else:
+                required = _required_ids(conn, run)
                 failed = sum(1 for r in out["results"] if r["result"] == "fail")
-                reason, kind = f"완료 조건 {failed}개가 실패했습니다. 직접 확인해 통과로 바꾸거나 다시 개발해 주세요.", "test_failed"
+                not_run = sum(1 for r in out["results"] if r["result"] == "not_run" and r["ac_id"] in required)
+                what = f"완료 조건 {failed}개가 실패했습니다." if failed else ""
+                if not_run:
+                    what += f" 필수 완료 조건 {not_run}개는 테스트가 돌지 않았습니다."
+                reason, kind = f"{what.strip()} 직접 확인해 통과로 바꾸거나 다시 개발해 주세요.", "test_failed"
             failure = {"step": "A04", "reason": reason, "role": "developer", "can_retry": True, "kind": kind}
+            if nothing_ran:
+                failure["nothing_ran"] = True  # 화면에 [다시 검사]를 함께 보인다 (retry(retest=True))
             update(conn, "runs", run["id"], status="failed", failure=failure)
             notify.failed(conn, run, failure)
 
@@ -405,7 +486,14 @@ def _apply(conn, run: dict, step: str, out: dict) -> None:
         links = [{"label": "QA 보고서", "url": f"/api/projects/{pid}/runs/{run['id']}/qa/report"}] if out.get("report_path") else []
         links += [{"label": f"이슈 {i + 1}", "url": u} for i, u in enumerate(out.get("issue_urls", [])[:5])]
         _add_step(conn, run, "A06", "completed", out["summary"], out, links)
-        _move(conn, run, step)
+        defects = out.get("defects") or []
+        if defects:
+            # 결함이 있으면 개발 담당이 보고 정할 때까지 멈춘다 (review_qa)
+            waiting = {"type": "qa_review", "role": "developer", "sha": out["sha"], "defect_count": len(defects)}
+            update(conn, "runs", run["id"], status="waiting_input", waiting_input=waiting)
+            notify.qa_review(conn, run, len(defects))
+        else:
+            _move(conn, run, step)
 
     elif step == "A05":
         problem = _deploy_problem(conn, run, out)
@@ -440,16 +528,18 @@ def _open_gate(conn, run: dict, gate: str) -> None:
             # 2. 후보 커밋에서 실제로 바뀐 파일 목록 (처음부터 후보 커밋까지)
             changed = gitops.changed_paths(workspace_dir(pid), run["candidate_sha"], spec.get("base_sha"))
 
-            # 3. 바뀐 파일 중 계획 목록에 없는 것
+            # 3. 바뀐 파일 중 계획 목록에 없는 것 (Orbit이 직접 쓰는 파일은 뺀다)
             out_of_plan = [
                 {"path": p, "reason": "기술 명세의 바꿀 파일 목록에 없습니다."}
                 for p in changed
-                if not any(p == x or p.startswith(x.rstrip("/") + "/") for x in planned)
+                if p not in ORBIT_WRITTEN and not any(p == x or p.startswith(x.rstrip("/") + "/") for x in planned)
             ]
+            kind = "changed"  # 실제로 바뀐 파일
         else:
-            # workspace 서버를 안 쓸 때(임시 에이전트, 테스트): A03이 돌려준 out_of _plan을 쓴다.
-            # 임시 에이전트는 실제 커밋을 만들지 않아서 git으로 비교할 수 없다
+            # workspace 서버를 안 쓸 때(지금 서버, 임시 에이전트, 테스트): A03이 돌려준 out_of_plan을 쓴다.
+            # code_agent가 작업 계획 밖이라 쓰기를 거부한 파일이다. 커밋에는 들어 있지 않다
             out_of_plan = artifacts.read_json(ts, "out_of_plan.json") if ts else []
+            kind = "refused"  # 쓰려다 막혀 쓰지 않은 파일
 
         # 4. 계획 밖 변경이 없으면 승인 없이 G3를 건너뜀
         if not out_of_plan:
@@ -459,9 +549,11 @@ def _open_gate(conn, run: dict, gate: str) -> None:
         # 5. 있으면 개발 담당에게 승인 요청. 승인은 후보 커밋 SHA에 묶인다.
         req = approvals.create_request(
             conn, pid, "G3", run["candidate_sha"] or "", run_id=run["id"],
-            detail={"changes": out_of_plan, "candidate_sha": run["candidate_sha"]},
+            detail={"changes": out_of_plan, "candidate_sha": run["candidate_sha"], "kind": kind},
         )
-        notify.gate_opened(conn, run, "G3", req, f"계획에 없던 파일 {len(out_of_plan)}개가 바뀌었습니다.")
+        what = (f"계획에 없던 파일 {len(out_of_plan)}개가 바뀌었습니다." if kind == "changed"
+                else f"개발 에이전트가 작업 계획 밖 파일 {len(out_of_plan)}개를 쓰려다 쓰지 못했습니다.")
+        notify.gate_opened(conn, run, "G3", req, what)
     elif gate == "G4":
         target = get_plan(conn, run["plan_id"])["target"]
         results = fetch_all(
@@ -469,17 +561,22 @@ def _open_gate(conn, run: dict, gate: str) -> None:
             "select ac_id, result from test_results where run_id = ? and phase = 'pre' and sha = ?",
             (run["id"], run["tested_sha"]),
         )
-        # 사람이 직접 확인한 조건: 검사 결과는 그대로 두고 표시만 붙인다
+        # 사람이 직접 확인한 조건(실패, 또는 테스트가 돌지 않은 필수 조건): 검사 결과는 그대로 두고 표시만 붙인다
         confirmed = confirmed_ids(conn, run["id"], run["tested_sha"] or "")
-        results = [{**r, "confirmed": True} if r["ac_id"] in confirmed and r["result"] == "fail" else r for r in results]
+        results = [{**r, "confirmed": True} if r["ac_id"] in confirmed and r["result"] in ("fail", "not_run") else r
+                   for r in results]
         by_hand = sum(1 for r in results if r.get("confirmed"))
         passed = sum(1 for r in results if r["result"] == "pass")
-        note = f" 실패한 {by_hand}개는 사람이 직접 확인했습니다." if by_hand else ""
+        note = f" 통과하지 못한 {by_hand}개는 사람이 직접 확인했습니다." if by_hand else ""
         detail = {"sha": run["tested_sha"], "target": target, "results": results}
         qa = load_qa(run) if "A06" in get_plan(conn, run["plan_id"])["steps"] else None
         if qa and qa.get("sha") == run["tested_sha"]:
             detail["qa"] = {k: qa.get(k) for k in ("defect_count", "defects", "issue_urls", "security_status", "counts", "summary")}
             note += f" QA 결함 {qa.get('defect_count', 0)}건."
+            review = last_qa_review(conn, run)
+            if review is not None and not review["picks"]:
+                detail["qa"]["review"] = {"by": review["name"], "at": review["created_at"]}
+                note += " 개발 담당이 확인하고 고치지 않기로 했습니다."
         req = approvals.create_request(
             conn, pid, "G4", run["tested_sha"] or "", run_id=run["id"], deploy_target=target,
             detail=detail,
@@ -770,16 +867,19 @@ TEST_FAILED = ("test_failed", "fix_limit")
 DEPLOY_CHECK = "deploy_check"
 
 
-def retry(conn, run: dict, user_id: int) -> None:
+def retry(conn, run: dict, user_id: int, retest: bool = False) -> None:
+    """실패한 실행을 다시 움직인다. retest=True는 테스트가 하나도 돌지 않은 A04를 같은 커밋으로 다시 검사한다."""
     if run["status"] != "failed" or not run["failure"]:
         raise HTTPException(status_code=409, detail="실패한 실행이 아닙니다.")
+    if retest and not (run["current_step"] == "A04" and run["failure"].get("nothing_ran")):
+        raise HTTPException(status_code=409, detail="테스트가 하나도 돌지 않은 검사만 다시 검사할 수 있습니다.")
     role = run["failure"].get("role", "developer")
     if role not in members.require_member(conn, run["project_id"], user_id):
         raise HTTPException(status_code=403, detail=f"{members.role_label(role)} 담당만 다시 시도할 수 있습니다.")
 
     step = run["current_step"] or "A05"
     retry_count = run["retry_count"]
-    if run["failure"].get("kind") in TEST_FAILED and step == "A04":
+    if run["failure"].get("kind") in TEST_FAILED and step == "A04" and not retest:
         if run["failure"]["kind"] == "fix_limit":
             retry_count = 0  # 한도에 닿아 멈춘 수정 반복을 처음부터 다시 센다
         step = "A03"
@@ -801,7 +901,7 @@ def _last_pre_results(conn, run: dict) -> tuple[str, list[dict]]:
     """마지막 배포 전 검사의 커밋과 결과"""
     last = fetch_one(conn, "select sha from test_results where run_id = ? and phase = 'pre' order by id desc limit 1", (run["id"],))
     sha = last["sha"] if last else ""
-    return sha, fetch_all(conn, "select ac_id, result from test_results where run_id = ? and phase = 'pre' and sha = ?", (run["id"], sha))
+    return sha, fetch_all(conn, "select ac_id, result, reason from test_results where run_id = ? and phase = 'pre' and sha = ?", (run["id"], sha))
 
 
 def ready_to_confirm(conn, run: dict | None) -> bool:
@@ -815,7 +915,7 @@ def ready_to_confirm(conn, run: dict | None) -> bool:
 
 
 def override_test(conn, run: dict, user_id: int, ac_id: str, reason: str) -> bool:
-    """마지막 검사에서 실패한 완료 조건을 사람이 직접 확인하고 통과로 본다.
+    """마지막 검사에서 실패한(또는 테스트가 돌지 않은 필수) 완료 조건을 사람이 직접 확인하고 통과로 본다.
 
     검사 실패로 멈춘 실행에서만 할 수 있다. 실행은 멈춘 그대로이고, 필수 완료 조건이 모두 통과가 되면
     True를 돌려준다. 다음 단계로는 개발 담당이 검사 결과를 확정해야(confirm_tests) 넘어간다.
@@ -826,8 +926,10 @@ def override_test(conn, run: dict, user_id: int, ac_id: str, reason: str) -> boo
     if not _stopped_by_tests(run):
         raise HTTPException(status_code=409, detail="검사 실패로 멈춘 실행에서만 바꿀 수 있습니다.")
     sha, results = _last_pre_results(conn, run)
-    if not any(r["ac_id"] == ac_id and r["result"] == "fail" for r in results):
-        raise HTTPException(status_code=409, detail="마지막 검사에서 실패한 완료 조건이 아닙니다.")
+    # 실패한 조건, 또는 테스트가 돌지 않은 필수 조건만 사람이 직접 확인해 통과로 볼 수 있다
+    required = _required_ids(conn, run)
+    if not any(r["ac_id"] == ac_id and (r["result"] == "fail" or (r["result"] == "not_run" and ac_id in required)) for r in results):
+        raise HTTPException(status_code=409, detail="마지막 검사에서 실패했거나 돌지 않은 필수 완료 조건이 아닙니다.")
     if ac_id in confirmed_ids(conn, run["id"], sha):
         raise HTTPException(status_code=409, detail="이미 통과로 바꾼 완료 조건입니다.")
     insert(conn, "test_overrides", run_id=run["id"], ac_id=ac_id, sha=sha, user_id=user_id, reason=reason)
@@ -848,6 +950,56 @@ def confirm_tests(conn, run: dict, user_id: int) -> None:
     step = next_step(get_plan(conn, run["plan_id"]), "A04")
     update(conn, "runs", run["id"], status="running", failure=None, tested_sha=sha, current_step=step)
     _add_step(conn, run, "A04", "completed", f"사람이 직접 확인한 {len(confirmed)}개를 포함해 필수 완료 조건이 모두 통과했습니다.")
+
+
+# ── QA 결함 확인 (A06 뒤) ─────────────────────────────────
+
+MAX_QA_COMMENT = 1000  # 결함 하나에 붙이는 의견의 글자 수. 그대로 A03 모델 입력에 들어간다
+
+
+def qa_review_waiting(run: dict | None) -> bool:
+    """QA에서 결함이 나와 개발 담당의 확인을 기다리는 실행인지."""
+    return (run is not None and run["status"] == "waiting_input" and run["current_step"] == "A06"
+            and (run["waiting_input"] or {}).get("type") == "qa_review")
+
+
+def last_qa_review(conn, run: dict) -> dict | None:
+    """지금 검사한 커밋(tested_sha)의 QA 결함을 개발 담당이 마지막으로 정한 기록 (정한 사람 이름 name 포함)."""
+    return fetch_one(
+        conn,
+        "select q.*, u.name from qa_reviews q join users u on u.id = q.user_id "
+        "where q.run_id = ? and q.sha = ? order by q.id desc limit 1",
+        (run["id"], run["tested_sha"] or ""),
+    )
+
+
+def review_qa(conn, run: dict, user_id: int, sha: str, picks: list[dict]) -> list[dict]:
+    """QA 결함을 개발 담당이 보고 정한다. picks: [{index, comment}] 고칠 결함(QA 결과의 결함 순서)과 의견.
+
+    고른 결함이 있으면 A03이 그 결함과 의견만 받아 고친다 (→ G3 → A04 → A06을 다시 거친다).
+    하나도 고르지 않으면 고치지 않고 G4(배포 승인)로 넘어간다. 저장한 picks를 돌려준다.
+    """
+    members.require_role(conn, run["project_id"], user_id, "developer")
+    write_lock(conn)  # 두 번 눌러도 한 번만 정해지게
+    run = get_run(conn, run["id"])
+    if not qa_review_waiting(run):
+        raise HTTPException(status_code=409, detail="QA 결함 확인을 기다리는 실행이 아닙니다.")
+    qa = load_qa(run)
+    if not qa or qa.get("sha") != run["tested_sha"] or qa.get("sha") != sha:
+        raise HTTPException(status_code=409, detail="QA 결과가 바뀌었습니다. 화면을 새로 고친 뒤 다시 골라 주세요.")
+    defects = qa.get("defects") or []
+    indexes = [p["index"] for p in picks]
+    if len(set(indexes)) != len(indexes) or any(not 0 <= i < len(defects) for i in indexes):
+        raise HTTPException(status_code=400, detail="고른 결함이 QA 결과에 없습니다.")
+    saved = [
+        {"index": p["index"], "id": defects[p["index"]].get("id"), "name": defects[p["index"]].get("name"),
+         "comment": (p.get("comment") or "").strip()[:MAX_QA_COMMENT]}
+        for p in sorted(picks, key=lambda p: p["index"])
+    ]
+    insert(conn, "qa_reviews", run_id=run["id"], sha=sha, user_id=user_id, picks=saved)
+    step = "A03" if saved else next_step(get_plan(conn, run["plan_id"]), "A06")
+    update(conn, "runs", run["id"], status="running", waiting_input=None, current_step=step)
+    return saved
 
 
 def redeploy(conn, source: dict, user_id: int) -> tuple[int, int]:
@@ -872,12 +1024,21 @@ def redeploy(conn, source: dict, user_id: int) -> tuple[int, int]:
         (source["id"], source["tested_sha"]),
     )
     for r in rows:
-        insert(conn, "test_results", run_id=run_id, ac_id=r["ac_id"], result=r["result"], sha=r["sha"], phase="pre", evidence_path=r["evidence_path"])
+        insert(conn, "test_results", run_id=run_id, ac_id=r["ac_id"], result=r["result"], sha=r["sha"], phase="pre", evidence_path=r["evidence_path"],
+               reason=r["reason"])
     # 사람이 직접 확인한 기록도 옮긴다. 없으면 재배포 G4와 검사 화면에 그 조건이 그냥 "실패"로 보인다
     overrides = fetch_all(conn, "select * from test_overrides where run_id = ? and sha = ? order by id", (source["id"], source["tested_sha"]))
     for o in overrides:
         insert(conn, "test_overrides", run_id=run_id, ac_id=o["ac_id"], sha=o["sha"], user_id=o["user_id"],
                reason=o["reason"], created_at=o["created_at"])
+    # QA 결과도 옮긴다. 없으면 재배포 G4와 배포 화면에 QA 결함과 이슈가 빠진다 (보고서 파일은 원래 자리를 가리킨다)
+    qa = load_qa(source)
+    if qa and qa.get("sha") == source["tested_sha"]:
+        save_qa(get_run(conn, run_id), qa)
+    # QA 결함을 개발 담당이 정한 기록도 옮긴다. 없으면 재배포 G4와 배포 화면에 '고치지 않기로 함'이 빠진다
+    reviews = fetch_all(conn, "select * from qa_reviews where run_id = ? and sha = ? order by id", (source["id"], source["tested_sha"]))
+    for q in reviews:
+        insert(conn, "qa_reviews", run_id=run_id, sha=q["sha"], user_id=q["user_id"], picks=q["picks"], created_at=q["created_at"])
 
     _open_gate(conn, get_run(conn, run_id), "G4")
     req = approvals.pending(conn, source["project_id"], "G4", run_id)[0]

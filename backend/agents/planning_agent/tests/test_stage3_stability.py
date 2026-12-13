@@ -1,4 +1,4 @@
-"""의미 검토의 응답 정규화 및 선택 복구 검증 (실제 API 호출 없음)."""
+# 의미 검토의 응답 정규화 및 선택 복구 검증 (실제 API 호출 없음).
 import unittest
 from types import SimpleNamespace
 from core.model_runtime import RecoveryBudget
@@ -9,7 +9,7 @@ from extraction.structured_contracts import CoverageReadResponse, AccuracyVerdic
 from extraction.semantic_reviewer import (normalize_coverage_entries, pending_coverage_refs,
     merge_coverage_retry, coverage_errors, decode_coverage_read_response, normalize_review_receipts, SemanticReviewer)
 from extraction.semantic_references import coverage_read_catalog, candidate_aliases, review_draft
-from tests.test_stage3_semantic_review import TEMPLATE, TEXT, SEG, SUMMARY, POLICY, STORAGE, F, field, loc, issue, coverage_from_request, load_adapter
+from tests.test_stage3_semantic_review import TEMPLATE, TEXT, SEG, SUMMARY, POLICY, STORAGE, F, field, loc, issue, coverage_from_request
 
 class StabilityTests(unittest.TestCase):
     def setUp(self):
@@ -53,7 +53,8 @@ class StabilityTests(unittest.TestCase):
         self.assertEqual(v.coverage[0].facts[0].targets,[loc(SUMMARY)]);self.assertEqual(v.coverage[1].facts[0].issue_indices,[0]);self.assertEqual(v.issues[0].source_indices,[1]);self.assertFalse(v.valid)
         raw['coverage'][0]['facts'][0]['read_refs']=['T9999'];v=decode_coverage_read_response(CoverageReadResponse.model_validate(raw),cat);self.assertTrue(any('invalid_read_reference' in e for e in self.check(v)))
     def test_model_adapter_uses_new_contract_and_scoped_feedback(self):
-        model=load_adapter()(); cat=coverage_read_catalog(self.t,self.s,candidate_aliases(self.d,self.s));calls=[]
+        from providers.gpt.adapter import GPTExtractor
+        model=GPTExtractor(); cat=coverage_read_catalog(self.t,self.s,candidate_aliases(self.d,self.s));calls=[]
         def request(payload,prompt,schema,*,review=False):
             self.assertTrue(review);calls.append(payload);self.assertIs(schema,CoverageReadResponse)
             self.assertIn('read_catalog',payload);self.assertNotIn('previous_response',payload['recovery_feedback'])

@@ -1,4 +1,4 @@
-"""필수 사용자 확인 및 제안 승인 경계의 오프라인 회귀 검사."""
+# 필수 사용자 확인 및 제안 승인 경계의 오프라인 회귀 검사.
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -34,8 +34,6 @@ def ready_state(template):
 
 def draft_for(state, document):
     missing=missing_required_proposals(document)
-    # v18.55: the same browser fixture needs a UI and persistent storage.
-    # Do not treat the previous SQLite-only mock as a sufficient browser stack.
     from core.technology_policy import missing_technology_areas
     choices={'database':('SQLite','DB','기록 저장'), 'frontend':('React','frontend','브라우저 UI'),
              'backend':('FastAPI','backend','서버 API'), 'implementation':('Python','runtime','프로그램 실행')}

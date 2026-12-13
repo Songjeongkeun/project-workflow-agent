@@ -1,4 +1,4 @@
-"""V18.67 routing, dependency, repair-scope, response and artifact regressions."""
+# 회귀 동작을 검증한다.
 from hashlib import sha256
 import json
 from pathlib import Path

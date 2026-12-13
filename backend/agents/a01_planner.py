@@ -7,6 +7,7 @@ Orbit은 매번 대화 전체를 넘기므로, 지난번까지 넘긴 메시지 
 
 import importlib.util
 import json
+import shutil
 import sys
 from hashlib import sha256
 from pathlib import Path
@@ -40,6 +41,12 @@ def _answer_text(project, body: str, question: str | None) -> str:
             return f"{q.id}: {body}"  # 에이전트가 정한 답변 형식
     return f"질문: {question}\n답변: {body}"
 
+def _document(body: str):
+    """화면에서 올린 명세서 글을 에이전트가 받는 TXT 파일 모양으로 바꾼다 (원문 그대로, UTF-8)"""
+    raw = body.encode("utf-8")
+    return agent.DocumentInput(text=body.strip(), name="요구사항_명세서.txt", raw=raw,
+                               evidence_offset=len(body) - len(body.lstrip()))
+
 # 화면이 있는 서비스로 보는 말 (제공 환경·프로젝트 유형·기술 스택에서 찾는다)
 UI_WORDS = ("웹", "앱", "모바일", "브라우저", "화면", "프론트", "web", "app", "mobile", "browser",
             "frontend", "react", "vue", "angular", "svelte", "next", "flutter", "android", "ios")
@@ -54,6 +61,42 @@ def _has_ui(planning: dict) -> bool:
     joined = " ".join(str(t) for t in texts).lower()
     return any(w in joined for w in UI_WORDS)
 
+def _state_files(pid: int) -> list[Path]:
+    """기획서 상태를 이루는 파일: 에이전트 상태, 요구사항·규칙 출력, 기획서 PDF와 그 기록.
+
+    커서(p{id}.orbit.json)는 넣지 않는다. 되돌린 뒤에도 취소한 메시지를 다시 넘기지 않아야 하기 때문이다.
+    """
+    out = STATE_ROOT / "outputs"
+    return [STATE_ROOT / "projects" / f"p{pid}.json",
+            *(out / f"p{pid}_{name}" for name in ("requirements.json", "rules.json", "planning.pdf", "planning.review.json"))]
+
+
+def _kept_dir(pid: int) -> Path:
+    return STATE_ROOT / "confirmed" / f"p{pid}"
+
+
+def keep_confirmed(pid: int) -> None:
+    """G1 확정 때 부른다. 지금 상태를 확정본으로 보관해, 변경 요청을 취소하면 여기로 되돌린다."""
+    kept = _kept_dir(pid)
+    shutil.rmtree(kept, ignore_errors=True)
+    kept.mkdir(parents=True)
+    for f in _state_files(pid):
+        if f.exists():
+            shutil.copy2(f, kept / f.name)
+
+
+def restore_confirmed(pid: int) -> None:
+    """변경 요청을 취소할 때 부른다. 보관한 확정본 상태로 되돌린다 (확정 때 없던 파일은 지운다)."""
+    kept = _kept_dir(pid)
+    if not (kept / f"p{pid}.json").exists():
+        raise Exception("보관한 확정본 상태가 없어 되돌릴 수 없습니다. 이 기능을 넣기 전에 확정한 기획서입니다.")
+    for f in _state_files(pid):
+        if (kept / f.name).exists():
+            shutil.copy2(kept / f.name, f)
+        else:
+            f.unlink(missing_ok=True)
+
+
 def plan(inp: dict) -> dict:
     pid = inp["project_id"]
     project = agent.Project(STATE_ROOT, f"p{pid}", TEMPLATE, agent.build_processor(TEMPLATE))
@@ -61,22 +104,40 @@ def plan(inp: dict) -> dict:
     # 지난번까지 넘긴 메시지 다음 것만 넘긴다
     cursor = STATE_ROOT / "projects" / f"p{pid}.orbit.json"
     last = json.loads(cursor.read_text(encoding="utf-8"))["last"] if cursor.exists() else 0
-    new = [m for m in inp["messages"] if m["sender"] == "user" and m["id"] > last]
+    # 변경 요청으로 남긴 메시지는 건너뛴다. 지금 처리할 변경 요청 글은 아래에서 change_request로 한 번만 넘긴다
+    # (메시지로도 넘기면 같은 글이 두 번 들어가고, 실패해 반려된 변경 요청이 다음 변경 요청 때 다시 넘어가 또 실패한다)
+    new = [m for m in inp["messages"] if m["sender"] == "user" and m["id"] > last and not m.get("change_request")]
     if not new and not inp.get("change_request"):
         raise Exception("새로 반영할 메시지가 없습니다.")
 
-    # (메시지 id, 글, 답한 질문) 순서. 변경 요청은 id와 질문이 없다
-    items = [(m["id"], m["body"], m.get("answers_question")) for m in new]
+    # (메시지 id, 글, 답한 질문, 종류) 순서. 변경 요청은 id와 질문이 없다
+    items = [(m["id"], m["body"], m.get("answers_question"), m.get("kind")) for m in new]
+    # 실패한 명세서를 다시 올리면 앞 명세서도 함께 넘어온다. 마지막 명세서만 넘긴다
+    # (앞 것까지 넘기면 뒤 명세서 전체가 변경 요청 글로 들어간다)
+    docs = [i for i, it in enumerate(items) if it[3] == "description"]
+    items = [it for i, it in enumerate(items) if it[3] != "description" or i == docs[-1]]
     if inp.get("change_request"):
-        items.append((None, inp["change_request"], None))
+        items.append((None, inp["change_request"], None, "change_request"))
     reply = ""
-    for mid, body, question in items:
-        text = _answer_text(project, body, question)
+    for mid, body, question, kind in items:
+        st = project.read()
+        # 명세서를 아직 등록하지 않았거나, 등록은 했지만 첫 분석이 끝나지 않은 상태에서 명세서를 다시 올렸다
+        first = kind == "description" and (st.initial_input_status == "not_received" or (
+            st.initial_input_status == "accepted" and st.initial_analysis_status != "completed"))
+        # 에이전트는 첫 요구사항을 TXT 파일(DocumentInput)로만 받는다. 글로 넘기면 등록하지 않고 안내만 돌려준다
+        # (이미 등록한 것과 같은 파일이면 에이전트가 첫 분석만 다시 한다)
+        text = _document(body) if first else _answer_text(project, body, question)
         before = _pending(project)
         # user_facing=True: 개발자용 반말·명령어 안내 대신 사용자용 문장으로 답한다. 모델 오류는 예외 → Orbit이 실패로 기록
         reply = project.turn(text, user_facing=True)
+        st = project.read()
+        if st.initial_input_status == "not_received" or (
+                st.initial_input_status == "accepted" and st.initial_analysis_status != "completed"):
+            # 양식이 맞지 않아 등록되지 않았거나, 첫 분석이 끝나지 않았다 (모델 오류 등).
+            # 빈 기획서를 만들지 않고 실패로 알려, 화면에서 명세서를 다시 올리게 한다
+            raise Exception(reply.strip() or "요구사항 명세서를 분석하지 못했습니다.")
         # 에이전트가 예외 없이 '처리 못 한 입력'으로만 남긴 경우도 실패로 본다 (같은 글이 이미 보류 중이면 새로 쌓이지 않는다)
-        digest = sha256(text.strip().encode("utf-8")).hexdigest()
+        digest = sha256((text if isinstance(text, str) else text.text).strip().encode("utf-8")).hexdigest()
         failed = [r for r in _pending(project) if r.id not in {b.id for b in before} or r.digest == digest]
         if failed:
             raise Exception("기획서에 반영하지 못한 메시지가 있습니다: " + (failed[0].reason or "원인 미상"))

@@ -1,4 +1,4 @@
-"""Agent task routing and explicit later-stage technology decisions."""
+# 복합 요청 및 보류 기술 동작을 검증한다.
 from copy import deepcopy
 from unittest.mock import Mock, patch
 import pytest

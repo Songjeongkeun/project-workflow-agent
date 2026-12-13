@@ -1,10 +1,10 @@
 """3.7 변경 요청."""
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from pydantic import BaseModel
 
 from db import fetch_all, fetch_one, get_connection
-from services import artifacts, jobs, members, planning, sessions
+from services import artifacts, jobs, members, planning, publish, sessions
 
 router = APIRouter(prefix="/api", tags=["change-requests"])
 
@@ -42,6 +42,20 @@ def create_change(pid: int, body: ChangeRequestBody, request: Request):
     # 변경 요청을 저장(커밋)한 뒤 A01이 새 초안을 만들고 영향을 분석한다
     jobs.submit_a01(pid, cr_id)
     return {"id": cr_id}
+
+
+@router.post("/change-requests/{cid}/cancel")
+def cancel_change(cid: int, request: Request, background: BackgroundTasks):
+    """분석이 끝난 변경 요청을 취소하고 기획서를 변경 전 확정본으로 되돌린다 (기획 담당)."""
+    with get_connection() as conn:
+        user = sessions.get_login_user(conn, request)
+        cr = fetch_one(conn, "select project_id from change_requests where id = ?", (cid,))
+        if cr is None:
+            raise HTTPException(status_code=404, detail="없는 변경 요청입니다.")
+        project, _ = members.project_access(conn, cr["project_id"], user)
+        result = planning.cancel_change(conn, project, user, cid)
+    background.add_task(publish.publish, project["id"], "A01")  # 되돌린 기획서를 A01 브랜치에도 올린다
+    return result
 
 
 @router.get("/change-requests/{cid}")
@@ -84,6 +98,7 @@ def change_detail(cid: int, request: Request):
             "id": cr["id"],
             "project_id": cr["project_id"],
             "status": cr["status"],
+            "can_cancel": cr["status"] == "awaiting_approval" and "planner" in members.roles_of(conn, cr["project_id"], user["id"]),
             "request": {"by": by["name"], "text": cr["request_text"], "created_at": cr["created_at"]},
             "from_version": from_v["version"],
             "to_version": to_v["version"] if to_v else None,

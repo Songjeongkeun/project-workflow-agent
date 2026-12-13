@@ -101,6 +101,7 @@ def _decode(tree, catalog):
             raise ValueError('공통 규칙 문장 또는 식별자가 손상됐어요.')
     used = set()
 
+    # 중첩된 규칙 템플릿 참조를 실제 규칙 내용으로 풀어낸다.
     def walk(value):
         if isinstance(value, list):
             return [walk(v) for v in value]
@@ -260,6 +261,7 @@ def compact_document_view(document):
     leaves = list(_text_leaves(document))
     owners = {}
 
+    # 규칙 경로에 따라 문서에서 처리할 우선순위를 정한다.
     def priority(path):
         if 'done_criteria' in path:
             return 0

@@ -1,4 +1,4 @@
-"""기능의 정확한 표시명과 내부 키가 다른 경우의 회귀 테스트."""
+# 기능의 정확한 표시명과 내부 키가 다른 경우의 회귀 테스트.
 import unittest
 from pathlib import Path
 

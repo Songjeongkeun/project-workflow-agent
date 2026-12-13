@@ -1,4 +1,4 @@
-"""V5: GPT wire contract and independently verified scope recovery, without paid API."""
+# 완료 기준 연결 동작을 검증한다.
 from copy import deepcopy
 from hashlib import sha256
 import json
@@ -54,8 +54,6 @@ def test_confirmed_mapping_reuses_independently_reviewed_receipt(disposition, pr
         rows=deepcopy(p['classification_scope'])
         rows[0]['facts'][0].update(disposition='required',feature_ids=['FEAT-001'],reason='원문에서 제출 동작 확인')
         return CompletionInventory(segments=rows)
-    # The original provisional receipt already reviewed exactly FEAT-001 on
-    # this candidate. The independent inventory confirms that scope.
     model=WireAdapter(inv,result,reclassify=independently_map)
     budget=RecoveryBudget(5)
     auditor=CompletionAuditor(model,budget=budget,trace=lambda k,v:traces.append((k,deepcopy(v))))
@@ -230,15 +228,12 @@ def test_real_latest_receipts_cross_version_inventory_and_exact_criterion_eviden
     old,new=historical; text=old['source_text']; doc=new['candidate_requirements']; inv=CompletionInventory.model_validate(old['inventory'])
     r=CompletionCoverageReview.model_validate(new['rejected_reviews'][index]['review']);facts=condition_records(inv);active=features(doc)
     assert len(r.checks)==len(facts)==179 and not inventory_errors(inv,review_segments(text),active,{})
-    # Latest inventory response was not logged. This is an explicitly cross-version replay.
     assert receipt_errors(r,facts,review_segments(text),active)
     assert not _auditor_receipt_errors(r,facts,review_segments(text),active)
 
 
 def test_latest_actual_receipts_with_simulated_missing_links_and_confirmed_scope_reuse(historical):
     old,new=historical;text=old['source_text'];doc=new['candidate_requirements'];inv=CompletionInventory.model_validate(old['inventory']);r=CompletionCoverageReview.model_validate(new['rejected_reviews'][0]['review'])
-    # Reproduce the *type* of missing links for the seven IDs in the actual retry log;
-    # this is not the unavailable raw v4 inventory or an actual new model judgment.
     affected=set(new['retry_fact_ids']);by_check={c.fact_id:c for c in r.checks}
     for row in inv.segments:
         for i,f in enumerate(row.facts):
@@ -265,5 +260,5 @@ def test_latest_actual_receipts_with_simulated_missing_links_and_confirmed_scope
     assert affected<=set(model.requests[2][0]['mapping_disputed_fact_ids'])
     verified=next(v for k,v in traces if k=='completion_coverage_verified');result=CompletionCoverageReview.model_validate(verified['review'])
     assert len(result.checks)==179 and not receipt_errors(result,verified['facts'],review_segments(text),active)
-    assert problems and any(p['decision']=='missing' for p in problems)  # do not claim the candidate is semantically complete
+    assert problems and any(p['decision']=='missing' for p in problems)
     assert {c.fact_id:c for c in result.checks if c.fact_id not in affected}=={c.fact_id:c for c in r.checks if c.fact_id not in affected}

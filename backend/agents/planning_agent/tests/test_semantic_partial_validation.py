@@ -1,4 +1,4 @@
-"""의미 교정의 일부 구조 오류를 보류하는 회귀 검사. 실제 API는 호출하지 않는다."""
+# 의미 교정의 일부 구조 오류를 보류하는 회귀 검사. 실제 API는 호출하지 않는다.
 import unittest
 from pathlib import Path
 from types import SimpleNamespace

@@ -1,4 +1,4 @@
-"""Required technology candidates follow verified requirement decisions."""
+# 제안 대조 동작을 검증한다.
 from unittest.mock import patch
 import pytest
 from core.planning_schema import (Cell, AdvisoryBatch, AdvisoryDraft, SuggestedTechnology,
@@ -42,7 +42,7 @@ def test_only_obsolete_required_item_retires_with_stable_history(tmp_path,reason
  else:
   add_stack(s,tech('서버 관리 세션','인증'));s.source_review_digest=digest(p.template.export(s))
  original_draft=s.advisory_batches[0].draft.model_dump()
- assert not invalidate_stale(p.template,s) # other items remain available
+ assert not invalidate_stale(p.template,s)
  b=s.advisory_batches[0]
  assert b.invalidated_items==['T1'] and b.selected==b.rejected_items==[]
  assert [i for i,_,_ in active_items(b)]==['T2','E1']

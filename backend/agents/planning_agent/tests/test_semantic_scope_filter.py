@@ -1,4 +1,4 @@
-"""의미 교정의 범위 외 변경만 제외하는 회귀 검사(외부 API 없음)."""
+# 의미 교정의 범위 외 변경만 제외하는 회귀 검사(외부 API 없음).
 import unittest
 from pathlib import Path
 from types import SimpleNamespace

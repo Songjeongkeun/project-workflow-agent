@@ -1,4 +1,4 @@
-"""Regression replay and scope boundaries; provider responses are recorded/mocked."""
+# 완료 기준 범위 동작을 검증한다.
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -142,7 +142,7 @@ def test_recorded_five_action_graph_saves_reads_and_restarts(tmp_path, real_docu
         with patch('document.document_flow.generate_document', return_value={'status': 'pending', 'docx': 'test', 'pdf': 'test'}) as generate:
             result = p.chat(text)
         generate.assert_called_once()
-    assert len(result['actions']) == 6  # Five user actions plus automatic generation.
+    assert len(result['actions']) == 6
     assert all(a['status'] == 'success' for a in result['actions']), result['message']
     assert '60일' in result['message'] and '30일' in result['message'] and 'React' in result['message']
     assert '취소 완료 일시' in result['message'] and '앞 단계가 완료되지 않아' not in result['message']

@@ -4,7 +4,6 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-import config
 from db import get_connection
 from services import artifacts, controller, jobs, members, planning, sessions
 
@@ -16,19 +15,15 @@ class ConfirmRequest(BaseModel):
     hash: str
 
 
-def _pdf(pid: int):
-    """A01이 만든 기획서 PDF"""
-    return config.DATA_DIR / "planning_agent" / "outputs" / f"p{pid}_planning.pdf"
-
-
 @router.get("/pdf")
 def get_pdf(pid: int, request: Request):
     with get_connection() as conn:
         user = sessions.get_login_user(conn, request)
         members.project_access(conn, pid, user)
-    if not _pdf(pid).is_file():
-        raise HTTPException(status_code=404, detail="기획서 PDF가 없습니다.")
-    return FileResponse(_pdf(pid), media_type="application/pdf")
+    pdf = artifacts.planning_pdf(pid)  # 지금 기획서로 만든 PDF만
+    if pdf is None:
+        raise HTTPException(status_code=404, detail="지금 기획서의 PDF가 없습니다.")
+    return FileResponse(pdf, media_type="application/pdf")
 
 
 @router.get("")
@@ -57,7 +52,7 @@ def get_planning(pid: int, request: Request):
             "target_users": problem.get("target_users"),
             "platforms": scope.get("supported_platforms") or [],
             "changed": [c["id"] for c in bundle["criteria"] if before is not None and c["condition"] not in before],
-            "has_pdf": _pdf(pid).is_file(),
+            "has_pdf": artifacts.planning_pdf(pid) is not None,
             "project_type": scope.get("project_type"),
             "tech_stack": scope.get("tech_stack", []),
             "features": [{"id": f["id"], "name": f["name"], "included": f.get("included_in_release")} for f in scope.get("features", [])],

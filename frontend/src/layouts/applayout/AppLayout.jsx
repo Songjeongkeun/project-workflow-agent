@@ -1,5 +1,5 @@
 import { useContext, useEffect } from "react";
-import { Navigate, Outlet, useMatch, useNavigate } from "react-router-dom";
+import { Navigate, Outlet, useLocation, useMatch, useNavigate } from "react-router-dom";
 import { AuthContext } from "../../context/AuthContext";
 import useApi, { POLL_MS } from "../../hooks/useApi";
 import TopBar from "../../components/topbar/TopBar";
@@ -13,6 +13,7 @@ const LAST_PROJECT = "orbit.project";
 export default function AppLayout() {
   const { me, loading, logout } = useContext(AuthContext);
   const navigate = useNavigate();
+  const location = useLocation();
   // 결재 대기 건수를 3초마다 갱신
   const [, , liveMe] = useApi(me ? "/me" : null, POLL_MS);
 
@@ -32,7 +33,8 @@ export default function AppLayout() {
       </div>
     );
   }
-  if (!me) return <Navigate to="/login" replace />;
+  // 로그인한 뒤 보던 화면(예: Slack 알림 링크)으로 돌아오도록 주소를 넘긴다
+  if (!me) return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
 
   const handleLogout = async () => {
     await logout();

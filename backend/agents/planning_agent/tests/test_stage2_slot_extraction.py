@@ -71,57 +71,19 @@ def row(fields, collection, key, facts):
             'facts': {**dict.fromkeys(allowed_groups(fields)[collection]), **facts}}
 
 
-def load_adapter():
-    # Claude SDK는 실제 요청 시에만 로드한다. 모의 호출에서도 운영 어댑터를 그대로 사용한다.
-    from planning_agent import ClaudeExtractor
-    return ClaudeExtractor
 
 
-def decode_claude_payload(kwargs):
-    content = kwargs['messages'][-1]['content']
-    prefix, suffix = '<input_data format="json">\n', '\n</input_data>'
-    assert content.startswith(prefix) and content.endswith(suffix)
-    return json.loads(content[len(prefix):-len(suffix)])
 
 
-def claude_system_text(kwargs):
-    value = kwargs['system']
-    if isinstance(value, str):
-        return value
-    assert isinstance(value, list) and value
-    assert all(block['type'] == 'text' and isinstance(block['text'], str) for block in value)
-    return ''.join(block['text'] for block in value)
 
 
-def assert_wire_contract(case, kwargs, schema):
-    from core.claude_runtime import compact_schema
-    if 'output_config' in kwargs:
-        case.assertEqual(kwargs['output_config']['format']['schema'], schema.model_json_schema())
-    else:
-        sent = claude_system_text(kwargs).split('<response_schema>\n', 1)[1].split('\n</response_schema>', 1)[0]
-        case.assertEqual(json.loads(sent), compact_schema(schema.model_json_schema()))
 
 
-def claude_message(content, *, model=None, stop_reason='end_turn', usage=None):
-    return SimpleNamespace(content=[SimpleNamespace(type='text', text=content)],
-                           stop_reason=stop_reason, model=model, usage=usage)
 
 
-def attach_claude_client(model, handler):
-    from core.claude_runtime import ClaudeRuntime, ClaudeSettings
-    @contextmanager
-    def stream(**kwargs):
-        response = handler(**kwargs)
-        yield SimpleNamespace(get_final_message=lambda: response)
-    model.__dict__['runtime'] = ClaudeRuntime(ClaudeSettings(),
-        client=SimpleNamespace(messages=SimpleNamespace(stream=stream)), schema_transform=lambda schema: schema)
-    return model
 
 
 class SlotExtractionTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.Adapter = load_adapter()
 
     def setUp(self):
         self.template = Template(ROOT/'templates'/'planning-template.json')
@@ -140,9 +102,6 @@ class SlotExtractionTests(unittest.TestCase):
     def inspect(self, raw, text=TEXT, base=None):
         return inspect_candidate(self.template, base or ProjectState(), self.convert(raw, text), Source(text), 0, len(text))
 
-    def adapter(self, parse):
-        model = self.Adapter()
-        return attach_claude_client(model, parse)
 
     def test_new_contract_is_initial_only_and_strict_objects(self):
         self.assertTrue(issubclass(self.schema, InitialSlotDraft))
@@ -293,6 +252,48 @@ class SlotExtractionTests(unittest.TestCase):
         self.assertEqual(initial.state.cells['data_rules.storage_and_management'].value, SEG[7])
         self.assertEqual(len(result.state.cells['data_rules.storage_and_management'].evidence), 2)
 
+
+
+
+
+
+
+    def test_existing_structural_and_semantic_patch_contract_unchanged(self):
+        from providers.gpt.adapter import GPTExtractor
+        from providers.gpt.runtime import GPTRuntime, GPTSettings
+        from tests.test_gpt_runtime import Client, response
+        raw = {'remove': [], 'upsert': {'sections': [{'section': 'overview', 'facts': [{'field':'summary','value':'신청과 검토','quotes':[SEG[0]],'mode':'set'}]}], 'rows': []}}
+        for kind in ('structure','semantic'):
+            _, schema = typed_contract(self.fields, IDENTITIES, indexed=kind == 'semantic')
+            self.assertFalse(issubclass(schema, InitialSlotDraft)); schema.model_validate(raw)
+            model = GPTExtractor(); client = Client(response(json.dumps(raw, ensure_ascii=False)))
+            model.runtime = GPTRuntime(GPTSettings(schema_mode='guided'), client=client)
+            request = dict(self.payload, previous_draft=StructuredDraft(fields=[]).model_dump(), repair_kind=kind)
+            patch_result = model.structured_correct(request)
+            self.assertEqual(patch_result.upsert[0].value, '신청과 검토')
+            self.assertEqual(len(client.calls), 1)
+        self.assertNotIn('고정 슬롯', CORRECT_PROMPT)
+        self.assertNotIn('고정 슬롯', STRUCTURAL_CORRECT_PROMPT)
+
+
+    def test_input_and_parsed_response_not_mutated(self):
+        raw = self.blank(); raw['sections']['overview']['summary'] = slot('자료', 0)
+        obj = self.schema.model_validate(raw); before = obj.model_dump(by_alias=True)
+        self.assertEqual(to_initial_slot_draft(obj, source_text=TEXT), to_initial_slot_draft(obj, source_text=TEXT))
+        self.assertEqual(obj.model_dump(by_alias=True), before)
+        self.assertEqual(raw['sections']['overview']['summary']['source_refs'], [0])
+
+    def test_domain_neutral_targeted_guidance_present_in_actual_schema(self):
+        schema = self.schema.model_json_schema()['$defs']
+        for path, expected in INITIAL_FIELD_GUIDANCE.items():
+            group, _, leaf = path.rpartition('.')
+            with self.subTest(path=path):
+                self.assertEqual(schema['InitialSlots_'+group.replace('.', '_')]['properties'][leaf]['description'], expected)
+        for text in ('독립 출시 범위', '금지 동작', '개별 필드별', 'source_refs', '필드별 슬롯', '미정·보류', '실제 입력 주체', '별도 행', '전용 필드'):
+            self.assertIn(text, EXTRACT_PROMPT)
+        self.assertNotIn('EquipFlow', EXTRACT_PROMPT)
+        self.assertNotIn('장비 관리자', EXTRACT_PROMPT)
+
     def fixture_part(self, part):
         fields, identities = part['fields'], part['identities']
         raw = blank_response(fields, identities)
@@ -319,98 +320,6 @@ class SlotExtractionTests(unittest.TestCase):
                             row(fields, 'release_plan.milestones', 'schedule', {'stage': slot('출시 일정', 12), 'schedule': slot('3주', 12)})]
         return raw
 
-    def fake_parse(self, calls, parts, *, duplicate_first_dependent=False):
-        def parse(**kwargs):
-            request = decode_claude_payload(kwargs)
-            if 'active_features' in request:
-                
-                
-                
-                from extraction.completion_coverage import CompletionInventory, CompletionCoverageReview
-                completion_calls = getattr(self, 'completion_calls', [])
-                completion_calls.append(request)
-                self.completion_calls = completion_calls
-                if 'source_conditions' in request:
-                    schema = CompletionCoverageReview
-                    raw = {'checks': [{'fact_id': f['fact_id'], 'decision': 'not_required',
-                        'bindings': [], 'missing_feature_ids': [], 'source_quotes': f['quotes'],
-                        'reason': '전송 계약 모의 응답'} for f in request['source_conditions']],
-                        'additional_conditions': []}
-                else:
-                    schema = CompletionInventory
-                    raw = {'segments': [{'source_ref': seg['index'], 'facts': [{
-                        'claim': seg['text'], 'disposition': 'other', 'feature_ids': [],
-                        'quotes': [seg['text']], 'reason': '전송 계약 모의 응답'}]}
-                        for seg in request['source_segments']]}
-                assert_wire_contract(self, kwargs, schema)
-                schema.model_validate(raw)
-                return claude_message(json.dumps(raw, ensure_ascii=False))
-            calls.append(request)
-            part = parts[request.get('extraction_part', 'all')]
-            schema = initial_slot_contract(part['fields'], part['identities'])
-            self.assertTrue(issubclass(schema, InitialSlotDraft))
-            assert_wire_contract(self, kwargs, schema)
-            raw = self.fixture_part(part)
-            content = json.dumps(raw, ensure_ascii=False)
-            if duplicate_first_dependent and request.get('extraction_part') == 'dependent' and len([c for c in calls if c.get('extraction_part')=='dependent']) == 1:
-                # SDK가 중복 키를 마지막 값으로 파싱한 상황까지 재현한다.
-                content = content.replace('"sections":', '"sections": {}, "sections":', 1)
-            schema.model_validate(raw)
-            return claude_message(content)
-        return parse
-
-    def test_actual_adapter_partitioned_ingestion_and_semantic_review(self):
-        parts = {p['extraction_part']:p for p in initial_partitions(self.long_payload)}
-        calls, reviews, trace = [], [], []
-        model = self.adapter(self.fake_parse(calls, parts))
-        # 3단계의 긴 입력 검토는 완전성과 정확성의 두 계약을 사용한다.
-        # 이전 최초 추출 fixture의 모든 값 검증은 그대로 유지한다.
-        from extraction.structured_contracts import CoverageVerdict, AccuracyVerdict, AuditedCoverage, AuditedFact
-        from core.planning_schema import CoverageTarget
-        def review(payload):
-            reviews.append(payload)
-            if payload['review_phase']=='coverage':
-                entries=[]
-                for seg in payload['source_segments']:
-                    targets=[CoverageTarget(path=f['path'], item=f['local_key'])
-                             for f in payload['current_draft'] if seg['index'] in f['source_refs']]
-                    entries.append(AuditedCoverage(source_ref=seg['index'], facts=[AuditedFact(
-                        description=seg['text'], disposition='represented' if targets else 'not_requirement',
-                        targets=targets, reason='fixture 근거 연결' if targets else '테스트용 반복 참고 문장', issue_indices=[])]))
-                return CoverageVerdict(valid=True, issues=[], coverage=entries)
-            self.assertEqual(payload['review_phase'],'accuracy')
-            self.assertEqual(payload['missing_issues'],[])
-            from extraction.structured_contracts import FieldAudit
-            return AccuracyVerdict(valid=True, issues=[], missing_checks=[], field_audit=FieldAudit(
-                supported=[f['review_index'] for f in payload['current_draft']], problems=[], uncertain=[]))
-        model.structured_review = review
-        budget = RecoveryBudget(4); base = ProjectState()
-        result = ingest_initial(SimpleNamespace(model=model, template=self.template, fields=self.fields), base,
-                                self.long_payload['source_text'], 'fixture.txt', budget=budget,
-                                trace=lambda stage, data:trace.append((stage,data)))
-        self.assertEqual([c['extraction_part'] for c in calls], ['core', 'dependent'])
-        self.assertEqual(len(self.completion_calls), 2)
-        self.assertEqual([f['key'] for f in calls[1]['feature_catalog']], ['apply','approve','stats'])
-        self.assertTrue(result.source_review_verified); self.assertEqual([r['review_phase'] for r in reviews], ['coverage','accuracy'])
-        self.assertEqual(budget.remaining, 4); self.assertEqual(base, ProjectState())
-        self.assertTrue(any(stage=='structured_initial_extracted' for stage,_ in trace))
-        validate_state(self.template, result.state)
-        out = self.template.export(result.state); feats = out['release_scope']['features']
-        self.assertEqual([f['priority'] for f in feats], ['P0','P0','P1'])
-        self.assertFalse(feats[2]['included_in_release'])
-        self.assertEqual(feats[0]['done_criteria'], ['자료 번호 입력 가능'])
-        self.assertEqual(out['release_plan']['pre_launch_checks'], ['신청부터 검토 승인까지 정상 흐름 완료'])
-        self.assertEqual(out['overview']['team_members'], ['김개발'])
-        self.assertEqual(out['policies']['open_considerations'], ['연락 방식은 추후 결정한다.'])
-        self.assertIn('다른 회원의 비공개 신청을 볼 수 없다', out['policies']['eligibility_and_permissions'])
-        self.assertEqual(out['user_experience']['screens'][0]['next_screen'], '확인 화면')
-        self.assertEqual(out['user_experience']['screens'][0]['related_features'], [feats[0]['id']])
-        self.assertEqual([e['condition'] for e in out['policies']['exceptions']], ['중복 신청', '신청 마감 후'])
-        self.assertEqual([d['source'] for d in out['data_rules']['fields']], ['회원 직접 입력', None, None])
-        self.assertIsNone(out['data_rules']['fields'][2]['required'])
-        self.assertIn('철회할 때만', out['data_rules']['fields'][2]['purpose'])
-        self.assertEqual(out['release_plan']['milestones'][0]['schedule'], '3주')
-
     def test_short_actual_adapter_keeps_single_call(self):
         payload = dict(self.payload, source_text=TEXT)
         parts = {p['extraction_part']:p for p in initial_partitions(payload)}
@@ -433,49 +342,36 @@ class SlotExtractionTests(unittest.TestCase):
         self.assertTrue(draft.fields)
 
     def test_adapter_converts_invalid_number_to_existing_model_error(self):
+        from tests.test_gpt_runtime import response
         def parse(**kwargs):
-            schema = self.schema; assert_wire_contract(self, kwargs, schema)
+            schema = self.schema
             raw = self.blank(); raw['sections']['overview']['summary'] = slot('자료', -1)
             schema.model_validate(raw)
-            return claude_message(json.dumps(raw, ensure_ascii=False))
+            return response(json.dumps(raw, ensure_ascii=False))
         with self.assertRaises(ModelError) as error: self.adapter(parse).structured_extract(self.payload)
         self.assertEqual(error.exception.kind, 'candidate_validation')
         self.assertIn('invalid_initial_source_ref', error.exception.issues[0])
 
-    def test_existing_structural_and_semantic_patch_contract_unchanged(self):
+    def adapter(self, parse):
+        from providers.gpt.adapter import GPTExtractor
+        from providers.gpt.runtime import GPTRuntime, GPTSettings
+        model=GPTExtractor()
+        model.runtime=GPTRuntime(GPTSettings(schema_mode='guided'),client=SimpleNamespace(responses=SimpleNamespace(create=parse)))
+        return model
+
+    def fake_parse(self, calls, parts, *, duplicate_first_dependent=False):
+        from tests.test_gpt_runtime import response
         def parse(**kwargs):
-            req = decode_claude_payload(kwargs)
-            _, schema = typed_contract(self.fields, IDENTITIES, indexed=req['repair_kind'] == 'semantic')
-            self.assertFalse(issubclass(schema, InitialSlotDraft)); assert_wire_contract(self, kwargs, schema)
-            raw = {'remove': [], 'upsert': {'sections': [{'section': 'overview', 'facts': [{'field':'summary','value':'신청과 검토','quotes':[SEG[0]],'mode':'set'}]}], 'rows': []}}
-            schema.model_validate(raw)
-            return claude_message(json.dumps(raw, ensure_ascii=False))
-        model = self.adapter(parse)
-        for kind in ('structure','semantic'):
-            request = dict(self.payload, previous_draft=StructuredDraft(fields=[]).model_dump(), repair_kind=kind)
-            patch_result = model.structured_correct(request)
-            self.assertEqual(patch_result.upsert[0].value, '신청과 검토')
-        self.assertNotIn('고정 슬롯', CORRECT_PROMPT)
-        self.assertNotIn('고정 슬롯', STRUCTURAL_CORRECT_PROMPT)
-
-    def test_input_and_parsed_response_not_mutated(self):
-        raw = self.blank(); raw['sections']['overview']['summary'] = slot('자료', 0)
-        obj = self.schema.model_validate(raw); before = obj.model_dump(by_alias=True)
-        self.assertEqual(to_initial_slot_draft(obj, source_text=TEXT), to_initial_slot_draft(obj, source_text=TEXT))
-        self.assertEqual(obj.model_dump(by_alias=True), before)
-        self.assertEqual(raw['sections']['overview']['summary']['source_refs'], [0])
-
-    def test_domain_neutral_targeted_guidance_present_in_actual_schema(self):
-        schema = self.schema.model_json_schema()['$defs']
-        for path, expected in INITIAL_FIELD_GUIDANCE.items():
-            group, _, leaf = path.rpartition('.')
-            with self.subTest(path=path):
-                self.assertEqual(schema['InitialSlots_'+group.replace('.', '_')]['properties'][leaf]['description'], expected)
-        for text in ('독립 출시 범위', '금지 동작', '개별 필드별', 'source_refs', '필드별 슬롯', '미정·보류', '실제 입력 주체', '별도 행', '전용 필드'):
-            self.assertIn(text, EXTRACT_PROMPT)
-        self.assertNotIn('EquipFlow', EXTRACT_PROMPT)
-        self.assertNotIn('장비 관리자', EXTRACT_PROMPT)
-
+            request=json.loads(kwargs['input'][1]['content'].split('\n',1)[1].rsplit('\n',1)[0])
+            calls.append(request)
+            part=parts[request.get('extraction_part','all')]
+            raw=self.fixture_part(part)
+            initial_slot_contract(part['fields'],part['identities']).model_validate(raw)
+            content=json.dumps(raw,ensure_ascii=False)
+            if duplicate_first_dependent and request.get('extraction_part')=='dependent' and sum(c.get('extraction_part')=='dependent' for c in calls)==1:
+                content=content.replace('"sections":','"sections": {}, "sections":',1)
+            return response(content)
+        return parse
 
 if __name__ == '__main__':
     unittest.main()

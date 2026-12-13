@@ -1,2 +1,0 @@
-# Gemini Provider를 사용할 때 기존 requirements.txt에 추가 설치한다.
-google-genai>=1.55

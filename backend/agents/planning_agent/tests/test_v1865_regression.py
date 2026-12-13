@@ -1,4 +1,4 @@
-"""Recorded V18.64 split findings and structural variations; no live API calls."""
+# 회귀 동작을 검증한다.
 import json
 from pathlib import Path
 from hashlib import sha256

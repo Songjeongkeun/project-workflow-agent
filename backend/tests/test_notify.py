@@ -10,7 +10,8 @@ import config
 from agents import AGENTS, stubs
 from db import fetch_all, get_connection, init_db, insert, update
 from main import app
-from services import notify, sessions
+from conftest import write_planning_pdf
+from services import artifacts, notify, notion_docs, sessions
 
 PW = "test-pw"
 SLACK = {"kim": "U_KIM", "lee": "U_LEE", "park": "U_PARK", "choi": "U_CHOI"}
@@ -200,9 +201,10 @@ def test_notion_pages_follow_the_run(client, monkeypatch):
     ]
 
     config.NOTIFY_ENABLED = True
-    pdf = config.DATA_DIR / "planning_agent" / "outputs" / f"p{pid}_planning.pdf"  # A01이 만든 기획서 PDF
-    pdf.parent.mkdir(parents=True, exist_ok=True)
-    pdf.write_bytes(b"%PDF-")
+    write_planning_pdf(config.DATA_DIR, pid)  # A01이 만든 기획서 PDF
+    api_pdf = config.DATA_DIR / "code_agent" / "outputs" / f"p{pid}_api_spec.pdf"  # A03이 만든 API 명세서 PDF
+    api_pdf.parent.mkdir(parents=True, exist_ok=True)
+    api_pdf.write_bytes(b"%PDF-")
     fake = FakeNotion()
     fake.fail_next = "rate_limited for ntn_secret-token"       # 처음 실제로 게시하는 것(확정 기획서)은 실패한다
     # Slack 9(초대 3 포함) + Notion 3 (초안 v1·v2는 더 새 확정본이 있어 건너뛰고, 확정본은 실패)
@@ -220,6 +222,7 @@ def test_notion_pages_follow_the_run(client, monkeypatch):
     assert fake.titled("회의실 예약")["parent"] == "parent"
     assert sorted(p["title"] for p in fake.pages.values() if p["parent"] == "page1") == ["검사 결과", "기술 명세", "기획서와 완료 조건", "배포 기록"]
     assert "배포 확인: 배포 확인 생략 (임시)" in fake.titled("배포 기록")["markdown"]
+    assert fake.titled("기술 명세")["pdf"] == "API_명세서.pdf" and "pdf" not in fake.titled("검사 결과")
     assert fake.titled("기획서와 완료 조건")["markdown"] is None
 
     # 시각이 지나면 다시 게시한다. 이미 만든 페이지에 쓰므로 페이지가 늘지 않는다
@@ -255,3 +258,47 @@ def test_user_text_cannot_ping_channel_or_fake_links(client):
     assert "&lt;http://evil.example|Orbit에서 승인하기&gt; &lt;@U_LEE&gt;" in rejected
     assert "<http://evil" not in rejected and "<@U_LEE>" not in rejected
     assert notify.slack_link("http://x", "a|b>c") == "<http://x|a¦b&gt;c>"  # 링크 글자가 링크를 깨지 못한다
+
+
+def test_notion_tech_spec_uses_spec_field_names():
+    """A03 기술 명세의 실제 필드(components, apis, data_entities)로 Notion 문서를 채운다."""
+    spec = {
+        "components": [{"name": "도서 API", "role": "대여·반납 처리", "feature_ids": ["FEAT-001"]}],
+        "apis": [{
+            "method": "POST", "path": "/rentals", "purpose": "도서 대여", "request": "book_id", "response": "대여 기록",
+            "errors": [{"condition": "이미 대여 중", "status": 409, "message": "대여 중인 도서입니다"}],
+            "feature_ids": ["FEAT-001"], "linked_ac_ids": ["AC-001-01"],
+        }],
+        "data_entities": [{"name": "Rental", "fields": [{"name": "book_id", "data_type": "int", "is_required": True}], "feature_ids": ["FEAT-001"]}],
+        "planned_paths": ["app/main.py"],
+    }
+    doc = notion_docs.tech_spec({"version": 2}, spec, "a" * 40, "http://orbit/p/1")
+    assert "- **도서 API** 대여·반납 처리 (FEAT-001)" in doc
+    assert "- `POST /rentals` 도서 대여 (FEAT-001, AC-001-01)" in doc
+    assert "\t- 요청: book_id" in doc and "\t- 오류 409: 이미 대여 중 → 대여 중인 도서입니다" in doc
+    assert "- **Rental** book_id(int, 필수) (FEAT-001)" in doc
+    assert "- `app/main.py`" in doc and "(없음)" not in doc
+    assert notion_docs.tech_spec({"version": 1}, {}, "b" * 40, "http://orbit/p/1").count("- (없음)") == 4
+
+
+def test_stale_planning_pdf_is_not_used(client):
+    """기획서를 새로 썼는데 PDF 만들기만 실패하면 예전 PDF가 남는다. 그 PDF는 Notion·깃·화면에 내보내지 않는다."""
+    assert artifacts.planning_pdf(7) is None                     # PDF 없음
+    write_planning_pdf(config.DATA_DIR, 7)
+    assert artifacts.planning_pdf(7).read_bytes() == b"%PDF-1.4 plan"
+    out = config.DATA_DIR / "planning_agent" / "outputs"
+    (out / "p7_requirements.json").write_bytes(b'{"overview": {"name": "v2"}}')   # 요구사항만 새것
+    assert artifacts.planning_pdf(7) is None
+    write_planning_pdf(config.DATA_DIR, 7)
+    (out / "p7_planning.pdf").write_bytes(b"%PDF- other")       # PDF가 기록과 다름
+    assert artifacts.planning_pdf(7) is None
+    (out / "p7_planning.review.json").write_text("{", encoding="utf-8")   # 기록을 못 읽음
+    assert artifacts.planning_pdf(7) is None
+
+
+def test_notion_tech_spec_shows_revisions():
+    spec = {"apis": [], "revisions": [{"at": "2026-12-10 15:00", "requests": ["G4 반려: 메시지 수정"], "changed_files": ["app/loans.py"], "summary": "고쳤다"}]}
+    doc = notion_docs.tech_spec({"version": 1}, spec, "a" * 40, "http://orbit/p/1")
+    assert "## 반려 뒤 수정 내역" in doc and "- **수정 1** (2026-12-10 15:00) 고쳤다" in doc
+    assert "\t- 요청: G4 반려: 메시지 수정" in doc and "\t- 바뀐 파일: `app/loans.py`" in doc
+    assert "반려 뒤 수정 내역" not in notion_docs.tech_spec({"version": 1}, {"apis": []}, "a" * 40, "x")

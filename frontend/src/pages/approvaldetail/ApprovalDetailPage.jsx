@@ -8,6 +8,7 @@ import ErrorBox from "../../components/errorbox/ErrorBox";
 import Loading from "../../components/loading/Loading";
 import PageTitle from "../../components/pagetitle/PageTitle";
 import TableCard from "../../components/tablecard/TableCard";
+import { sentText } from "../../utils/agents";
 import { DECISION_LABEL, RESULT_LABEL, ROLE_LABEL, dayTimeText, shortSha } from "../../utils/labels";
 import styles from "./ApprovalDetailPage.module.css";
 
@@ -117,7 +118,7 @@ function subText(data) {
 function footerText(data) {
   if (data.gate === "G2") return `${ROLE_LABEL[data.role]} 담당으로 화면 계획 v${data.target_version ?? "-"}을 승인합니다.`;
   if (data.gate === "G3") return `승인은 후보 커밋 ${shortSha(data.g3?.candidate_sha)}에만 적용됩니다.`;
-  return "승인한 SHA만 배포합니다. 완료는 실제 주소 검사까지 통과한 후 표시합니다.";
+  return "승인한 SHA만 배포합니다. 배포한 주소에서 첫 화면과 커밋을 확인한 뒤 완료로 표시합니다.";
 }
 
 // 제목 오른쪽 상태 표시
@@ -195,19 +196,23 @@ function G2({ data }) {
   );
 }
 
-// G3 범위 밖 변경: 안내 상자와 파일 표
+// G3 계획 밖 파일: 안내 상자와 파일 표
+// kind: changed = 계획에 없던 파일이 실제로 바뀜, refused = 개발 에이전트가 쓰려다 막혀 쓰지 않음 (커밋에 없다)
 function G3({ data }) {
   const g3 = data.g3;
+  const refused = g3.kind === "refused";
   return (
     <>
-      <Box tone="warn" title="계획 범위를 넘는 변경입니다">
-        {`기술 명세에 없던 파일 ${g3.changes.length}개가 바뀌었습니다. 승인 전에는 다음 단계로 진행하지 않습니다.`}
+      <Box tone="warn" title={refused ? "작업 계획 밖 파일을 쓰려고 했습니다" : "계획 범위를 넘는 변경입니다"}>
+        {refused
+          ? `개발 에이전트가 작업 계획에 없던 파일 ${g3.changes.length}개를 쓰려다 막혀 쓰지 않았습니다. 승인하면 이 파일 없이 테스트로 넘어가고, 반려하면 의견과 함께 다시 개발합니다.`
+          : `기술 명세에 없던 파일 ${g3.changes.length}개가 바뀌었습니다. 승인 전에는 다음 단계로 진행하지 않습니다.`}
       </Box>
       <TableCard>
         <table className={styles.table}>
           <thead>
             <tr>
-              <th>변경 파일</th>
+              <th>{refused ? "쓰지 않은 파일" : "변경 파일"}</th>
               <th>이유</th>
             </tr>
           </thead>
@@ -252,13 +257,19 @@ function G4({ data }) {
             </dd>
           </div>
           <div>
-            <dt>검사 계획</dt>
-            <dd>{`완료 조건 ${g4.results.length}개 · 실제 주소에서 재검사`}</dd>
+            <dt>검사</dt>
+            <dd>{`배포 전 완료 조건 ${g4.results.length}개 검사 · 배포 뒤에는 첫 화면과 배포된 커밋을 확인`}</dd>
           </div>
           {g4.qa && (
             <div>
-              <dt>QA (결함이 있어도 승인할 수 있음)</dt>
+              <dt>QA</dt>
               <dd className={g4.qa.defect_count ? styles.failText : ""}>{g4.qa.summary}</dd>
+            </div>
+          )}
+          {g4.qa?.review && (
+            <div>
+              <dt>QA 결정</dt>
+              <dd>{`${g4.qa.review.by} 님이 결함을 확인하고 고치지 않기로 했습니다 (${sentText(g4.qa.review.at)})`}</dd>
             </div>
           )}
         </dl>
@@ -274,8 +285,8 @@ function G4({ data }) {
               </tr>
             </thead>
             <tbody>
-              {g4.qa.defects.map((d) => (
-                <tr key={`${d.phase}-${d.id}-${d.name}`}>
+              {g4.qa.defects.map((d, i) => (
+                <tr key={`${d.phase}-${d.id}-${d.name}-${i}`}>
                   <td className={styles.strong}>{d.name}</td>
                   <td>{`${d.phase} · ${d.id}`}</td>
                   <td>
@@ -305,7 +316,14 @@ function G4({ data }) {
             {g4.results.map((r) => (
               <tr key={r.ac_id}>
                 <td className={styles.strong}>{r.ac_id}</td>
-                <td className={r.result === "fail" ? styles.failText : ""}>{RESULT_LABEL[r.result]}</td>
+                {r.confirmed ? (
+                  // 검사는 실패했거나 돌지 않았지만 개발 담당이 직접 확인해 통과로 본 조건 (누가 왜 했는지는 테스트 화면에 있다)
+                  <td className={styles.byHandText}>
+                    직접 확인함 <small>검사 결과는 {RESULT_LABEL[r.result]}</small>
+                  </td>
+                ) : (
+                  <td className={r.result === "fail" ? styles.failText : ""}>{RESULT_LABEL[r.result]}</td>
+                )}
               </tr>
             ))}
           </tbody>

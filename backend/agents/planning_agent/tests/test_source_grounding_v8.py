@@ -1,4 +1,4 @@
-"""Regression tests for exact source anchoring; no live model requests."""
+# 원문 근거 검증 동작을 검증한다.
 from types import SimpleNamespace
 
 import pytest
@@ -22,15 +22,12 @@ from tests.test_mixed_semantic_progress_v7 import case
 
 @pytest.fixture(scope='module')
 def rejected_relation(case):
-    # Actual FIX05 relation proposal; the rejected assessment is synthetic.
     issue = next(i for i in AccuracyVerdict.model_validate(case.f['accuracy'][1]).issues
                  if i.kind == 'relation' and i.targets[0].local_key == '장비 코드')
     assessment = next(a for a in IssueAuditVerdict.model_validate(case.f['adjudicate']).assessments
                       if a.issue_id == issue_id(issue))
     ref = next(n for n, s in enumerate(case.segments)
                if s == '관련 기능: 장비 예약 신청, 예약 내역 조회')
-    # There are multiple identical-looking labels elsewhere: use the actual
-    # data row location, rather than a hard-coded segment index.
     assert case.segments[ref] == '관련 기능: 장비 예약 신청, 예약 내역 조회'
     return SimpleNamespace(case=case, issue=issue, assessment=assessment, ref=ref)
 
@@ -125,7 +122,6 @@ def test_original_claude_scope_rules_restored():
     from hashlib import sha256
     from pathlib import Path
     import core.requirement_semantics as semantics
-    # The pre-GPT Claude Git revision and original GPT integration share this file.
     raw = Path(semantics.__file__).read_bytes().replace(b'\r\n', b'\n')
     assert sha256(raw).hexdigest() == 'b634ae5776fd2b0e85f311902ff23e47de952ca66b48c81fa736aaa59d52959f'
     for prompt in (RULE_PLACEMENT_POLICY, EXPLICIT_COMPLETION_RULE, COMPLETION_AUDIT_RULE,
@@ -213,9 +209,9 @@ def test_independent_assessment_scopes_only_reference_ledger(monkeypatch):
     assert reviewer.budget.remaining == 5
 
 
+# 예약과 다른 도메인의 구조상 유효한 후보에 의미 오류를 넣어 교정 범위를 재현한다.
 @pytest.fixture
 def repair_scope_case():
-    """A non-reservation domain; semantic mistakes remain valid data structurally."""
     from pathlib import Path
     from core.planning_logic import Source, review_segments
     from core.planning_schema import Template, ProjectState, IDENTITIES
@@ -281,7 +277,7 @@ def test_repair_preflight_excludes_only_unexecutable_positive_scope(repair_scope
         start=0,end=len(c.source.text),segments=c.segments,scoped=True,field_audit_required=True,revision=1,trace=None)
     assert not result.errors, result.errors
     assert all(f in result.draft.fields for f in c.draft.fields)
-    assert verdict == before  # deferred findings are not resolved by planning
+    assert verdict == before
 
 
 def test_repair_preflight_preserves_deletion_clear_and_dependency_contracts(repair_scope_case):
@@ -290,7 +286,6 @@ def test_repair_preflight_preserves_deletion_clear_and_dependency_contracts(repa
     c = repair_scope_case
     def plan(*issues):
         return build_correction_plan(StructuredVerdict(valid=False,issues=list(issues)),c.t,len(c.segments),c.draft,c.candidate.state,scoped=True)
-    # Negative evidence can justify an actual deletion, not a positive replacement.
     removal = c.issue(c.fmt,'code',action='remove')
     assert (c.fmt,'code','remove') in plan(removal).allowed
     clear = c.issue(c.origin,'code')
@@ -302,9 +297,7 @@ def test_repair_preflight_preserves_deletion_clear_and_dependency_contracts(repa
     assert converted == {(c.origin,'code')} and len(patch.remove) == 1 and not patch.upsert
     coupled = c.issue(c.link,'code')
     coupled.targets.extend(removal.targets)
-    # A dependent removal is not detached from the blocked replacement.
     assert not plan(coupled).allowed
-    # A separate independently grounded issue can authorize the same target.
     assert (c.link,'code','upsert') in plan(c.issue(c.link,'code'),c.issue(c.link,'code',refs=[3])).allowed
 
 
@@ -364,16 +357,12 @@ def test_existing_independent_retry_establishes_grounding_without_extra_stage(re
     assert calls[1]['proposed_issues'] == calls[0]['proposed_issues']
     assert result.issues[0].source_indices == [3]
     assert build_correction_plan(result,c.t,len(c.segments),c.draft,c.candidate.state,scoped=True).allowed == {(c.link,'code','upsert')}
-    # With no retry budget, an absence confirmation remains unresolved rather
-    # than inventing source scope or spending a correction call that cannot work.
     calls.clear()
     reviewer.budget.remaining = 1
     held = reviewer.adjudicate(original,[issue],reviewer.scoped_request(c.candidate,c.draft),c.candidate,c.draft)
     assert len(calls) == 1 and reviewer.budget.remaining == 1
     assert not held.valid and not held.issues[0].targets
     from extraction.semantic_coordinator import review_and_repair
-    # The coordinator must also honor executable scope for a raw/recheck
-    # verdict that bypassed adjudication, not just a previously held issue.
     monkeypatch.setattr(SemanticReviewer,'review',lambda *args: original)
     def unexpected_call(*args,**kwargs):
         pytest.fail('unexecutable repair must not call the model')

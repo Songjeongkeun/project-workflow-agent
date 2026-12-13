@@ -1,4 +1,4 @@
-"""Source classification continuity, with real recorded receipts and explicit simulated decisions."""
+# 완료 기준 분류 일관성 동작을 검증한다.
 from copy import deepcopy
 
 import pytest
@@ -14,8 +14,6 @@ from extraction.completion_coverage import (
 from extraction.structured_candidate import inspect_candidate
 from extraction.structured_contracts import StructuredDraft
 from providers.gpt.adapter import GPTExtractor
-from providers.claude.adapter import ClaudeExtractor
-from providers.gemini.adapter import GeminiExtractor
 from tests.test_completion_classification_conflict import (
     DOC, TEXT, WireAdapter, make_inventory, make_receipt,
 )
@@ -38,8 +36,6 @@ def classify_as_other(payload):
 
 def test_opt_in_keeps_existing_provider_contracts():
     assert GPTExtractor.supports_scoped_completion_classification is True
-    assert not getattr(ClaudeExtractor, 'supports_scoped_completion_classification', False)
-    assert not getattr(GeminiExtractor, 'supports_scoped_completion_classification', False)
 
 
 def test_disjoint_forward_disputes_preserve_other_facts_and_never_flip_twice():
@@ -65,8 +61,6 @@ def test_disjoint_forward_disputes_preserve_other_facts_and_never_flip_twice():
     assert second[0] == first[0] and second[1]['disposition'] == 'other'
     assert next(iter(a.classification_revisions.values())) == {'S0-F0', 'S1-F0'}
     assert b.remaining == 3 and len(m.requests) == 5
-    # A later conflicting classification of a previously adjudicated fact
-    # must not restart the full inventory or silently change its identity.
     changed['release_scope']['features'][0]['done_criteria'].append('처리 결과를 기록한다.')
     decisions['S0-F0'] = 'covered'
     with pytest.raises(ModelError) as err:
@@ -79,7 +73,6 @@ def test_disjoint_forward_disputes_preserve_other_facts_and_never_flip_twice():
 @pytest.mark.parametrize('fault', ['claim', 'quotes', 'wrong_scope', 'unrelated'])
 def test_forward_only_reclassification_cannot_replace_original_source_inventory(fault):
     inv = make_inventory(dispositions=('required', 'required'))
-    # A second fact in the same source row must be immutable as well.
     inv.segments[0].facts.append(SourceCondition(claim='별도 조건', disposition='other', feature_ids=[],
         quotes=[review_segments(TEXT)[0]], reason='보존할 기존 사실'))
     facts = condition_records(inv)
@@ -189,9 +182,7 @@ def test_final06_exact_discovery_keeps_identity_without_merging_paraphrases(fina
     assert [(r.check.fact_id, r.source_ref) for r in routed.additional_conditions] == [('E0', 129)]
     assert next(c for c in routed.checks if c.fact_id == 'S125-F0').decision == 'missing'
     assert not receipt_errors(routed, facts, x.segments, features(doc), allow_classification_disputes=True, allow_feature_disputes=True)
-    # Same source quote but a differently phrased claim is not silently merged.
     assert next(c for c in routed.checks if c.fact_id == 'S129-F0').decision == 'not_required'
-    # This new source classification response is simulated, not recorded API output.
     def map_it(p):
         assert p['disputed_fact_ids'] == ['S125-F0']
         rows = deepcopy(p['classification_scope'])
@@ -205,4 +196,4 @@ def test_final06_exact_discovery_keeps_identity_without_merging_paraphrases(fina
     retained = {f['fact_id']:f for f in condition_records(next(iter(a.inventories.values())))}
     assert retained['S129-F1']['quotes'] == retained['S129-F0']['quotes']
     assert all(retained[f['fact_id']] == f for f in facts if f['fact_id'] != 'S125-F0')
-    assert 'S129-F1' not in ctx  # no invented same-candidate independent coverage
+    assert 'S129-F1' not in ctx

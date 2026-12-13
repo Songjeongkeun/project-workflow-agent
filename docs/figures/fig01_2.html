@@ -60,8 +60,8 @@
   <text class="t mid llm-t" x="620" y="570">A03</text><text class="s mid llm-s" x="620" y="598">개발</text>
   <rect class="llm" x="500" y="656" width="240" height="90" rx="10"/>
   <text class="t mid llm-t" x="620" y="696">A04</text><text class="s mid llm-s" x="620" y="724">테스트 및 검증</text>
-  <rect class="llm" x="500" y="782" width="240" height="90" rx="10" style="stroke-dasharray:9 6"/>
-  <text class="t mid llm-t" x="620" y="822">A06</text><text class="s mid llm-s" x="620" y="850">QA (계획)</text>
+  <rect class="llm" x="500" y="782" width="240" height="90" rx="10"/>
+  <text class="t mid llm-t" x="620" y="822">A06</text><text class="s mid llm-s" x="620" y="850">QA</text>
   <rect class="gray" x="500" y="902" width="240" height="90" rx="10"/>
   <text class="t mid" x="620" y="942">A05</text><text class="s mid" x="620" y="970">배포</text>
 
@@ -69,7 +69,7 @@
   <path class="a" d="M314 449H496" marker-end="url(#ar)"/>
   <path class="a" d="M314 575H496" marker-end="url(#ar)"/>
   <path class="a" d="M314 701H496" marker-end="url(#ar)"/>
-  <path class="d" d="M314 827H496" marker-end="url(#ar)"/>
+  <path class="a" d="M314 827H496" marker-end="url(#ar)"/>
   <path class="a" d="M314 947H496" marker-end="url(#ar)"/>
   <text class="l mid" x="398" y="310">지시 · 결과</text>
 
@@ -104,11 +104,11 @@
   <path class="a" d="M1122 739H1200" marker-end="url(#ar)"/>
   <text class="l mid" x="1160" y="727">실행</text>
 
-  <rect class="gray" x="1204" y="790" width="322" height="66" rx="10" style="stroke-dasharray:9 6"/>
-  <text class="t mid" x="1365" y="818" style="font-size:22px">QA 환경 (계획)</text>
+  <rect class="gray" x="1204" y="790" width="322" height="66" rx="10"/>
+  <text class="t mid" x="1365" y="818" style="font-size:22px">QA 환경</text>
   <text class="s mid" x="1365" y="844" style="font-size:17px">검사한 커밋 · Docker Compose</text>
-  <path class="d" d="M740 827H1200" marker-end="url(#ar)"/>
-  <text class="l mid" x="971" y="815">기능 · 보안 검사</text>
+  <path class="a" d="M740 827H1200" marker-end="url(#ar)"/>
+  <text class="l mid" x="971" y="815">기능 · 보안 검사 (Codex · Playwright)</text>
 
   <rect class="gray" x="1204" y="872" width="322" height="96" rx="10"/>
   <text class="t mid" x="1365" y="904" style="font-size:22px">배포 컨테이너</text>
@@ -124,12 +124,15 @@
   <text class="t mid" x="1802" y="124">Notion</text><text class="s mid" x="1802" y="152">문서 게시 · 일정 (계획)</text>
   <rect class="ext" x="1652" y="193" width="300" height="88" rx="10"/>
   <text class="t mid" x="1802" y="231">Slack</text><text class="s mid" x="1802" y="259">승인 요청 · 단계 알림</text>
-  <rect class="ext" x="1652" y="300" width="300" height="88" rx="10"/>
-  <text class="t mid" x="1802" y="338">Claude API</text><text class="s mid" x="1802" y="366">Sonnet 5.5 · A04는 Opus 5.5</text>
-  <rect class="ext" x="1652" y="432" width="300" height="88" rx="10"/>
-  <text class="t mid" x="1802" y="470">Figma</text><text class="s mid" x="1802" y="498">원격 MCP</text>
+  <rect class="ext" x="1652" y="300" width="300" height="140" rx="10"/>
+  <text class="t mid" x="1802" y="336">LLM API</text>
+  <text class="s mid" x="1802" y="366" style="font-size:17px">A01 · OpenAI GPT-6 Luna</text>
+  <text class="s mid" x="1802" y="392" style="font-size:17px">A02 · A03 · Claude Sonnet 5.5</text>
+  <text class="s mid" x="1802" y="418" style="font-size:17px">A04 · Claude Opus 또는 Gemini</text>
+  <rect class="ext" x="1652" y="460" width="300" height="88" rx="10"/>
+  <text class="t mid" x="1802" y="498">Figma</text><text class="s mid" x="1802" y="526">원격 MCP</text>
   <rect class="ext" x="1652" y="612" width="300" height="102" rx="10"/>
-  <text class="t mid" x="1802" y="657">GitHub</text><text class="s mid" x="1802" y="685">원격 저장소 · QA 이슈 (계획)</text>
+  <text class="t mid" x="1802" y="657">GitHub</text><text class="s mid" x="1802" y="685">원격 저장소 · QA 이슈</text>
 
   <path class="a" d="M278 278V155H1604"/>
   <path class="a" d="M1604 130V237"/>
@@ -138,10 +141,10 @@
   <text class="l mid" x="925" y="143">문서 게시 · 단계 알림</text>
 
   <path class="a" d="M758 344H1648" marker-end="url(#ar)"/>
-  <text class="l mid" x="1203" y="332">모델 호출 (A01~A04, A06)</text>
+  <text class="l mid" x="1203" y="332">모델 호출 (A01~A04)</text>
 
-  <path class="a" d="M1122 475H1648" marker-end="url(#ar)"/>
-  <text class="l mid" x="1385" y="463">화면 쓰기 · 읽기</text>
+  <path class="a" d="M1122 490H1648" marker-end="url(#ar)"/>
+  <text class="l mid" x="1385" y="478">화면 쓰기 · 읽기</text>
 
   <path class="a" d="M620 992V1086H1770V718" marker-end="url(#ar)"/>
   <text class="l mid" x="1385" y="1076">승인한 커밋 git push (G4 승인 뒤)</text>
@@ -151,8 +154,6 @@
 
   <rect class="llm" x="52" y="1176" width="26" height="20" rx="4"/>
   <text class="s" x="88" y="1193">LLM 에이전트</text>
-  <rect class="llm" x="1320" y="1176" width="26" height="20" rx="4" style="stroke-dasharray:6 4"/>
-  <text class="s" x="1356" y="1193">계획</text>
   <rect class="gray" x="248" y="1176" width="26" height="20" rx="4"/>
   <text class="s" x="284" y="1193">코드로 동작 (LLM 없음)</text>
   <rect class="mcp" x="546" y="1176" width="26" height="20" rx="4"/>

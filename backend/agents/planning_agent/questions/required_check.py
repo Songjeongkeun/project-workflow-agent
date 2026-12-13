@@ -13,7 +13,7 @@ LEGACY_KEYS = ('done', 'technology')
 ROW_KEYS = {'behavior', 'scope', 'done'}
 PREFIX = '[필수확인:'
 
-# `RequiredQuestion`의 key · row_id · question · priority · decision_topics 필드와 검증 계약을 정의한다.
+# 필수 확인 항목에 대해 사용자에게 질문할 내용을 담는다.
 class RequiredQuestion(BaseModel):
     model_config = ConfigDict(extra='forbid')
     key: Literal['purpose','users','features','behavior','scope','platform','done','technology']
@@ -22,7 +22,7 @@ class RequiredQuestion(BaseModel):
     priority: int | None = Field(default=None, ge=0, le=100)
     decision_topics: list[str] = Field(default_factory=list)
 
-# `DynamicQuestion`의 path · row_id · question · reason · priority 필드와 검증 계약을 정의한다.
+# 현재 요구사항에서 새롭게 발견한 확인 질문을 담는다.
 class DynamicQuestion(BaseModel):
     model_config = ConfigDict(extra='forbid')
     path: str
@@ -34,7 +34,7 @@ class DynamicQuestion(BaseModel):
     basis: str | list[str] | None = None
     decision_topics: list[str] = Field(default_factory=list)
 
-# `ExistingQuestionDecision`의 question_id · needed · priority · basis 필드와 검증 계약을 정의한다.
+# 기존 질문이 여전히 필요한지에 대한 판정을 담는다.
 class ExistingQuestionDecision(BaseModel):
     model_config = ConfigDict(extra='forbid')
     question_id: str
@@ -42,7 +42,7 @@ class ExistingQuestionDecision(BaseModel):
     priority: int = Field(ge=0, le=100)
     basis: str | list[str] | None = None
 
-# `RequiredAssessment`의 _question_revisions · _queue_tiers · _new_question_tiers · questions · dynamic_questions 필드와 검증 계약을 정의한다.
+# 필수 요구사항의 누락 여부와 필요한 질문을 담는다.
 class RequiredAssessment(BaseModel):
     model_config = ConfigDict(extra='forbid')
     _question_revisions: list[dict] = PrivateAttr(default_factory=list)
@@ -53,7 +53,7 @@ class RequiredAssessment(BaseModel):
     existing_decisions: list[ExistingQuestionDecision] = Field(default_factory=list)
 
 
-# `QuestionMeaningCheck`의 input_key · action · decisions · output_keys · reason 필드와 검증 계약을 정의한다.
+# 질문 내용이 필요한 사용자 결정과 일치하는지 검사한 결과를 담는다.
 class QuestionMeaningCheck(BaseModel):
     model_config = ConfigDict(extra='forbid')
     input_key: str
@@ -63,7 +63,7 @@ class QuestionMeaningCheck(BaseModel):
     reason: str
 
 
-# `QuestionDecisionAudit`의 output_key · missing_decision · known_fact_refs · why_user_decision 필드와 검증 계약을 정의한다.
+# 사용자에게 추가 결정이 필요한 이유와 기존 근거를 담는다.
 class QuestionDecisionAudit(BaseModel):
     model_config = ConfigDict(extra='forbid')
     output_key: str
@@ -72,7 +72,7 @@ class QuestionDecisionAudit(BaseModel):
     why_user_decision: str
 
 
-# `QuestionSemanticReview`의 assessment · checks · issues · decision_audits · missing_questions 필드와 검증 계약을 정의한다.
+# 필수 질문의 의미 검토 결과와 누락된 질문을 담는다.
 class QuestionSemanticReview(BaseModel):
     model_config = ConfigDict(extra='forbid')
     assessment: RequiredAssessment
@@ -86,14 +86,14 @@ class QuestionSemanticReview(BaseModel):
 QUESTION_REVIEW_AREAS=(*KEYS,'security','legal','external_contract','irreversible','core_intent')
 
 
-# `MissingQuestionCheck`의 output_key · reason 필드와 검증 계약을 정의한다.
+# 누락된 질문이 필요한 이유를 담는다.
 class MissingQuestionCheck(BaseModel):
     model_config = ConfigDict(extra='forbid')
     output_key: str
     reason: str
 
 
-# `QuestionCoverageCheck`의 area · status · output_keys · reason 필드와 검증 계약을 정의한다.
+# 각 필수 영역의 질문 검토 완료 여부를 담는다.
 class QuestionCoverageCheck(BaseModel):
     model_config = ConfigDict(extra='forbid')
     area: str

@@ -12,6 +12,26 @@ DEPENDENT_GROUPS = frozenset({'user_experience', 'user_experience.screens',
                               'release_plan.glossary_and_references'})
 
 
+# 공식 양식은 상호 참조하는 하나의 문서로 검토한다. 일반 텍스트의 기존 구간 처리는 유지한다.
+def initial_source_windows(text, *, trace=None):
+    from storage.file_reader import windows
+    from storage.template_validator import TemplateFormatError, validate_template
+    try:
+        validate_template(text)
+    except TemplateFormatError:
+        yield from windows(text)
+        return
+    if trace:
+        trace('structured_initial_source_plan', {
+            'strategy': 'validated_form_whole_source', 'source_length': len(text),
+            'source_segments': len(review_segments(text)),
+            'extraction_partition': 'fields', 'source_window_count': 1,
+        })
+    # 추출은 기존 영역 분할과 공급자의 단계별 출력 예산을 사용한다.
+    # 원문을 잘라 전체 문서의 미기재 여부를 부분 문맥으로 확정하지 않는다.
+    yield 0, len(text)
+
+
 # 중복 원문 없이 현재 구간의 번호와 정확한 문장을 모델에 전달한다.
 def indexed_model_payload(payload):
     from core.object_contract import model_payload
@@ -80,6 +100,7 @@ def extract_initial_window(model, payload, budget, trace):
         if trace and len(parts) > 1:
             trace('structured_initial_extract_part', {'part': name, 'field_count': len(part['fields']),
                   'feature_catalog_count': len(request.get('feature_catalog', []))})
+        # 분할 추출 결과가 허용된 영역 밖의 필드를 수정하는지 검사한다.
         def check(candidate):
             # 분할 응답이 다른 영역을 덮어쓰는 것을 금지한다.
             if len(parts) == 1:

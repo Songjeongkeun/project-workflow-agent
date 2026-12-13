@@ -44,6 +44,8 @@
 .table td { height: 64px; }
 .strong { color: var(--text) !important; font-weight: 700; }
 .failText { color: var(--bad) !important; }
+.byHandText { color: var(--ok) !important; font-weight: 600; }
+.byHandText small { margin-left: 6px; color: var(--muted); font-size: 13px; font-weight: 400; }
 
 /* 의견 */
 .comment {

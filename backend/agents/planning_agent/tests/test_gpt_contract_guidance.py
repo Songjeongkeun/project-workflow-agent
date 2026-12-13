@@ -1,4 +1,4 @@
-"""Replay the actual RESTORE01 contract failures, not a fabricated API success."""
+# 계약 동작을 검증한다.
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -151,8 +151,6 @@ def test_assessment_wire_and_local_response_remain_distinct(replay,mode):
     wire=decode(client.calls[0]); ids=wire.pop('gpt_current_evidence_eligible_issue_ids')
     assert ids==eligible_evidence_ids(p['proposed_issues']) and wire==p
     assert r==IssueAuditVerdict.model_validate(f['assessments'][0])
-    # The fake endpoint intentionally returns a forbidden response; the real
-    # common validator, not a test-only normalization, remains responsible.
     assert 'current_evidence=[]' in client.calls[0]['input'][0]['content']
     assert client.calls[0]['text']['format']['type']==('json_schema' if mode=='auto' else 'json_object')
 

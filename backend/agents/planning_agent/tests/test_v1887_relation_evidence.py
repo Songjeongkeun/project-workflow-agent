@@ -139,7 +139,8 @@ def test_recorded_initial_relation_recovery_preserves_every_other_requirement(re
 
 
 def test_real_graph_document_generation_and_restart_after_relation_repair(tmp_path):
-    from planning_agent import ClaudeExtractor, build_processor
+    from planning_agent import build_processor
+    from tests.common_adapter_fixture import RecordedCommonAdapter
     from main import Project
     from core.request_planning import RequestPlan, RequestAction, RequestReview
     from core.rule_catalog import expand_requirements
@@ -147,7 +148,7 @@ def test_real_graph_document_generation_and_restart_after_relation_repair(tmp_pa
     from docx import Document
     from tests.initial_form_fixtures import recorded_form
     document = recorded_form(tmp_path, FIX['source_text'])
-    class ManagedModel(RecordedRelationAdapter, ClaudeExtractor):
+    class ManagedModel(RecordedRelationAdapter, RecordedCommonAdapter):
         supports_partitioned_initial = False
         def structured_extract(self, p):
             

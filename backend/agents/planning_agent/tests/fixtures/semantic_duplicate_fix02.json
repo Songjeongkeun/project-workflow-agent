@@ -1,0 +1,97 @@
+{
+  "trace_name": "20261211T191728_390886Z_08caae81.jsonl",
+  "record_numbers": {
+    "coverage": 44,
+    "accuracy": 52,
+    "combined": 62
+  },
+  "source_sha256": "8ff7b4ed67943a3b0a0fd7e1e42dcadab7abd0a57133026b0ded331f609331cf",
+  "coverage_issue": {
+    "kind": "missing",
+    "description": "시설 목록은 시설운영팀이 사전에 등록한다.",
+    "source_indices": [
+      177
+    ],
+    "targets": [
+      {
+        "path": "policies.open_considerations",
+        "local_key": null,
+        "action": "upsert"
+      }
+    ]
+  },
+  "coverage_fact": {
+    "source_ref": 177,
+    "facts": [
+      {
+        "description": "시설 목록은 시설운영팀이 사전에 등록한다.",
+        "disposition": "unresolved",
+        "targets": [],
+        "reason": "후보에는 시설 코드의 사전 등록 목록만 언급되어 있고 시설운영팀이 목록을 등록한다는 주체가 저장되어 있지 않다.",
+        "issue_indices": [
+          0
+        ]
+      },
+      {
+        "description": "활성 기술자 목록의 제공 방법은 미정이다.",
+        "disposition": "undecided",
+        "targets": [],
+        "reason": "후보의 추가 고려 사항에 제공 방법이 미정이라고 명시되어 있다.",
+        "issue_indices": []
+      }
+    ]
+  },
+  "accuracy_issue": {
+    "kind": "missing",
+    "description": "시설 목록을 시설운영팀이 사전에 등록한다는 확정 사실이 반영되지 않았습니다.",
+    "source_indices": [
+      177
+    ],
+    "targets": [
+      {
+        "path": "policies.open_considerations",
+        "local_key": null,
+        "action": "upsert"
+      }
+    ]
+  },
+  "missing_check": {
+    "issue_id": "SI-acf26bc83a88952d",
+    "status": "confirmed",
+    "locations": [],
+    "reason": "원문 177번에 시설 목록을 시설운영팀이 사전에 등록한다고 명시되어 있지만, 현재 추가 고려 사항에는 활성 기술자 목록 제공 방법이 미정이라는 내용만 있습니다."
+  },
+  "combined": {
+    "valid": false,
+    "issues": [
+      {
+        "kind": "missing",
+        "description": "시설 목록은 시설운영팀이 사전에 등록한다.",
+        "source_indices": [
+          177
+        ],
+        "targets": [
+          {
+            "path": "policies.open_considerations",
+            "local_key": null,
+            "action": "upsert"
+          }
+        ]
+      },
+      {
+        "kind": "missing",
+        "description": "시설 목록을 시설운영팀이 사전에 등록한다는 확정 사실이 반영되지 않았습니다.",
+        "source_indices": [
+          177
+        ],
+        "targets": [
+          {
+            "path": "policies.open_considerations",
+            "local_key": null,
+            "action": "upsert"
+          }
+        ]
+      }
+    ]
+  }
+}

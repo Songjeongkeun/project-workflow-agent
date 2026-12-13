@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 import re
-from collections import defaultdict
 from core.planning_logic import review_segments, locate, TurnResult
 from core.planning_schema import SYSTEM_OWNED_PATHS, CoverageTarget, IDENTITIES, FEATURE_LINK_PATHS
+from extraction.assessment_contract import current_evidence_mode
 from extraction.semantic_references import (
     literal,
     read_cells,
     read_source_indices,
+    source_indices_for_cells,
     normalize_semantic_row_targets,
     semantic_row_alias,
     quote_indices,
@@ -41,82 +42,7 @@ from extraction.structured_candidate import canonical_semantic_patch, inspect_ca
 from extraction.semantic_evidence import changed_explicit_data_links, new_automatic_input_issues
 
 
-# 동일 문구에서 숫자/부정만 바뀐 경우만 명백한 변형으로 판단한다.
-# 일반적인 문장 유사도나 형태소 추정으로 내용을 삭제하거나 교정하지 않는다.
-_NUM = re.compile(r'\d+(?:[.,]\d+)*')
-
-_NEG_PAIRS = (('할수없다','할수있다'), ('할수없어','할수있어'), ('하지않는다','한다'), ('하지않아','해'),
-              ('cannot','can'), ('mustnot','must'), ('isnotallowed','isallowed'))
-
-
-# 직접 인용 문자열에서 비교할 수치 표현을 추출한다.
-def _numeric_values(text):
-    from decimal import Decimal, InvalidOperation
-    out = []
-    for token in _NUM.findall(text):
-        # 명백한 천 단위 구분만 동일한 숫자로 인정한다.
-        normal = token.replace(',', '') if re.fullmatch(r'\d{1,3}(?:,\d{3})+(?:\.\d+)?', token) else token
-        try:
-            out.append(Decimal(normal))
-        except InvalidOperation:
-            out.append(normal)
-    return out
-
-# 검토 판정에 포함된 주장과 근거를 수집한다.
-def claims(value):
-    values = [value] if isinstance(value, str) else value if isinstance(value, list) else []
-    return {literal(part): part for v in values if isinstance(v, str) for part in review_segments(v) if literal(part)}
-
-# 직접 인용한 문장과 수치/극성만 다른 명백한 모순. 모델이 정상이라 해도 확인한다.
-def literal_mutation_issues(draft, segments):
-    from extraction.semantic_references import quote_indices
-    from extraction.structured_contracts import SemanticIssue, SemanticTarget
-    source = {literal(s): n for n, s in enumerate(segments)}
-    signatures = defaultdict(list)
-    for text, n in source.items():
-        if _NUM.search(text):
-            signatures[_NUM.sub('#', text)].append((text, n))
-    errors = []
-    for f in draft.fields:
-        if f.path in SYSTEM_OWNED_PATHS:
-            continue
-        # 원문 위치가 실제로 연결된 동일 문장만 검사한다.
-        cited = set(quote_indices(f.quotes, segments))
-        for text, claim in claims(f.value).items():
-            if text in source or len(text) < 8:
-                continue
-            matches = {n for original, n in signatures.get(_NUM.sub('#', text), [])
-                       if n in cited and original != text and _NUM.search(text)
-                       and _numeric_values(original) != _numeric_values(text)}
-            for negative, positive in _NEG_PAIRS:
-                for a,b in ((negative,positive),(positive,negative)):
-                    if text.count(a) != 1:
-                        continue
-                    opposite = text.replace(a,b,1)
-                    if opposite in source and source[opposite] in cited:
-                        matches.add(source[opposite])
-            if matches:
-                errors.append(SemanticIssue(kind='distorted', description='직접 근거와 숫자 또는 허용/금지 표현이 달라진 주장: '+claim,
-                              source_indices=sorted(matches), targets=[SemanticTarget(path=f.path,local_key=f.local_key,action='upsert')]))
-    return errors
-
-# 완전 삭제한 원문 문장 자체가 다른 값에도 없으면 자동 승인하지 않는다. 짧은 값, 이름, 우선순위, 추론된 문장은 이 리터럴 규칙의 대상이 아니다.
-def lost_literal_deletions(changes, after, segments):
-    from extraction.semantic_references import quote_indices
-    from extraction.structured_contracts import SemanticIssue, SemanticTarget
-    source = {literal(s): n for n,s in enumerate(segments) if len(literal(s)) >= 12}
-    kept = {k for f in after.fields for k in claims(f.value)}
-    result = []
-    for c in changes:
-        before = c['before']
-        if not before or c['after'] is not None or c['path'] in SYSTEM_OWNED_PATHS:
-            continue
-        refs = set(quote_indices(before['quotes'], segments))
-        lost = {source[k] for k in claims(before['value']) if k in source and k not in kept and source[k] in refs}
-        if lost:
-            result.append(SemanticIssue(kind='regression', description='직접 원문 사실 전체가 삭제되어 다른 저장 위치에서 확인되지 않아 자동 채택을 보류함.',
-                          source_indices=sorted(lost), targets=[SemanticTarget(path=c['path'],local_key=c['local_key'],action='upsert')]))
-    return result
+from extraction.literal_guards import claims, literal_mutation_issues, lost_literal_deletions
 
 
 # 검토 대상이 실제 교정 대상의 경로·행과 일치하는지 확인한다.
@@ -134,6 +60,7 @@ def field_audit_errors(verdict, draft, template, state):
     errors, seen = [], set()
     normalized = normalize_semantic_verdict(verdict, draft, template, state).issues
     supported = set(audit.supported)
+    # 검토 번호가 유효하고 중복되지 않았는지 확인해 기록한다.
     def add(n):
         if not 0 <= n < len(fields) or n in seen:
             errors.append('semantic_field_audit_invalid_or_duplicate_index:' + str(n))
@@ -206,8 +133,7 @@ def assessment_errors(response, issues, window, template, draft, state):
                 and _empty_assessment_location(t, issue, template, state, aliases)) for t in a.locations):
             errors.append('semantic_assessment_invalid_read_location')
         if a.current_evidence and (issue is None or a.decision != 'confirmed'
-                or issue.kind != 'classification' or not issue.targets
-                or any(t.path != _COMPLETION_PATH or t.action != 'upsert' for t in issue.targets)):
+                or current_evidence_mode(issue.kind, issue.targets) is None):
             errors.append('semantic_assessment_unexpected_current_evidence')
         if a.decision == 'confirmed':
             if a.basis not in ('explicit', 'entailed', 'absence') or not (a.current_claim.strip() or a.current_evidence):
@@ -231,6 +157,7 @@ def _empty_assessment_location(location, issue, template, state, aliases):
     if issue.kind not in ('missing', 'classification', 'relation') or path not in template.fields or path in SYSTEM_OWNED_PATHS:
         return False
     parent = path.rpartition('.')[0]
+    # 검토 대상의 행 이름이나 키를 실제 행으로 연결한다.
     def resolve(item):
         if parent not in template.rows:
             return {None} if item is None else set()
@@ -291,6 +218,7 @@ def _multi_completion_claim_matches(text, targets, located, state, aliases):
         else:
             quote = clause.strip()
             keys = list(targets)
+        # 해당 원문이나 저장값이 검토 주장과 정확히 일치하는지 검사한다.
         def matches(k):
             if k in empty:
                 return quote.strip() in absent
@@ -352,6 +280,7 @@ def _claim_reference_rows(state, path, text, aliases=None):
 
 # 정확한 기능 참조와 명시 목록만 사용하고 이름 일부로 대상을 추측하지 않는다.
 def _feature_claim_ids(text, state, aliases=None):
+    # 기능 이름을 유일하게 확인한 공개 기능 ID로 변환한다.
     def one(value):
         matches = _claim_reference_rows(state, 'release_scope.features', value, aliases)
         return state.public_ids.get(next(iter(matches))) if len(matches) == 1 else None
@@ -414,8 +343,7 @@ def _stored_claim_matches(text, cells, state=None, *, allow_compound=False):
                     return True
             elif isinstance(value, str) and locate(value, text.strip()) is not None:
                 return True
-        # A compound citation can name several exact values of one stored list.
-        # Do not join unrelated cells, infer paraphrases, or change link proofs.
+        # 하나의 목록에 실제 저장된 여러 값은 함께 인용할 수 있다. 서로 무관한 필드를 합치거나 링크 근거를 바꾸지 않는다.
         if allow_compound and isinstance(cell.value, list) and key.partition('@')[0] not in FEATURE_LINK_PATHS:
             parts = [p.strip() for p in re.split(r'\s+/\s+|\r?\n', text.strip())]
             exact = {v.strip() for v in values if isinstance(v, str) and v.strip()}
@@ -423,12 +351,76 @@ def _stored_claim_matches(text, cells, state=None, *, allow_compound=False):
                 return True
     return state is not None and _relation_claim_matches(text, cells, state)
 
+# 일반 복수 필드는 각각의 실제 leaf와 정확한 현재값으로 입증한다.
+# 읽기 증명은 기존 쓰기 대상에 대한 확인이며 새로운 쓰기 권한은 아니다.
+def _assessment_leaf_cells(path, item, template, state, aliases):
+    if path not in template.fields or path in template.rows:
+        return {}
+    return read_cells(CoverageTarget(path=path, item=item), template, state, aliases)
+
+
+# 복수 필드 오류에 연결된 실제 저장 셀을 모은다.
+def _multi_field_target_cells(issue, template, state, aliases):
+    if current_evidence_mode(issue.kind, issue.targets) != 'multi_field':
+        return None
+    targets = {}
+    for target in issue.targets:
+        cells = _assessment_leaf_cells(target.path, target.local_key, template, state, aliases)
+        if len(cells) != 1 or targets.keys() & cells.keys():
+            return None
+        key, cell = next(iter(cells.items()))
+        if cell.value in (None, '', []):
+            return None  # 누락되거나 비어 있는 대상에는 기존 부재 검증 계약을 적용한다.
+        targets[key] = cell
+    return targets
+
+
+# 복수 필드 검토 주장이 실제 저장값과 일치하는지 확인한다.
+def _structured_multi_field_claim_matches(check, targets, template, state, aliases):
+    if (not targets or check.decision != 'confirmed' or check.basis not in ('explicit', 'entailed')
+            or not check.current_evidence):
+        return False
+    located = set()
+    for loc in check.locations:
+        located.update(_assessment_leaf_cells(loc.path, loc.item, template, state, aliases))
+    if not targets.keys() <= located:
+        return False
+
+    seen = set()
+    for proof in check.current_evidence:
+        cells = _assessment_leaf_cells(proof.path, proof.item, template, state, aliases)
+        if len(cells) != 1:
+            return False
+        key, cell = next(iter(cells.items()))
+        if key not in targets or key not in located or key in seen:
+            return False
+        quote = proof.quote
+        value = cell.value
+        # 부분 문자열이 아닌 정확한 저장값 전체 또는 목록 항목을 비교한다.
+        # 숫자·빈 값·객체·불리언을 문자열로 강제 변환하지 않는다.
+        if not isinstance(quote, str) or not quote.strip():
+            return False
+        if isinstance(value, bool):
+            valid = quote == ('true' if value else 'false')
+        elif isinstance(value, str):
+            valid = quote == value
+        elif isinstance(value, list):
+            valid = any(isinstance(v, str) and quote == v for v in value)
+        else:
+            valid = False
+        if not valid:
+            return False
+        seen.add(key)
+    return seen == set(targets)
+
+
 # 원문에 대한 주장이 실제 인용 구간 및 허용된 보조 근거와 일치하는지 검사한다.
 def _source_claim_matches(text, refs, segments, *, original_refs=(), supporting_refs=(), required_ref_groups=()):
     # 단일 인용을 먼저 검사한다. 공백으로 구분된 / 또는 줄바꿈만 복수 인용 구분자로 허용한다.
     # 각 인용 전체가 제출한 번호에 존재해야 하며 빈 조각/설명/가짜 인용은 허용하지 않는다.
     if not text.strip() or not refs or any(not 0 <= n < len(segments) for n in refs):
         return False
+    # 해당 원문이나 저장값이 검토 주장과 정확히 일치하는지 검사한다.
     def matches(part):
         return {n for n in refs if locate(segments[n], part.strip()) is not None}
     whole = matches(text)
@@ -538,6 +530,103 @@ def completion_rejection_locations_ok(issue, state, aliases, located):
 
 
 # 새 쓰기 권한은 만들지 않는다. 충분히 입증된 기존 오류만 기존 권한을 유지한다.
+# 원문/현재값/실제 위치의 근거를 같은 읽기 결과에서 구성한다.
+# 교정 권한 부여·오류 보류·판정 삭제는 호출자가 기존 계약대로 수행한다.
+@dataclass
+class _AssessmentEvidence:
+    supplied: set
+    original_refs: set
+    stored: set
+    located: dict
+    targets: dict
+    source_claim_ok: bool
+    current_ok: bool
+    rejection_current_ok: bool
+    grounded_identity: bool
+    absence_ok: bool
+
+
+# 독립 오류 판정에서 검증 가능한 원문 근거를 찾는다.
+def _assessment_evidence(i, check, template, state, aliases, segments):
+    supplied = set(check.source_indices)
+    original_refs = set(i.source_indices)
+    read_groups = [read_cells(loc, template, state, aliases) for loc in check.locations]
+    located = {k: cell for group in read_groups for k, cell in group.items()}
+    stored = source_indices_for_cells((cell for group in read_groups for cell in group.values()), segments)
+    targets = {k: cell for t in i.targets for k,cell in read_cells(
+        CoverageTarget(path=t.path, item=t.local_key), template, state, aliases).items()}
+    relation_audit = (i.kind == 'relation' and i.targets
+                      and all(t.path in FEATURE_LINK_PATHS for t in i.targets))
+    # 관계 오류 기각은 실제 대상 링크의 인용으로 입증한다. 원문 번호만
+    # 추가하거나 다른 행의 증거로 대신할 수 없다. 복수 대상도 각각 확인한다.
+    rejected_relation = relation_audit and check.decision == 'rejected'
+    target_groups = []
+    if (rejected_relation and targets and len(targets) == len(i.targets)
+            and targets.keys() <= located.keys()):
+        target_groups = [read_source_indices([CoverageTarget(path=t.path, item=t.local_key)],
+                          template, state, aliases, segments) for t in i.targets]
+    target_refs = set().union(*target_groups)
+    supporting_refs = (target_refs if rejected_relation else stored if (
+        relation_audit and check.decision == 'confirmed' and check.basis == 'entailed') else ())
+    source_claim_ok = _source_claim_matches(check.source_claim, supplied, segments,
+        original_refs=original_refs, supporting_refs=supporting_refs,
+        required_ref_groups=target_groups)
+    rejection_current_ok = _stored_claim_matches(check.current_claim, located, state,
+        allow_compound=(check.decision == 'rejected' and len(i.targets) == len(targets) == len(located) == 1
+                        and targets.keys() == located.keys()))
+    if rejected_relation:
+        source_claim_ok = bool(target_groups) and all(target_groups) and source_claim_ok
+        rejection_current_ok = _relation_claim_matches(
+            check.current_claim, located, state, required_keys=set(targets), aliases=aliases)
+
+
+    claim_targets = {k: cell for k, cell in targets.items()
+                     if k.partition('@')[0] not in FEATURE_LINK_PATHS or k in located}
+    link_targets = {k for k in targets if k.partition('@')[0] in FEATURE_LINK_PATHS}
+    declared_links = [t for t in i.targets if t.path in FEATURE_LINK_PATHS]
+    grounded_identity = False
+    if link_targets:
+        current_ok = (len(link_targets) == len(declared_links) and
+                      _relation_claim_matches(check.current_claim, claim_targets, state,
+                                              required_keys=link_targets, aliases=aliases))
+    elif (i.kind == 'classification' and i.targets
+          and all(t.path == _COMPLETION_PATH and t.action == 'upsert' for t in i.targets)):
+        completion_cells = _completion_target_cells(i, state, aliases)
+        if check.current_evidence:
+            current_ok = _structured_completion_claim_matches(
+                check.current_evidence, completion_cells, located, state, aliases)
+        else:
+            current_ok = bool(completion_cells and _multi_completion_claim_matches(
+                check.current_claim, completion_cells, located, state, aliases))
+
+            if (not current_ok and completion_cells and len(completion_cells) == 1
+                    and 'done_criteria:' not in check.current_claim
+                    and set(completion_cells) <= located.keys() and targets):
+                current_ok = _stored_claim_matches(check.current_claim, claim_targets, state)
+    elif targets:
+        current_ok = _stored_claim_matches(check.current_claim, claim_targets, state)
+    else:
+        current_ok = (check.current_claim.strip() in ('없음', '미기재', 'null', '[]')
+                      and _empty_target_matches(i, template, state, aliases, located))
+        if not current_ok:
+            grounded_identity = _grounded_new_identity_claim(i, check, template, state, aliases, located, segments)
+            current_ok = grounded_identity
+    if current_evidence_mode(i.kind, i.targets) == 'multi_field' and check.decision == 'confirmed':
+        multi_targets = _multi_field_target_cells(i, template, state, aliases)
+        if multi_targets is not None or check.current_evidence:
+            current_ok = _structured_multi_field_claim_matches(check, multi_targets, template, state, aliases)
+            grounded_identity = False
+    if check.current_evidence and (check.decision != 'confirmed'
+            or current_evidence_mode(i.kind, i.targets) is None):
+        current_ok = rejection_current_ok = grounded_identity = False
+    absence_ok = (check.basis == 'absence' and i.kind == 'unsupported' and targets
+                  and bool(targets.keys() & located.keys()) and current_ok)
+    return _AssessmentEvidence(supplied, original_refs, stored, located, targets,
+                               source_claim_ok, current_ok, rejection_current_ok,
+                               grounded_identity, absence_ok)
+
+
+# 검증된 독립 판정을 기존 오류 목록에 반영한다.
 def apply_assessments(response, original, template, draft, state, segments):
     from extraction.semantic_references import candidate_aliases, normalize_semantic_verdict
     from extraction.structured_contracts import issue_id, unique_issues
@@ -550,85 +639,22 @@ def apply_assessments(response, original, template, draft, state, segments):
         if check is None:
             results.append(i)
             continue
-        supplied = set(check.source_indices)
-        original_refs = set(i.source_indices)
-        stored = read_source_indices(check.locations, template, state, aliases, segments)
-        located = {k: cell for loc in check.locations for k,cell in read_cells(loc, template, state, aliases).items()}
-        targets = {k: cell for t in i.targets for k,cell in read_cells(
-            CoverageTarget(path=t.path, item=t.local_key), template, state, aliases).items()}
-        relation_audit = (i.kind == 'relation' and i.targets
-                          and all(t.path in FEATURE_LINK_PATHS for t in i.targets))
-        # 관계 오류 기각은 실제 대상 링크의 인용으로 입증한다. 원문 번호만
-        # 추가하거나 다른 행의 증거로 대신할 수 없다. 복수 대상도 각각 확인한다.
-        rejected_relation = relation_audit and check.decision == 'rejected'
-        target_groups = []
-        if (rejected_relation and targets and len(targets) == len(i.targets)
-                and targets.keys() <= located.keys()):
-            target_groups = [read_source_indices([CoverageTarget(path=t.path, item=t.local_key)],
-                              template, state, aliases, segments) for t in i.targets]
-        target_refs = set().union(*target_groups)
-        supporting_refs = (target_refs if rejected_relation else stored if (
-            relation_audit and check.decision == 'confirmed' and check.basis == 'entailed') else ())
-        source_claim_ok = _source_claim_matches(check.source_claim, supplied, segments,
-            original_refs=original_refs, supporting_refs=supporting_refs,
-            required_ref_groups=target_groups)
-        rejection_current_ok = _stored_claim_matches(check.current_claim, located, state,
-            allow_compound=(check.decision == 'rejected' and len(i.targets) == len(targets) == len(located) == 1
-                            and targets.keys() == located.keys()))
-        if rejected_relation:
-            source_claim_ok = bool(target_groups) and all(target_groups) and source_claim_ok
-            rejection_current_ok = _relation_claim_matches(
-                check.current_claim, located, state, required_keys=set(targets), aliases=aliases)
-        
-        
-        claim_targets = {k: cell for k, cell in targets.items()
-                         if k.partition('@')[0] not in FEATURE_LINK_PATHS or k in located}
-        link_targets = {k for k in targets if k.partition('@')[0] in FEATURE_LINK_PATHS}
-        declared_links = [t for t in i.targets if t.path in FEATURE_LINK_PATHS]
-        grounded_identity = False
-        if link_targets:
-            current_ok = (len(link_targets) == len(declared_links) and
-                          _relation_claim_matches(check.current_claim, claim_targets, state,
-                                                  required_keys=link_targets, aliases=aliases))
-        elif (i.kind == 'classification' and i.targets
-              and all(t.path == _COMPLETION_PATH and t.action == 'upsert' for t in i.targets)):
-            completion_cells = _completion_target_cells(i, state, aliases)
-            if check.current_evidence:
-                current_ok = _structured_completion_claim_matches(
-                    check.current_evidence, completion_cells, located, state, aliases)
-            else:
-                current_ok = bool(completion_cells and _multi_completion_claim_matches(
-                    check.current_claim, completion_cells, located, state, aliases))
-                
-                if (not current_ok and completion_cells and len(completion_cells) == 1
-                        and 'done_criteria:' not in check.current_claim
-                        and set(completion_cells) <= located.keys() and targets):
-                    current_ok = _stored_claim_matches(check.current_claim, claim_targets, state)
-        elif targets:
-            current_ok = _stored_claim_matches(check.current_claim, claim_targets, state)
-        else:
-            current_ok = (check.current_claim.strip() in ('없음', '미기재', 'null', '[]')
-                          and _empty_target_matches(i, template, state, aliases, located))
-            if not current_ok:
-                grounded_identity = _grounded_new_identity_claim(i, check, template, state, aliases, located, segments)
-                current_ok = grounded_identity
-        absence_ok = (check.basis == 'absence' and i.kind == 'unsupported' and targets
-                      and bool(targets.keys() & located.keys()) and current_ok)
+        evidence = _assessment_evidence(i, check, template, state, aliases, segments)
+        supplied, original_refs, stored = evidence.supplied, evidence.original_refs, evidence.stored
+        located, targets = evidence.located, evidence.targets
+        source_claim_ok, current_ok = evidence.source_claim_ok, evidence.current_ok
+        rejection_current_ok, grounded_identity = evidence.rejection_current_ok, evidence.grounded_identity
+        absence_ok = evidence.absence_ok
         if check.decision == 'confirmed' and (absence_ok or
                 check.basis in ('explicit', 'entailed') and source_claim_ok and current_ok
                 and (not original_refs or supplied & original_refs)):
             if not original_refs and i.targets:
-                # A negative/absence finding cannot authorize a replacement
-                # for which the existing correction contract requires a source.
-                # Reuse the plan's preflight; the original target and issue ID
-                # remain unchanged. The existing adjudication retry can prove it.
+                # 원문 근거가 필요한 교체는 근거 부재 판정으로 승인하지 않는다. 기존 대상·오류 ID로 사전 검사와 독립 재판정을 계속한다.
                 single = normalize_semantic_verdict(StructuredVerdict(valid=False, issues=[i]),
                                                      draft, template, state)
                 plan = build_correction_plan(single, template, len(segments), draft, state, scoped=True)
                 if plan.original_allowed and not plan.allowed:
-                    # New source scope is accepted only when explicitly cited
-                    # by the independent reviewer and tied to the very same
-                    # existing field, never from an absence verdict or a guess.
+                    # 독립 검토기가 같은 기존 필드에 직접 인용한 경우에만 새 원문 범위를 인정한다.
                     if (check.basis == 'explicit' and len(i.targets) == len(targets) == len(located) == 1
                             and targets.keys() == located.keys() and supplied <= stored
                             and _source_claim_matches(check.source_claim, supplied, segments,
@@ -656,7 +682,7 @@ def apply_assessments(response, original, template, draft, state, segments):
     return StructuredVerdict(valid=not results, issues=results)
 
 
-# `PatchValidation`의 errors · candidate · draft · patch 필드와 검증 계약을 정의한다.
+# 교정안의 오류와 검사한 임시 후보를 담는다.
 @dataclass
 class PatchValidation:
     # 검사에 실패하면 채택 가능한 후보를 반환하지 않는다.
@@ -736,7 +762,8 @@ def validate_semantic_correction(raw_patch, *, template, base, draft, previous_s
     bad_overwrites = missing_scalar_overwrites(draft, patch, verdict, template, len(segments)) if scoped else set()
     patch = canonical_semantic_patch(draft, patch)
     patch = preserve_missing_values(draft, patch, verdict, template, len(segments),
-                                    deduplicate_complete_sentences=scoped)
+                                    deduplicate_complete_sentences=scoped,
+                                    allow_reviewed_source_restatement=scoped and field_audit_required)
     if scoped and trace:
         trace('structured_semantic_patch_prevalidated', {'window_start': start, 'revision': revision,
               'patch': patch.model_dump(mode='json'), 'invalid_evidence_targets': sorted(bad_evidence,key=repr)})
@@ -771,7 +798,7 @@ def validate_semantic_correction(raw_patch, *, template, base, draft, previous_s
                   'deferred_targets': [{'path': p, 'local_key': k} for p, k in sorted(deferred, key=repr)]})
     next_candidate, next_draft = candidate, report.normalized
     if scoped and field_audit_required:
-        # Partial salvage must not reintroduce a contradiction via another changed field.
+        # 부분 교정 중에 다른 필드를 통해 같은 충돌이 다시 생기는지 검사한다.
         remaining = new_automatic_input_issues(draft, next_draft, source.text[start:end], segments)
         if remaining:
             return PatchValidation(errors=['semantic_automatic_data_as_user_input:' + i.description for i in remaining])
@@ -839,12 +866,11 @@ def _preexisting_missing_relation(issue, affected, changes, before, after):
     return True
 
 
-# Completion conditions reported again with a narrower scope are not necessarily new damage.
-# Only the independent auditor can create the internal gap marker. The recheck must
-# preserve that *same* unresolved issue; it cannot dismiss either issue by shared source alone.
+# 범위가 좁아진 완료 기준 지적은 새 손상과 구분한다. 독립 감사의 누락 표식과 같은 미해결 지적을 보존한다.
 _COMPLETION_PATH = 'release_scope.features.done_criteria'
 
 
+# 독립 감사가 확인한 완료 기준 누락의 대상 범위를 찾는다.
 def completion_gap_scope(issue):
     if (issue.kind != 'classification' or not issue.targets or issue._held_targets
             or len(issue.source_indices) != 1):
@@ -856,8 +882,8 @@ def completion_gap_scope(issue):
     return issue.source_indices[0], keys
 
 
+# 기존 목록의 순서, 앞부분 값, 근거를 정확하게 보존했는지 검사한다.
 def _append_only_list_value(change, segments):
-    """Exact prefix/evidence preservation for a verified existing list."""
     a, b = change['before'], change['after']
     return bool(a and b and a['mode'] == b['mode'] and not a['feature_keys'] and not b['feature_keys']
                 and isinstance(a['value'], list) and isinstance(b['value'], list)
@@ -867,24 +893,20 @@ def _append_only_list_value(change, segments):
                 and all(isinstance(v, str) and v.strip() for v in b['value']))
 
 
+# 변경이 기존 완료 기준을 유지한 순수 추가인지 확인한다.
 def _append_only_completion_change(change, segments):
     return bool(change['path'] == _COMPLETION_PATH and change['local_key']
                 and _append_only_list_value(change, segments))
 
 
+# 완료 기준만 추가되었는지 실제 변경을 대조해 확인한다.
 def append_only_completion_changes(changes, before, after, segments):
-    """Prove exact preservation, not paraphrase equivalence. Fail closed on any other edit."""
     return bool(changes and segments and changes == actual_changes(before, after)
                 and all(_append_only_completion_change(c, segments) for c in changes))
 
 
+# 이미 있는 기능 연결에 새 관계만 추가되었는지 검사한다. 교정 허가와 독립 재검증은 기존 절차를 따른다.
 def _append_only_existing_feature_link(change, before, after, segments):
-    """Check preservation only; normal authorization and independent recheck still apply.
-
-    Mixed repairs may add relationships to existing rows. They must not change the
-    row identity, remove an existing link, rewrite a value or discard its evidence.
-    Restrict this proof to the canonical feature-key representation of a link.
-    """
     a, b = change['before'], change['after']
     if (change['path'] not in FEATURE_LINK_PATHS or not change['local_key'] or not a or not b
             or a['mode'] != 'set' or b['mode'] != 'set'
@@ -898,6 +920,7 @@ def _append_only_existing_feature_link(change, before, after, segments):
         return False
     parent = change['path'].rpartition('.')[0]
     identity_path = parent + '.' + IDENTITIES[parent]
+    # 검토 대상 행의 실제 식별자 값을 모은다.
     def identities(draft, path):
         fields = [f for f in draft.fields if f.path == path and f.local_key and isinstance(f.value, str) and f.value.strip()]
         if len({f.local_key for f in fields}) != len(fields):
@@ -912,13 +935,8 @@ def _append_only_existing_feature_link(change, before, after, segments):
     return all(k in old_features and old_features[k] == new_features.get(k) for k in new)
 
 
+# 완료 기준 추가와 별도로 이루어진 관계 추가까지 실제 변경 전체가 허용된 유형인지 검사한다.
 def append_only_completion_progress(changes, before, after, segments):
-    """Permit a verified completion append alongside independent, additive existing links.
-
-    The full actual diff must be accounted for. This is not evidence of the new
-    link's meaning or an authorization to change it; the normal correction and
-    recheck validators remain mandatory. Reject every other mutation.
-    """
     if not changes or not segments or changes != actual_changes(before, after):
         return False
     return (any(c['path'] == _COMPLETION_PATH for c in changes)
@@ -926,13 +944,8 @@ def append_only_completion_progress(changes, before, after, segments):
                     else _append_only_existing_feature_link(c, before, after, segments) for c in changes))
 
 
+# 완료 기준 추가와 별도로 해결된 기존 행 수정이 원문과 실제 변경에 근거하는지 확인한다.
 def _independent_mixed_completion_progress(previous, checked, changes, before, after, segments, template):
-    """Keep a pending completion append alongside independently resolved existing-row edits.
-
-    The receipt is bound to the actual diff and source. Identity changes, field
-    deletion, shared classifications and unresolved/new errors remain guarded
-    by the original validators; this is never a final acceptance decision.
-    """
     proof = checked._completion_progress_proof
     if (proof is None or proof[:3] != (tuple(segments), before, after)
             or changes != actual_changes(before, after)):
@@ -951,9 +964,7 @@ def _independent_mixed_completion_progress(previous, checked, changes, before, a
         target = (path, key)
         if target not in proof[3] or c['after'] is None:
             return False
-        # A standalone list can be independently extended without changing an
-        # identity or removing any existing policy. Scalars and replacements
-        # retain the old, conservative rejection rule.
+        # 별개의 목록에 항목만 추가하면 식별자와 기존 정책을 유지할 수 있다. 단일 값 교체에는 기존 제한을 적용한다.
         standalone_append = (key is None and parent not in template.rows
                              and template.fields.get(path) == 'list'
                              and _append_only_list_value(c, segments))
@@ -963,10 +974,7 @@ def _independent_mixed_completion_progress(previous, checked, changes, before, a
             identity = (parent + '.' + IDENTITIES[parent], key)
             if identity not in old or old[identity] != new.get(identity):
                 return False
-        # A distinct field is not independent if a prior issue couples it to
-        # another edit. A held duplicate on the same standalone list cannot
-        # grant permission; a separately authorized, resolved finding must
-        # already have produced the candidate-bound proof above.
+        # 이전 지적에서 다른 변경과 연결된 필드는 독립 수정으로 처리하지 않는다. 보류된 중복 지적에는 수정 권한이 없다.
         for i in previous.issues:
             if target not in issue_affects_changes(i, changes, template, before, after):
                 continue
@@ -979,8 +987,8 @@ def _independent_mixed_completion_progress(previous, checked, changes, before, a
     return True
 
 
+# 부분 진행을 인정하더라도 모든 미해결 문제와 최종 검토 요건을 보존한다.
 def _retained_completion_overlap(issue, previous, checked, changes, before, after, segments, template):
-    """Allow partial progress only; retain all findings and the full final review requirement."""
     if checked.valid or not issue._pending_completion_overlap:
         return False
     scope = completion_gap_scope(issue)
@@ -1001,12 +1009,14 @@ def _retained_completion_overlap(issue, previous, checked, changes, before, afte
     return False
 
 
+# 누락의 내부 근거와 실제 원문·후보 범위가 맞는지 검사한다.
 def certified_completion_gap(issue):
     return bool(issue._completion_gap and issue._completion_fact and completion_gap_scope(issue)
                 and issue._completion_fact['fact']['fact_id'].startswith('S')
                 and issue._completion_fact['fact']['disposition'] == 'required')
 
 
+# 최종 완료 기준 검토의 근거가 현재 초안과 일치하는지 확인한다.
 def _matching_final_completion_proof(verdict, draft, segments):
     proof = verdict._final_completion_proof
     if (not verdict.valid and verdict.issues and proof is not None
@@ -1015,18 +1025,14 @@ def _matching_final_completion_proof(verdict, draft, segments):
     return None
 
 
+# 최종 의미 검토를 통과한 뒤 독립 감사에서 확인된 완료 기준 누락만 남았는지 판정한다.
 def verified_final_completion_gaps(verdict, draft, segments):
-    """A final general pass followed only by independently certified missing criteria.
-
-    This receipt never means the candidate is complete. Keep every missing
-    condition and require the same final review after any further correction.
-    """
     proof = _matching_final_completion_proof(verdict, draft, segments)
     return bool(proof and proof[3] and all(certified_completion_gap(i) for i in verdict.issues))
 
 
+# 다른 지적 사항을 유지하면서 부분 반영 가능한 완료 기준을 찾는다.
 def _mixed_final_completion_appends(verdict, changes, before, after, segments):
-    """Identify preserved criteria for partial salvage while keeping other findings actionable."""
     proof = _matching_final_completion_proof(verdict, after, segments)
     if proof is None or proof[3] or not segments or changes != actual_changes(before, after):
         return set()
@@ -1043,9 +1049,7 @@ def new_change_errors(previous, checked, changes, template, before, after, *, se
     # 새 감사에서는 해결된 오류와 동일한 경로/번호의 다른 오류가 새로 등장하는 경우도 구별한다.
     # 기존 계약을 사용하는 외부 어댑터에는 기존 오류 키 비교를 유지한다.
     previous_ids = {issue_id(i) for i in previous.issues}
-    # A pure append cannot remove an existing criterion. When the final general
-    # review passed and the independent audit found only remaining gaps, keep
-    # the append as partial progress rather than treating a gap as new damage.
+    # 최종 일반 검토가 통과하고 독립 감사에 누락만 남으면 기존 완료 기준을 보존하는 순수 추가를 부분 진행으로 인정한다.
     final_append = (strict and verified_final_completion_gaps(checked, after, segments)
                     and append_only_completion_changes(changes, before, after, segments))
     mixed_appends = (_mixed_final_completion_appends(checked, changes, before, after, segments)

@@ -24,7 +24,7 @@ CORS_ORIGINS = os.getenv("ORBIT_CORS_ORIGINS", "http://localhost:5173").split(",
 FIX_RETRY_LIMIT = int(os.getenv("ORBIT_FIX_RETRY_LIMIT", "5"))
 
 # -- workspace 서버 --
-# 생성 프로젝트의 작업 공간 폴더 (프로젝트마다 p{id} 폴더)
+# 생성 프로젝트의 작업 공간 폴더 (프로젝트마다 GitHub 저장소 이름, 저장소가 없으면 p{id} 폴더)
 WORKSPACE_ROOT = Path(os.getenv("ORBIT_WORKSPACE_ROOT", DATA_DIR / "projects"))
 
 # workspace 서버 주소 (에이전트가 여기로 접속)
@@ -52,7 +52,7 @@ USE_CONTAINER = os.getenv("ORBIT_USE_CONTAINER", "false") == "true"
 
 # A01 기획 에이전트: "stub"(임시, 기본) 또는 "planning_agent"(저장소의 planning_agent, OPENAI_API_KEY 사용. 모델은 gpt-6-luna)
 A01_AGENT = os.getenv("ORBIT_A01_AGENT", "stub")
-SANDBOX_IMAGE = os.getenv("ORBIT_SANDBOX_IMAGE", "orbit-runner:1")
+SANDBOX_IMAGE = os.getenv("ORBIT_SANDBOX_IMAGE", "orbit-runner:2")
 SANDBOX_USER = os.getenv("ORBIT_SANDBOX_USER", "1000:1000")  # 서버 사용자(jeongkeun)의 uid:gid
 SANDBOX_MEMORY = os.getenv("ORBIT_SANDBOX_MEMORY", "2g")
 SANDBOX_CPUS = os.getenv("ORBIT_SANDBOX_CPUS", "2")
@@ -78,7 +78,7 @@ A05_AGENT = os.getenv("ORBIT_A05_AGENT", "stub")
 A06_AGENT = os.getenv("ORBIT_A06_AGENT", "stub")
 # QA 환경 주소: http://{DEPLOY_HOST}:{QA_PORT_BASE + 프로젝트 번호}. 배포 주소(DEPLOY_PORT_BASE)와 겹치지 않게 한다
 QA_PORT_BASE = int(os.getenv("ORBIT_QA_PORT_BASE", "9500"))
-# QA 1차·2차 검사 각각의 제한 시간(초)
+# QA 1차 탐색 검사의 제한 시간(초)
 QA_TIMEOUT = int(os.getenv("ORBIT_QA_TIMEOUT", "1800"))
 
 # -- 게시와 배포 대상 (04 6장, 7.3) --
@@ -115,7 +115,6 @@ SLACK_TEAM_ID = os.getenv("SLACK_TEAM_ID", "")
 # 프로젝트 알림 채널. 비우면 개인 메시지만 보낸다 (봇을 채널에 초대해야 한다)
 SLACK_CHANNEL_ID = os.getenv("SLACK_CHANNEL_ID", "")
 
-# 알림 보내기: 몇 초마다 확인할지, 몇 번까지 다시 보낼지, 첫 재시도까지 몇 초 기다릴지 (두 배씩 늘어난다)
 # -- Notion 게시 (02 4.6, 04 7.4) --
 # 내부 통합(Internal integration) 토큰과, 그 통합에 공유한 게시용 상위 페이지(주소나 ID)
 # 둘 다 있을 때만 게시할 문서를 쌓는다. 보내기는 NOTIFY_ENABLED를 따른다
@@ -127,6 +126,7 @@ def notion_on() -> bool:
     return bool(NOTION_TOKEN and NOTION_PARENT_PAGE)
 
 
+# 알림 보내기: 몇 초마다 확인할지, 몇 번까지 다시 보낼지, 첫 재시도까지 몇 초 기다릴지 (두 배씩 늘어난다)
 NOTIFY_INTERVAL = int(os.getenv("ORBIT_NOTIFY_INTERVAL", "10"))
 NOTIFY_MAX_ATTEMPTS = 5
 NOTIFY_RETRY_SECONDS = 30

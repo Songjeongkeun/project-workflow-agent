@@ -1,4 +1,4 @@
-"""Schema conversion must preserve the original business contract."""
+# 스키마 동작을 검증한다.
 from copy import deepcopy
 from pathlib import Path
 from typing import Literal

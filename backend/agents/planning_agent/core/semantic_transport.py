@@ -27,6 +27,7 @@ def supports_semantic_transport(payload, contract, *, review):
             and isinstance(payload.get('previous_draft'), dict))
 
 
+# 전송 중 공유한 값을 원래 입력 위치에 복원한다.
 def expand_semantic_payload(wire):
     if wire.get('transport_format') != FORMAT:
         return deepcopy(wire)
@@ -67,45 +68,57 @@ SOURCE_INSTRUCTION = (
 )
 
 
+# 원문 구간과 공백을 정확히 복원한다. 원문은 축약하거나 재서술하지 않는다.
+def restore_partitioned_source(body, gaps):
+    segments = body['source_segments']
+    return gaps[0] + ''.join(row['text'] + gap for row, gap in zip(segments, gaps[1:], strict=True))
+
+
+# 전송 형식에서 원문과 기존 의미 검토용 값 참조를 정확하게 복원한다.
 def expand_recheck_source(wire):
-    """Restore the exact source and the existing semantic value references."""
     restored = expand_shared_values(wire['payload'], wire['shared_values']) if wire['shared_values'] else deepcopy(wire['payload'])
-    gaps = wire['source_gaps']
-    segments = restored['source_segments']
-    restored['source_text'] = gaps[0] + ''.join(row['text'] + gap for row, gap in zip(segments, gaps[1:], strict=True))
+    restored['source_text'] = restore_partitioned_source(restored, wire['source_gaps'])
     return restored
 
 
-def compact_recheck_source(payload, wire, instruction):
-    """Avoid sending two copies of the source when numbered spans are complete."""
+# 모든 번호/구간이 실제 원문과 일치할 때만 공백 목록을 만든다.
+def source_partition_gaps(payload):
     from core.planning_logic import review_segments
 
     source = payload.get('source_text')
     segments = payload.get('source_segments')
-    if (payload.get('review_phase') != 'recheck' or payload.get('recovery_feedback')
-            or 'transport_format' in payload or not isinstance(source, str)
-            or not isinstance(segments, list) or not segments
+    if (not isinstance(source, str) or not isinstance(segments, list) or not segments
             or segments != [{'index': i, 'text': text} for i, text in enumerate(review_segments(source))]):
-        return wire, instruction
-
+        return None
     gaps = []
     cursor = 0
     for row in segments:
         start = source.find(row['text'], cursor)
         if start < 0 or source[cursor:start].strip():
-            return wire, instruction
+            return None
         gaps.append(source[cursor:start])
         cursor = start + len(row['text'])
     if source[cursor:].strip():
-        return wire, instruction
+        return None
     gaps.append(source[cursor:])
+    return gaps
+
+
+# 번호가 붙은 원문 구간이 완전할 때 중복 전송을 줄인다.
+def compact_recheck_source(payload, wire, instruction):
+    if (payload.get('review_phase') != 'recheck' or payload.get('recovery_feedback')
+            or 'transport_format' in payload):
+        return wire, instruction
+    gaps = source_partition_gaps(payload)
+    if gaps is None:
+        return wire, instruction
 
     shared = wire is not payload and wire.get('transport_format') == FORMAT
     body = dict(wire['payload'] if shared else payload)
     del body['source_text']
     compact = {'transport_format': SOURCE_FORMAT, 'payload': body, 'source_gaps': gaps,
                'shared_values': wire['shared_values'] if shared else []}
-    # Existing semantic instructions apply to the reconstructed payload and its value table.
+    # 복원한 입력과 값 참조 표에 기존 의미 검토 지침을 적용한다.
     shared_guidance = instruction.removeprefix('입력 전송 형식 semantic_values_v1: ')
     guidance = SOURCE_INSTRUCTION + ('\n' + shared_guidance if shared else '')
     old_bytes = len(_key(wire).encode('utf-8')) + (len(instruction.encode('utf-8')) if wire is not payload else 0)

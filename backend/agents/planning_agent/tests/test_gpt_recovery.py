@@ -1,4 +1,4 @@
-"""Real shared budgets and persistence with deterministic mocked HTTP responses."""
+# 복구 동작을 검증한다.
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -182,8 +182,6 @@ def project_at(root,client,model='gpt-6-luna'):
 
 
 def test_real_project_quota_resume_keeps_source_evidence_and_ids(tmp_path,monkeypatch):
-    # Only API and unavailable LangGraph boundary are mocked; ingestion, source checks,
-    # state persistence, resume guard and exported JSON all use real shared code.
     validated=[];fake_graph(monkeypatch,validated=validated)
     root=tmp_path/'project';doc=upload(tmp_path,filled());c1=Client(response(model_draft().model_dump_json()),api_error(429,code='insufficient_quota',headers={'Retry-After':'60'}))
     p=project_at(root,c1)
@@ -193,7 +191,6 @@ def test_real_project_quota_resume_keeps_source_evidence_and_ids(tmp_path,monkey
     assert p.read().initial_analysis_status=='failed' and p.read().source_review_status=='failed'
     assert p.initial_resume_path.exists() and len(c1.calls)==2
     old=p.output_path.read_bytes();input_history=p.input_path.read_bytes();record=p.initial_resume_path.read_bytes()
-    # Wrong provider model cannot consume new paid calls or alter existing draft.
     wrong=Client();changed=project_at(root,wrong,model='gpt-6-sol')
     assert '변경' in changed.turn('/retry-initial') and not wrong.calls
     assert p.initial_resume_path.read_bytes()==record and p.output_path.read_bytes()==old

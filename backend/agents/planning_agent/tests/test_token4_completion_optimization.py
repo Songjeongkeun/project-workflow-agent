@@ -1,4 +1,4 @@
-"""고정 양식 구조 제외, 정확한 완료 기준 인용, 실패 영수증 부분 복구를 검증한다."""
+# 고정 양식 구조 제외, 정확한 완료 기준 인용, 실패 영수증 부분 복구를 검증한다.
 from copy import deepcopy
 from pathlib import Path
 import json
@@ -15,7 +15,6 @@ from extraction.completion_coverage import (
 from extraction.semantic_reviewer import request_semantic_coverage, decode_coverage_read_response
 from extraction.structured_contracts import CoverageReadResponse, CoverageReadEntry, CoverageReadFact
 from storage.template_validator import validate_template, indexed_structural_refs
-from planning_agent import ClaudeExtractor
 
 ROOT = Path(__file__).resolve().parents[1]
 CRITERION = '직원이 요청하면 기존 승인 대기 상태를 유지하고 결과를 화면에 표시한다.'
@@ -293,23 +292,3 @@ def test_legacy_or_followup_review_keeps_full_document(mode):
     elif mode=='followup':kwargs['before']=deepcopy(d)
     else:kwargs['feature_ids']=['FEAT-001']
     audit.audit(text,d,**kwargs); assert a.calls[-1][1]['candidate_requirements']==d
-
-
-def test_actual_claude_adapter_wire_and_response_restoration():
-    from tests.test_claude_runtime import runtime_for
-    from tests.test_stage2_slot_extraction import claude_message, decode_claude_payload
-    from core.semantic_transport import expand_semantic_payload
-    p=payload(); model=ClaudeExtractor(); calls=[]
-    def handler(**kwargs):
-        wire=expand_semantic_payload(decode_claude_payload(kwargs)); calls.append(wire)
-        if 'source_conditions' in wire: response=make_review(wire)
-        elif wire.get('coverage_read_contract'): response=make_semantic(wire)
-        else: response=make_inventory(wire)
-        return claude_message(response.model_dump_json())
-    model.runtime=runtime_for(handler)
-    inv=model.completion_inventory(p); p.update(source_conditions=condition_records(inv),candidate_requirements=document())
-    result=model.review_completion_coverage(p)
-    assert not receipt_errors(result,p['source_conditions'],review_segments(p['source_text']),features(document()))
-    semantic=model.structured_review(dict(payload(),review_phase='coverage',coverage_read_contract=True,read_catalog=[]))
-    assert len(semantic.coverage)==len(p['source_segments']) and len(calls)==3
-    assert all('structural_source_refs' in w for w in calls)

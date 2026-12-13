@@ -1,6 +1,4 @@
-"""18.56: exact reference and additive repair safety, including captured 18.55 responses.
-No live API calls. Recorded replies are replayed without changing their content.
-"""
+# 의미 참조 회귀 동작을 검증한다.
 from __future__ import annotations
 
 import copy
@@ -129,8 +127,6 @@ class ActualRequired04Tests(unittest.TestCase):
         self.assertEqual([s for s,d in events].count('structured_initial_semantic_patch'), 2)
         self.assertFalse(any(s in ('structured_semantic_patch_rejected','model_stage_failure') for s,d in events))
         self.assertEqual(self.template.export(final.state), self.template.export(self.corrected()[2].candidate.state))
-        # The unresolved review stays unresolved; it must never authorize handoff.
-        # The direct repair coordinator returns the issues for the existing graph to persist.
         self.assertTrue(issues)
 
     def test_actual_later_multirow_review_is_independently_confirmed(self):

@@ -24,7 +24,7 @@ def _summary(conn, req: dict) -> str:
     if req["gate"] == "G2":
         return f"화면 {len(detail.get('screens', []))}개" if "screens" in detail else "화면 계획"
     if req["gate"] == "G3":
-        return f"계획 밖 변경 {len(detail.get('changes', []))}건"
+        return f"계획 밖 파일 {len(detail.get('changes', []))}개"
     return f"배포할 커밋 {(req['target_hash'] or '')[:7]}"
 
 
@@ -89,7 +89,8 @@ def detail(aid: int, request: Request):
         elif req["gate"] == "G2":
             out["g2"] = {"screens": d.get("screens", []), "check": d.get("check", {"passed": True, "missing": []}), "carried_over": d.get("carried_over")}
         elif req["gate"] == "G3":
-            out["g3"] = {"changes": d.get("changes", []), "candidate_sha": d.get("candidate_sha")}
+            # kind: changed(실제로 바뀐 파일) | refused(쓰려다 막혀 쓰지 않은 파일). 예전 요청은 changed
+            out["g3"] = {"changes": d.get("changes", []), "candidate_sha": d.get("candidate_sha"), "kind": d.get("kind", "changed")}
         else:
             out["g4"] = {
                 "sha": d.get("sha"), "target": d.get("target"), "results": d.get("results", []),

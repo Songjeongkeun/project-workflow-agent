@@ -1,4 +1,4 @@
-"""신규 반복 행의 의미 교정 범위 정규화 및 기존 데이터 보호 검사."""
+# 신규 반복 행의 의미 교정 범위 정규화 및 기존 데이터 보호 검사.
 import unittest
 from pathlib import Path
 from types import SimpleNamespace

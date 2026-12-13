@@ -1,6 +1,4 @@
-"""3단계의 검토 분리, 근거, 교정 권한, 회귀 차단 검사.
-모의 모델과 실제 Python 검증 경로를 사용한다. 실시간 LLM의 의미 판단 자체는 검증하지 않는다.
-"""
+# 3단계의 검토 분리, 근거, 교정 권한, 회귀 차단 검사.
 import json
 import unittest
 from pathlib import Path
@@ -20,7 +18,6 @@ from extraction.semantic_reviewer import review_phases, coverage_errors, coverag
 from extraction.semantic_references import candidate_aliases, candidate_rows, review_draft
 from extraction.semantic_correction import restrict_permissions, ungrounded_sensitive_targets, missing_scalar_overwrites, actual_changes
 from extraction.semantic_validator import new_change_errors
-from tests.test_stage2_slot_extraction import (load_adapter, attach_claude_client, decode_claude_payload, assert_wire_contract, claude_message)
 
 TEMPLATE=Path(__file__).resolve().parents[1]/'templates'/'planning-template.json'
 SUMMARY='overview.summary'; POLICY='policies.eligibility_and_permissions'; STORAGE='data_rules.storage_and_management'
@@ -404,26 +401,6 @@ class SemanticFlowTests(unittest.TestCase):
             return coverage_from_request(req,[self.missing])
         result,_=self.flow(review,lambda _:StructuredPatch(upsert=[self.fixed]));self.assertTrue(result.review_blocked);self.assertNotIn(POLICY,result.state.cells)
 
-    def test_actual_claude_adapter_uses_indexed_correction_and_phase_schema(self):
-        Adapter=load_adapter();model=Adapter();calls=[]
-        def parse(**kwargs):
-            from core.object_contract import typed_contract
-            req=decode_claude_payload(kwargs)
-            if req.get('repair_kind')=='semantic':
-                _, schema=typed_contract(self.template.fields, IDENTITIES, indexed=True)
-                self.assertEqual(kwargs['model'], 'claude-sonnet-5-5')
-                raw={'remove':[],'upsert':{'sections':[{'section':'policies','facts':[{'field':'eligibility_and_permissions','value':SEG[1],'quotes':[],'source_refs':[1],'mode':'set'}]}],'rows':[]}}
-            else:
-                schema=AccuracyVerdict
-                self.assertEqual(kwargs['model'], 'claude-opus-5-5')
-                raw={'valid':True,'issues':[],'missing_checks':[]}
-            assert_wire_contract(self, kwargs, schema)
-            calls.append((req,schema));schema.model_validate(raw)
-            return claude_message(json.dumps(raw,ensure_ascii=False))
-        attach_claude_client(model, parse)
-        payload={'source_text':TEXT,'fields':self.template.fields,'identities':IDENTITIES,'previous_draft':self.draft.model_dump(mode='json'),'repair_kind':'semantic'}
-        patch=model.structured_correct(payload);self.assertEqual(patch.upsert[0].quotes,[SEG[1]]);self.assertNotIn('source_text',calls[0][0]);self.assertEqual(calls[0][0]['source_segments'][1]['index'],1)
-        self.assertIsInstance(model.structured_review({'review_phase':'accuracy'}),AccuracyVerdict)
 
 
 if __name__=='__main__':unittest.main()

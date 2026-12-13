@@ -49,11 +49,11 @@ def _updated_at(conn, project: dict) -> str:
     times = [row["created_at"] for row in (msg, step) if row is not None]
     return max(times) if times else project["created_at"]
 
-def _github_invite(conn, project: dict, user_ids: list[int], announce: bool = True) -> tuple[list[str], dict[int, dict]]:
+def _github_invite(conn, project: dict, user_ids: list[int]) -> tuple[list[str], dict[int, dict]]:
     """프로젝트 저장소에 협력자로 초대한다. 실패해도 프로젝트는 그대로 두고 (실패 목록, {user_id: 초대}) 반환.
 
     초대 메일은 GitHub이 그 사람의 GitHub 메일로 보낸다. GitHub 아이디가 없는 사람, 저장소 주인은 건너뛴다.
-    announce=True면 초대마다 Slack 안내를 따로 보낸다. False면 부른 쪽이 초대 정보를 다른 알림에 넣어 보낸다.
+    Slack 안내는 부른 쪽이 초대 정보를 멤버 추가 알림에 넣어 보낸다.
     """
     if not project.get("repository"):
         return [], {}
@@ -69,8 +69,6 @@ def _github_invite(conn, project: dict, user_ids: list[int], announce: bool = Tr
             continue
         if invite["status"] == "invited":  # 이미 협력자이거나 저장소 주인이면 알릴 것이 없다
             invites[uid] = invite
-            if announce:
-                notify.github_invited(conn, project, u, invite)
     return failures, invites
 
 
@@ -132,10 +130,14 @@ def create_project(body: ProjectRequest, request: Request):
             # 작업 폴더를 저장소 이름으로 만든다 (guards.workspace_dir와 같은 이름. 아직 커밋 전이라 그 함수는 쓰지 못한다)
             gitops.ensure_repo(config.WORKSPACE_ROOT / full_name.split("/")[-1])
 
+        # 여기까지 저장한다. GitHub 초대는 한 명에 최대 20초까지 걸려서, 그동안 DB 쓰기 잠금을 쥐고 있으면
+        # 에이전트가 결과를 저장하다 'database is locked'로 실패한다
+        conn.commit()
+
         # 저장소가 생겼으면 만든 사람과 같이 초대한 팀원을 협력자로 초대한다.
         # 초대 실패(아이디 오타 등)로는 프로젝트를 되돌리지 않는다. 저장소는 이미 GitHub에 생겼기 때문
         project = fetch_one(conn, "select * from projects where id = ?", (pid,))
-        failures, invites = _github_invite(conn, project, [user["id"], *invited], announce=False)
+        failures, invites = _github_invite(conn, project, [user["id"], *invited])
         # Slack: 만든 사람에게 "만들었습니다", 같이 초대한 팀원에게 "초대됐습니다" (GitHub 초대 안내도 같은 메시지에)
         notify.project_created(conn, project, user, invites.get(user["id"]))
         _announce_joined(conn, project, user, invited, invites)
@@ -297,7 +299,8 @@ def invite_member(pid: int, body: InviteRequest, request: Request):
         user = sessions.get_login_user(conn, request)
         project, _ = members.project_access(conn, pid, user)
         uid = members.invite(conn, project, user, body.login_id, body.roles)
-        failures, invites = _github_invite(conn, project, [uid], announce=False)
+        conn.commit()  # GitHub 초대(최대 20초) 동안 DB 쓰기 잠금을 쥐고 있지 않게 먼저 저장한다
+        failures, invites = _github_invite(conn, project, [uid])
         _announce_joined(conn, project, user, [uid], invites)
         return {"user_id": uid, "github_failures": failures}
 

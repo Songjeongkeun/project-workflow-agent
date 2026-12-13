@@ -10,6 +10,8 @@ from agents import stubs
 
 AGENTS = {
     "plan": stubs.plan,                    # A01 기획
+    "plan_keep": stubs.keep_confirmed,     # A01 기획 - 확정할 때 에이전트 상태 보관
+    "plan_restore": stubs.restore_confirmed,  # A01 기획 - 변경 요청을 취소할 때 확정본 상태로 되돌리기
     "propose_scope": stubs.propose_scope,  # A02 화면 설계 - Figma 작업 범위 제안
     "design": stubs.design,                # A02 화면 설계
     "develop": stubs.develop,              # A03 개발
@@ -25,6 +27,8 @@ if config.A01_AGENT == "planning_agent":
     from agents import a01_planner
 
     AGENTS["plan"] = a01_planner.plan
+    AGENTS["plan_keep"] = a01_planner.keep_confirmed
+    AGENTS["plan_restore"] = a01_planner.restore_confirmed
 
 # A02를 실제 design_agent로
 if config.A02_AGENT == "design_agent":

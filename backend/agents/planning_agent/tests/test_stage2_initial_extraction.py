@@ -1,4 +1,4 @@
-"""최초 추출의 영역 분할/근거 번호/관계 보존 회귀 검사. 실시간 모델 호출 없음."""
+# 최초 추출의 영역 분할/근거 번호/관계 보존 회귀 검사. 실시간 모델 호출 없음.
 import unittest
 from copy import deepcopy
 from pathlib import Path

@@ -1,4 +1,4 @@
-"""Exercise the actual GPT adapter and common candidate construction, no API."""
+# 범위별 교정 계약 동작을 검증한다.
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -13,7 +13,7 @@ from core.planning_schema import IDENTITIES, Template
 from extraction.semantic_correction import checked_semantic_draft, inspect_semantic_patch
 from extraction.structured_candidate import apply_patch
 from extraction.structured_contracts import StructuredDraft, StructuredField, StructuredPatch
-from providers.factory import create_experiment_extractor
+from providers.factory import create_extractor
 from providers.gpt.correction_contract import scoped_patch_contract
 from providers.gpt.runtime import GPTSettings, GPTRuntime
 from tests.test_gpt_runtime import Client, response
@@ -61,7 +61,7 @@ def valid_response():
 def test_actual_gpt_wire_and_conversion_keep_distinct_targets(payload,mode):
     raw=valid_response()
     client=Client(response(json.dumps(raw,ensure_ascii=False)))
-    model=create_experiment_extractor('gpt')
+    model=create_extractor('gpt')
     model.runtime=GPTRuntime(GPTSettings(schema_mode=mode),client=client)
     original=deepcopy(payload)
     result=model.structured_correct(payload)
@@ -108,7 +108,7 @@ def test_authorized_fields_are_bound_to_individual_rows_not_group_cartesian_prod
 def test_duplicate_response_recovery_uses_response_pool_not_semantic_pool(payload):
     invalid=valid_response();invalid['upsert']['rows'][1]['key']='request'
     client=Client(*(response(json.dumps(raw,ensure_ascii=False)) for raw in (invalid,valid_response())))
-    model=create_experiment_extractor('gpt');model.runtime=GPTRuntime(client=client)
+    model=create_extractor('gpt');model.runtime=GPTRuntime(client=client)
     budget=RecoveryBudget(3); events=[]
     result=run_model_stage(model.structured_correct,payload,StructuredPatch,'structured_correct',
         budget=budget,correction_response_recovery=True,trace=lambda n,d:events.append((n,d)))
@@ -117,14 +117,10 @@ def test_duplicate_response_recovery_uses_response_pool_not_semantic_pool(payloa
     assert any(n=='model_stage_failure' and d['kind']=='response_schema' for n,d in events)
 
 
-@pytest.mark.parametrize('provider',['claude','gemini','gpt'])
+@pytest.mark.parametrize('provider',['gpt'])
 def test_unscoped_and_legacy_provider_contracts_remain_original(payload,provider,monkeypatch):
-    if provider == 'gemini':
-        monkeypatch.setenv('GEMINI_MODEL', 'gemini-3.7-flash')
-    model=create_experiment_extractor(provider)
+    model=create_extractor(provider)
     _,old=typed_contract(payload['fields'],payload['identities'],indexed=True)
-    if provider!='gpt':
-        assert model.correction_response_contract(payload,old,indexed=True) is old
     assert model.correction_response_contract(dict(payload,repair_kind='structure'),old,indexed=False) is old
     unscoped=dict(payload);unscoped.pop('repair_targets')
     assert model.correction_response_contract(unscoped,old,indexed=True) is old
@@ -133,7 +129,7 @@ def test_unscoped_and_legacy_provider_contracts_remain_original(payload,provider
 def test_scoped_contract_does_not_authorize_source_refs_or_semantics(payload):
     raw=valid_response();raw['upsert']['rows'][0]['facts'][0]['source_refs']=[999]
     client=Client(response(json.dumps(raw,ensure_ascii=False)))
-    model=create_experiment_extractor('gpt');model.runtime=GPTRuntime(client=client)
+    model=create_extractor('gpt');model.runtime=GPTRuntime(client=client)
     with pytest.raises(ModelError) as err:
         model.structured_correct(payload)
     assert err.value.kind=='candidate_validation' and 'invalid_initial_source_ref' in err.value.issues[0]
@@ -164,9 +160,6 @@ def recorded_wire():
 
 
 def test_recorded_final07_conflicting_response_and_actual_retry_through_gpt_adapter(recorded_wire):
-    # The raw replies are historical. The second request scope is derived from
-    # the five distinct permitted criterion targets, not claimed to be a saved
-    # copy of the entire historical request.
     wire,recorded=recorded_wire
     t=Template(ROOT/'templates/planning-template.json')
     p=dict(fields=t.fields,identities=IDENTITIES,repair_kind='semantic',
@@ -174,12 +167,10 @@ def test_recorded_final07_conflicting_response_and_actual_retry_through_gpt_adap
         repair_targets=[x for x in wire['first_targets'] if x['path']==CRITERIA])
     raw_duplicate,raw_retry=[r['response'] for r in wire['records'][1:]]
     assert wire['records'][1]['line']==104 and wire['records'][2]['line']==114
-    # Previously the unrestricted wire contract accepted the conflicting
-    # target and only the subsequent common patch validation rejected it.
     _,legacy=typed_contract(t.fields,IDENTITIES,indexed=True)
     assert legacy.model_validate(raw_duplicate)
     client=Client(*(response(json.dumps(raw,ensure_ascii=False)) for raw in (raw_duplicate,raw_retry)))
-    model=create_experiment_extractor('gpt');model.runtime=GPTRuntime(client=client)
+    model=create_extractor('gpt');model.runtime=GPTRuntime(client=client)
     budget=RecoveryBudget(3);events=[]
     actual=run_model_stage(model.structured_correct,p,StructuredPatch,'structured_correct',budget=budget,
         correction_response_recovery=True,trace=lambda n,d:events.append((n,d)))
@@ -190,8 +181,6 @@ def test_recorded_final07_conflicting_response_and_actual_retry_through_gpt_adap
     assert budget.remaining==3 and budget.correction_response_remaining==1
 
 
-# Import the existing verified test fixture; this integrates the actual GPT
-# correction wire contract into the already established simulated final flow.
 from tests.test_final07_structure_recovery import recorded
 
 
@@ -214,18 +203,14 @@ def test_scoped_contract_through_final07_full_simulated_handoff_and_documents(re
         def structured_correct(self,p):
             expected=super().structured_correct(p)
             if not self.followup_requests:
-                # Exact raw response line 73, not reconstructed from the target.
                 raw=wire['records'][0]['response']
                 assert {tuple((t['path'],t['local_key'],t['action'])) for t in p['repair_targets']}=={
                     tuple((t['path'],t['local_key'],t['action'])) for t in wire['first_targets']}
             else:
-                # No recorded follow-up exists for the new partial candidate.
-                # Serialize the explicitly simulated correction using the common
-                # object format and exercise the real GPT response parser.
                 assert not expected.remove
                 raw={'remove':[],'upsert':from_draft(StructuredDraft(fields=expected.upsert)).model_dump(mode='json')}
             client=Client(response(json.dumps(raw,ensure_ascii=False)))
-            adapter=create_experiment_extractor('gpt');adapter.runtime=GPTRuntime(client=client)
+            adapter=create_extractor('gpt');adapter.runtime=GPTRuntime(client=client)
             actual=adapter.structured_correct(p)
             assert actual==expected
             self.wire_calls.extend(client.calls)

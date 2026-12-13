@@ -261,6 +261,11 @@ def test_compose_check_blocks_host_access(tmp_path):
     # privileged, 서버 / 붙이기, 저장소 밖 빌드, 다른 포트, driver_opts 우회
     assert len(sandbox.compose_problems(bad, tmp_path, 9003)) == 5
 
+    # 장치 접근 규칙, 서버의 cgroup·호스트 이름 공유
+    bad = {"services": {"web": {"build": {"context": str(tmp_path)},
+                                "device_cgroup_rules": ["b 8:* rmw"], "cgroup": "host", "uts": "host"}}}
+    assert sandbox.compose_problems(bad, tmp_path, 9003) == ["web.uts", "web.cgroup", "web.device_cgroup_rules"]
+
 
 def test_compose_check_blocks_server_files(tmp_path):
     """서버 파일(.env 등)을 환경 변수·secret·빌드 재료로 끌어오는 설정을 거부한다."""
@@ -283,6 +288,18 @@ def test_compose_check_blocks_server_files(tmp_path):
     # include는 해석되면 사라지므로 원본에서 막는다
     assert sandbox.raw_compose_problems("include:\n  - path: x.yml\n    env_file: /home/u/orbit/.env\n") == ["include"]
     assert sandbox.raw_compose_problems("services:\n  web:\n    image: alpine\n") == []
+
+
+def test_compose_check_accepts_unresolved_short_form(tmp_path):
+    """변수를 풀지 않은 설정에서는 "${ORBIT_PORT}:8000" 같은 짧은 형식이 글자로 온다. 오류 없이 env_file만 본다.
+    (A03이 만든 compose가 이 형식이라 A06·A05가 여기서 멈췄다)"""
+    raw = {"services": {"app": {"build": {"context": str(tmp_path), "dockerfile": "Dockerfile"},
+                                "ports": ["${ORBIT_PORT}:8000"], "volumes": ["${DATA_DIR}:/data"],
+                                "env_file": ["/home/u/orbit/.env"]}}}
+    assert sandbox.compose_problems(raw, tmp_path, 9014) == ["app.env_file /home/u/orbit/.env"]
+    # 변수를 푼 설정에서는 사전으로 와서 다른 포트를 그대로 막는다
+    resolved = {"services": {"app": {"ports": [{"target": 8000, "published": "22"}]}}}
+    assert sandbox.compose_problems(resolved, tmp_path, 9014) == ["app.ports 22"]
 
 
 def test_compose_commands_use_only_docker_compose_yml():

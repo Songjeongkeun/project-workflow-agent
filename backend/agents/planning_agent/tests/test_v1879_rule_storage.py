@@ -1,4 +1,4 @@
-"""Lossless rule sharing, copy-on-write, scoped rendering and persistence."""
+# 규칙 저장 동작을 검증한다.
 from copy import deepcopy
 from hashlib import sha256
 import json
@@ -112,7 +112,6 @@ def test_corrupt_requirements_are_rejected(kind):
     elif kind == 'unknown_version': p['format'] = 'planning-rule-text/999'
     else:
         p['requirements']['release_scope']['features'][0]['id'] = {'$rule_template': '[['+rid+']]'}
-        # Even a coherent new digest cannot legitimize a reference in an ID.
         expanded = document(); expanded['release_scope']['features'][0]['id'] = TEXT
         p['expanded_sha256'] = sha256(json.dumps(expanded, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
     with pytest.raises(ValueError): expand_requirements(p)
@@ -248,11 +247,11 @@ def test_placement_policy_reaches_extract_review_and_update_model_calls():
     from core.object_contract import EXTRACT_PROMPT, CORRECT_PROMPT, SEMANTIC_INDEXED_CORRECT_PROMPT
     from extraction.semantic_reviewer import REVIEW_PROMPT, REVIEW_PROMPTS
     from core.requirement_semantics import RULE_PLACEMENT_POLICY
-    from planning_agent import ClaudeExtractor
+    from providers.gpt.adapter import GPTExtractor
     from core.planning_schema import TurnPlan, TurnReview
     for p in [EXTRACT_PROMPT, CORRECT_PROMPT, SEMANTIC_INDEXED_CORRECT_PROMPT, REVIEW_PROMPT, *REVIEW_PROMPTS.values()]:
         assert RULE_PLACEMENT_POLICY in p
-    model = ClaudeExtractor.__new__(ClaudeExtractor)
+    model = GPTExtractor.__new__(GPTExtractor)
     with patch.object(model, 'request', return_value=None) as req:
         model.plan_turn({})
         assert RULE_PLACEMENT_POLICY in req.call_args.args[1]
@@ -312,7 +311,6 @@ def test_state_upgrade_on_commit_does_not_change_approved_document(tmp_path):
     for key in ['policies.behavior_and_state_changes', 'data_rules.error_and_integrity_handling']:
         s.cells[key] = Cell(value=TEXT, evidence=[])
     p._commit(s)
-    # Actual legacy state, identical requirements, approved legacy artifacts.
     p.state_path.write_text(s.model_dump_json(indent=2)+'\n', encoding="utf-8")
     from document.document_flow import generate_document
     with patch("document.document_flow.convert_docx_to_pdf", return_value=b"%PDF-test"):

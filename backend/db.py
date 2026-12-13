@@ -1,6 +1,6 @@
 """SQLite 연결과 테이블 만들기.
 
-06 데이터 모델의 16개 테이블 + 로그인 세션(auth_sessions).
+06 데이터 모델의 테이블 21개 (로그인 세션 auth_sessions 포함).
 JSON 값(실행 계획의 steps, 변경 영향 impact 등)은 TEXT 열에 JSON 문자열로 저장한다.
 """
 
@@ -15,7 +15,7 @@ import config
 JSON_COLUMNS = {
     "deploy_target", "detail", "changed_ids", "impact", "reapproval_gates",
     "steps", "input_versions", "gates", "target", "limits", "failure", "waiting_input", "links",
-    "payload",
+    "payload", "picks",
 }
 # 0/1로 저장하는 참·거짓 열
 BOOL_COLUMNS = {"required", "has_ui", "allowed"}
@@ -304,6 +304,7 @@ create table if not exists run_steps (
     output_tokens integer not null default 0,
     finished_at varchar(40),
     links text,
+    last_message_id integer, -- A01만: 이 작업이 읽은 마지막 사용자 메시지 ID (처리 중인지 가리는 데 쓴다)
     created_at varchar(40) not null
 );
 
@@ -315,6 +316,7 @@ create table if not exists test_results (
     sha varchar(64) not null,
     phase varchar(4) not null check (phase in ('pre', 'post')),
     evidence_path varchar(500),
+    reason varchar(500), -- A04가 남긴 실패·미실행 이유 (화면과 A03 수정 요청에 쓴다)
     created_at varchar(40) not null
 );
 
@@ -326,6 +328,17 @@ create table if not exists test_overrides (
     sha varchar(64) not null,
     user_id integer not null references users(id),
     reason varchar(500) not null,
+    created_at varchar(40) not null
+);
+
+-- 06에 더한 것: QA 결함을 개발 담당이 보고 정한 기록. picks는 개발로 보낸 결함 [{index, id, name, comment}]
+-- (index는 그 커밋 QA 결과의 결함 순서). 비어 있으면 고치지 않고 배포 승인(G4)으로 넘긴 것이다
+create table if not exists qa_reviews (
+    id integer primary key autoincrement,
+    run_id integer not null references runs(id),
+    sha varchar(64) not null,
+    user_id integer not null references users(id),
+    picks text not null,
     created_at varchar(40) not null
 );
 
@@ -432,6 +445,8 @@ def init_db() -> None:
         _add_column(conn, "users", "github_login", "varchar(100)")
         _add_column(conn, "projects", "repository", "varchar(200)")  # 프로젝트마다 만든 GitHub 저장소 "owner/name"
         _add_column(conn, "runs", "deploy_check", "varchar(300)")
+        _add_column(conn, "run_steps", "last_message_id", "integer")
+        _add_column(conn, "test_results", "reason", "varchar(500)")
 
 
 def _add_column(conn, table: str, column: str, kind: str) -> None:

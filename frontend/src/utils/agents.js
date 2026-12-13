@@ -11,8 +11,16 @@ export const AGENTS = [
 ];
 
 // ask.kind → 무엇을 기다리는지
-export const WAIT_FOR = { G1: "확정", scope: "범위 확인", G2: "승인", G3: "확인", G4: "승인", failed: "확인" };
-export const ASKED_FOR = { G1: "확정을", scope: "범위 확인을", G2: "승인을", G3: "확인을", G4: "배포 승인을", failed: "확인을" };
+export const WAIT_FOR = { G1: "확정", scope: "범위 확인", G2: "승인", G3: "확인", qa_review: "결함 확인", G4: "승인", failed: "확인" };
+export const ASKED_FOR = {
+  G1: "확정을",
+  scope: "범위 확인을",
+  G2: "승인을",
+  G3: "확인을",
+  qa_review: "QA 결함 확인을",
+  G4: "배포 승인을",
+  failed: "확인을",
+};
 
 // 지금 일이 있는 단계. 무효가 된 실행은 변경 요청으로 기획부터 다시 하는 중이다
 export function currentAgent(run) {

@@ -1,4 +1,4 @@
-"""FINAL08 decoded extraction and finding records, exercised at their own boundaries."""
+# 명시적 관계 동작을 검증한다.
 import json
 
 import pytest

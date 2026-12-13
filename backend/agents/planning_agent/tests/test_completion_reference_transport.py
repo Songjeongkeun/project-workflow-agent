@@ -1,8 +1,4 @@
-"""Reference transport tests; real rejected receipts, simulated model decisions.
-
-The raw SCOPED01 inventory is not recorded. Its four scoped facts are constructed
-from the exact source and separate semantic ledger, not represented as API output.
-"""
+# 완료 기준 참조 전송 동작을 검증한다.
 from copy import deepcopy
 from hashlib import sha256
 import json
@@ -61,7 +57,6 @@ def test_real_rejected_receipt_uses_exact_preverified_anchors(recorded, attempt)
     old = f['rejected_reviews'][attempt]
     segs = review_segments(f['source_text']); active = features(p['candidate_requirements'])
     assert receipt_errors(CompletionCoverageReview.model_validate(old), p['source_conditions'], segs, active) == ['completion_coverage_invalid_source_evidence']*4
-    # Project the historical decisions onto the new wire shape; not a new model success.
     m, c = model_for(compact(old))
     r = m.review_completion_coverage(p)
     assert not receipt_errors(r, p['source_conditions'], segs, active)
@@ -132,7 +127,6 @@ def classification_case(recorded):
     p=payload(recorded); facts=p.pop('source_conditions')
     p.pop('candidate_requirements');p.pop('classification_scope_review');p.pop('classification_recheck')
     rows=[{'source_ref':f['source_ref'],'facts':[{k:v for k,v in f.items() if k not in ('fact_id','source_ref')}]} for f in facts]
-    # Include an unrelated row fact and ensure it is not copied by the model.
     other=deepcopy(rows[0]['facts'][0]);other.update(claim='원래 별도 판단',disposition='other',feature_ids=[],reason='기존 별도 사실')
     rows[0]['facts'].append(other)
     p.update(classification_scope=rows,disputed_fact_ids=[f['fact_id'] for f in facts],mapping_disputed_fact_ids=[facts[0]['fact_id']])
@@ -183,8 +177,6 @@ def test_final10_recorded_indices_restore_candidate_text_and_retain_classificati
     old = CompletionCoverageReview.model_validate(log['rejected_review'])
     assert 'completion_coverage_invalid_criterion_binding' in receipt_errors(
         old, facts, segments, active, allow_classification_disputes=True, allow_feature_disputes=True)
-    # Project only the recorded decisions and indices onto the new model format.
-    # No semantic decision or later independent reclassification is simulated here.
     model, _ = model_for(compact(log['rejected_review']))
     result = model.review_completion_coverage(p)
     assert p == before

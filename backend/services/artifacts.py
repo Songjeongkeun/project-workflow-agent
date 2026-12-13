@@ -26,6 +26,24 @@ def hash_folder(folder: Path, names: list[str]) -> str:
     return h.hexdigest()
 
 
+def planning_pdf(project_id: int) -> Path | None:
+    """A01이 만든 기획서 PDF. 지금 요구사항으로 만든 것일 때만 돌려준다.
+
+    A01(planning_agent)은 PDF를 만들 때 요구사항 JSON과 PDF의 SHA-256을 review.json에 적는다.
+    PDF 만들기만 실패하면 요구사항은 새것, PDF는 예전 것으로 남는다. 그 예전 PDF를 Notion·깃·화면에 내보내지 않는다.
+    """
+    out = config.DATA_DIR / "planning_agent" / "outputs"
+    pdf, req, review = (out / f"p{project_id}_{name}" for name in ("planning.pdf", "requirements.json", "planning.review.json"))
+    try:
+        record = json.loads(review.read_text(encoding="utf-8"))
+        digest = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()  # noqa: E731
+        if digest(req) == record["requirements_sha256"] and digest(pdf) == record["pdf_sha256"]:
+            return pdf
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return None
+
+
 def get_version(conn, version_id: int | None) -> dict | None:
     if version_id is None:
         return None

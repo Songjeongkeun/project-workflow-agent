@@ -2,9 +2,9 @@
 
     python seed_demo.py
 
-계정: jeonggeun, juyeong, hyeongjun, nayeong, suyeon. 비밀번호는 모두 DEMO_PASSWORD.
-jeonggeun이 만든 예시 프로젝트 하나에 다섯 사람을 넣고, 누구나 모든 승인을 시험할 수 있도록 네 역할을 모두 준다.
-역할은 멤버 화면에서 프로젝트를 만든 사람(jeonggeun)이 바꿀 수 있다.
+계정: jeongkeun, juyeong, hyeongjun, nayeong, suyeon. 비밀번호는 모두 DEMO_PASSWORD.
+jeongkeun이 만든 예시 프로젝트 하나에 다섯 사람을 넣고, 누구나 모든 승인을 시험할 수 있도록 네 역할을 모두 준다.
+역할은 멤버 화면에서 프로젝트를 만든 사람(jeongkeun)이 바꿀 수 있다.
 """
 
 import config

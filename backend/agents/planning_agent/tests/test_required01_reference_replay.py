@@ -1,4 +1,4 @@
-"""2026-11-26 실패 로그 기반 회귀 검사. 실제 API를 호출하지 않는다."""
+# 2026-11-26 실패 로그 기반 회귀 검사. 실제 API를 호출하지 않는다.
 import json
 import unittest
 from hashlib import sha256

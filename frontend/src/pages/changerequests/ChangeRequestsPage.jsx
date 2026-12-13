@@ -45,8 +45,9 @@ export default function ChangeRequestsPage() {
   const [, listError, list, reloadList] = useApi(`/projects/${project.id}/change-requests`, POLL_MS);
   // 주소에 번호가 없으면 첫 번째 요청을 보여 준다
   const selected = cid ? Number(cid) : list?.change_requests[0]?.id;
-  const [, , detail] = useApi(selected ? `/change-requests/${selected}` : null, POLL_MS);
+  const [, detailError, detail, reloadDetail] = useApi(selected ? `/change-requests/${selected}` : null, POLL_MS);
   const [writing, setWriting] = useState(false);
+  const [cancelling, setCancelling] = useState(false); // 취소 확인 창
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState("");
@@ -57,6 +58,26 @@ export default function ChangeRequestsPage() {
     setWriting(false);
     setText("");
     setActionError("");
+  };
+
+  const closeCancel = () => {
+    setCancelling(false);
+    setActionError("");
+  };
+
+  // 취소하면 기획서가 변경 전 확정본으로 돌아가고, 멈춰 있던 승인을 다시 할 수 있다
+  const handleCancel = async () => {
+    setBusy(true);
+    setActionError("");
+    try {
+      await postJson(`/change-requests/${detail.id}/cancel`);
+      closeCancel();
+      await Promise.all([reloadList(), reloadDetail(), reloadProject()]);
+    } catch (e) {
+      setActionError(e.message);
+    } finally {
+      setBusy(false);
+    }
   };
 
   // 등록하면 새 요청의 상세로 이동
@@ -112,16 +133,41 @@ export default function ChangeRequestsPage() {
                 </Link>
               ))}
             </nav>
-            <section className={styles.detail}>{detail ? <Detail detail={detail} /> : <Loading />}</section>
+            <section className={styles.detail}>
+              {detail ? <Detail detail={detail} /> : detailError ? <ErrorBox error={detailError} /> : <Loading />}
+            </section>
           </div>
           {detail?.to_version && (
             <div className={styles.after}>
+              {detail.can_cancel && (
+                <Button variant="secondary" onClick={() => setCancelling(true)}>
+                  변경 요청 취소
+                </Button>
+              )}
               <Button variant="secondary" to={`/projects/${project.id}/agents/A01`}>
                 기획서 v{detail.to_version} 검토
               </Button>
             </div>
           )}
         </>
+      )}
+
+      {cancelling && detail && (
+        <Modal title={`${crName(detail.id)} 취소`} onClose={closeCancel}>
+          <p className={styles.help}>
+            기획서를 변경 전 확정본(v{detail.from_version})으로 되돌립니다. 이 변경 요청으로 바뀐 초안 v{detail.to_version}은 버려지고,
+            멈춰 있던 승인을 다시 할 수 있습니다.
+          </p>
+          <ErrorBox error={actionError} />
+          <div className={styles.buttons}>
+            <Button type="button" variant="secondary" onClick={closeCancel}>
+              닫기
+            </Button>
+            <Button disabled={busy} onClick={handleCancel}>
+              {busy ? "되돌리는 중…" : "취소하고 되돌리기"}
+            </Button>
+          </div>
+        </Modal>
       )}
 
       {writing && (
@@ -160,7 +206,9 @@ function Detail({ detail }) {
 
   // 다시 승인할 지점 + 그대로 유지되는 승인을 한 표로
   const rows = [
-    ...detail.reapproval.map((r) => ({ gate: r.gate, role: r.role, action: reapprovalText(r), reason: "변경 영향을 받음", link: r.approval_id })),
+    ...detail.reapproval.map((r) => ({ gate: r.gate, role: r.role, action: reapprovalText(r), reason: "변경 영향을 받음",
+      // G1은 승인 상세가 아니라 기획서 화면에서 확정한다
+      link: r.gate === "G1" ? `/projects/${detail.project_id}/agents/A01` : r.approval_id && `/approvals/${r.approval_id}` })),
     ...detail.carried_over.map((c) => ({ gate: c.gate, role: c.role ?? GATE_ROLE[c.gate], action: "기존 승인 유지", reason: c.reason })),
   ].sort((a, b) => a.gate.localeCompare(b.gate));
 
@@ -218,7 +266,7 @@ function Detail({ detail }) {
                   <td className={styles.strong}>
                     {r.gate} · {ROLE_LABEL[r.role] ?? "-"}
                   </td>
-                  <td>{r.link ? <Link to={`/approvals/${r.link}`}>{r.action}</Link> : r.action}</td>
+                  <td>{r.link ? <Link to={r.link}>{r.action}</Link> : r.action}</td>
                   <td>{r.reason}</td>
                 </tr>
               ))}

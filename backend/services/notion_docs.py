@@ -48,22 +48,45 @@ def planning(version: dict, bundle: dict, link: str) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _ids(item: dict) -> str:
+    """이어진 기능·완료 조건 ID. 없으면 빈 문자열."""
+    ids = [*(item.get("feature_ids") or []), *(item.get("linked_ac_ids") or [])]
+    return f" ({', '.join(ids)})" if ids else ""
+
+
+def _section(title: str, rows: list[str]) -> list[str]:
+    return [f"## {title}", "", *(rows or ["- (없음)"]), ""]
+
+
 def tech_spec(version: dict, spec: dict, sha: str, link: str) -> str:
-    """A03 기술 명세 (확인용)."""
-    lines = [_head(f"v{version['version']} · 후보 버전 {sha[:12]}", link), "## 구조", "", _one_line(spec.get("architecture")) or "(없음)", ""]
-    lines += ["## API", ""]
-    for a in spec.get("apis", []):
-        related = ", ".join(a.get("related_features", []))
-        lines.append(f"- **{a.get('id', '')}** `{a.get('method', '')} {a.get('path', '')}` ({related})")
-    if not spec.get("apis"):
-        lines.append("- (없음)")
-    lines += ["", "## 데이터", ""]
-    for e in spec.get("entities", []):
-        lines.append(f"- {_one_line(e.get('name') if isinstance(e, dict) else e)}")
-    if not spec.get("entities"):
-        lines.append("- (없음)")
-    lines += ["", "## 바꿀 파일 범위", ""] + [f"- `{p}`" for p in spec.get("planned_paths", [])]
-    return "\n".join(lines) + "\n"
+    """A03 기술 명세 (확인용). 필드 이름은 code_agent/spec_schema.py의 TechSpec을 따른다."""
+    components = [f"- **{_one_line(c.get('name'))}** {_one_line(c.get('role'))}{_ids(c)}" for c in spec.get("components") or []]
+    apis = []
+    for a in spec.get("apis") or []:
+        apis.append(f"- `{a.get('method', '')} {a.get('path', '')}` {_one_line(a.get('purpose'))}{_ids(a)}")
+        if a.get("request"):
+            apis.append(f"\t- 요청: {_one_line(a['request'])}")
+        if a.get("response"):
+            apis.append(f"\t- 응답: {_one_line(a['response'])}")
+        for e in a.get("errors") or []:
+            apis.append(f"\t- 오류 {e.get('status', '')}: {_one_line(e.get('condition'))} → {_one_line(e.get('message'))}")
+    entities = []
+    for e in spec.get("data_entities") or []:
+        fields = ", ".join(f"{f.get('name')}({f.get('data_type')}{', 필수' if f.get('is_required') else ''})" for f in e.get("fields") or [])
+        entities.append(f"- **{_one_line(e.get('name'))}** {fields}{_ids(e)}")
+    lines = [_head(f"v{version['version']} · 후보 버전 {sha[:12]}", link)]
+    lines += _section("구성 요소", components) + _section("API", apis) + _section("데이터", entities)
+    lines += _section("바꿀 파일 범위", [f"- `{p}`" for p in spec.get("planned_paths") or []])
+    revisions = spec.get("revisions") or []
+    if revisions:  # 반려 뒤 수정은 명세를 다시 만들지 않으므로 무엇을 고쳤는지 따로 보인다
+        rows = ["아래 수정은 위 명세를 다시 만들지 않고 코드에 바로 반영했습니다. API가 바뀌었을 수 있으니 바뀐 파일을 함께 확인하세요.", ""]
+        for i, r in enumerate(revisions, 1):
+            rows.append(f"- **수정 {i}** ({r.get('at', '')}) {_one_line(r.get('summary'))}")
+            rows += [f"\t- 요청: {_one_line(x)}" for x in r.get("requests") or []]
+            if r.get("changed_files"):
+                rows.append("\t- 바뀐 파일: " + ", ".join(f"`{p}`" for p in r["changed_files"]))
+        lines += _section("반려 뒤 수정 내역", rows)
+    return "\n".join(lines).rstrip() + "\n"
 
 
 def _results(results: list[dict], criteria: dict[str, dict]) -> list[str]:

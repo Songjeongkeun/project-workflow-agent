@@ -19,6 +19,7 @@ from workspace_server.guards import Denied
 # 패키지를 받아야 하는 명령만 네트워크를 연다. 빌드·테스트는 네트워크 없이 (밖으로 보내기 방지)
 NEEDS_NETWORK = (
     ["npm", "install"],
+    ["npm", "install", "--prefix", "frontend"],  # A04 화면 테스트 전 프런트 빌드 (a04_tester.FRONTEND_DIRS)
     ["pip", "install", "-r", "requirements.txt"],
 )
 
@@ -74,8 +75,8 @@ def run(root: Path, project_id: int, args: list[str]) -> dict:
 # ---- 배포 전 docker-compose.yml 검사 ----
 
 # 이 중 하나라도 있으면 컨테이너가 서버 자체를 다룰 수 있다
-BAD_SERVICE_KEYS = ("privileged", "network_mode", "pid", "ipc", "userns_mode",
-                    "cap_add", "devices", "security_opt", "cgroup_parent")
+BAD_SERVICE_KEYS = ("privileged", "network_mode", "pid", "ipc", "userns_mode", "uts", "cgroup",
+                    "cap_add", "devices", "device_cgroup_rules", "security_opt", "cgroup_parent")
 
 
 def compose_problems(cfg: dict, folder: Path, port: int) -> list[str]:
@@ -94,6 +95,10 @@ def compose_problems(cfg: dict, folder: Path, port: int) -> list[str]:
 
         # 서버의 폴더를 붙이는 것은 저장소 폴더 안만 허용 (예: - /:/host, - ~/orbit/.env:/x 는 거부)
         for v in svc.get("volumes") or []:
+            # 변수를 풀지 않은 설정(--no-interpolate)에서는 변수가 든 짧은 형식이 글자 그대로 온다.
+            # 그 설정은 env_file만 보므로 건너뛴다 (변수를 푼 설정에서는 항상 사전이라 여기서 검사된다)
+            if not isinstance(v, dict):
+                continue
             if v.get("type") == "bind" and not inside(v.get("source", "/")):
                 problems.append(f"{name}.volumes {v.get('source')}")
 
@@ -122,6 +127,8 @@ def compose_problems(cfg: dict, folder: Path, port: int) -> list[str]:
 
         # 바깥 포트는 이 프로젝트에 정해 준 포트(9000+pid)만
         for p in svc.get("ports") or []:
+            if not isinstance(p, dict):  # 예: "${ORBIT_PORT}:8000" (변수를 풀지 않은 설정. 위 volumes와 같은 이유)
+                continue
             if str(p.get("published") or "") not in ("", str(port)):
                 problems.append(f"{name}.ports {p.get('published')}")
 

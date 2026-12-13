@@ -94,7 +94,7 @@ def explicit_recommendation(text):
     return raw
 
 
-# `RecommendationScope`의 request · kinds · technology_areas · feature_ids · patch_prefixes 필드와 검증 계약을 정의한다.
+# 사용자 요청에서 허용된 제안 종류와 범위를 담는다.
 @dataclass(frozen=True)
 class RecommendationScope:
     request: str | None = None

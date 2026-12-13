@@ -1,4 +1,4 @@
-"""Common-model classification recovery: no live API, no provider-specific policy."""
+# 완료 기준 분류 동작을 검증한다.
 from copy import deepcopy
 from pathlib import Path
 import json
@@ -40,8 +40,8 @@ def make_receipt(fact, decision, doc=DOC):
         source_quotes=list(fact['quotes']), reason='원문과 실제 완료 조건을 대조한 결과')
 
 
+# 예측 가능한 가짜 SDK 응답으로 공통 전송 함수를 실행한다.
 class WireAdapter:
-    """Exercise the real common transport functions with a deterministic fake SDK."""
     supports_completion_coverage = True
 
     def __init__(self, inv, response, *, reclassify=None, recheck=None):
@@ -64,7 +64,6 @@ class WireAdapter:
                             f['disposition'] = 'required'
                             f['reason'] = '독립 원문 재분류'
                 return CompletionInventory(segments=rows)
-            # Match ordinary structural-filtering transport semantics.
             allowed = {s['index'] for s in payload['source_segments']}
             return CompletionInventory(segments=[r.model_copy(deep=True) for r in self.inv.segments
                                                    if r.source_ref in allowed])
@@ -252,8 +251,6 @@ def test_real_gpt_v2_179_receipt_failure_replay():
     assert not inventory_errors(inv, segments, features(doc), {})
     assert receipt_errors(r, facts, segments, features(doc)) == ['completion_coverage_incomplete_covered_binding'] * 5
     assert not receipt_errors(r, facts, segments, features(doc), allow_classification_disputes=True)
-    # This historical response also contains a forward dispute on an exception label.
-    # New independent classifications below are simulated, not historical API output.
     def simulated_reclassification(p):
         rows = deepcopy(p['classification_scope'])
         for row in rows:
@@ -267,7 +264,6 @@ def test_real_gpt_v2_179_receipt_failure_replay():
     a = CompletionAuditor(m, budget=b, trace=lambda s,p: trace.append((s,deepcopy(p))))
     original = deepcopy(doc)
     problems = a.audit(text, doc)
-    # The recorded candidate may still contain genuine missing/uncertain conditions.
     assert doc == original and len(m.requests) == 3 and b.remaining == 2
     ids = m.requests[-1][0]['disputed_fact_ids']
     assert ids == ['S100-F0','S23-F0','S30-F0','S37-F0','S44-F0','S51-F0']
@@ -276,7 +272,6 @@ def test_real_gpt_v2_179_receipt_failure_replay():
     assert len(merged.checks) == 179
     assert not receipt_errors(merged, verified['facts'], segments, features(doc))
     assert problems == a.audit(text, doc) and len(m.requests) == 3
-    # All original non-conflicting receipts survived unchanged, regardless of their order.
     assert {c.fact_id:c for c in r.checks if c.fact_id not in ids} == {
         c.fact_id:c for c in merged.checks if c.fact_id not in ids}
 
@@ -287,7 +282,6 @@ def test_partial_retry_preserves_good_receipts_and_routes_reverse_conflict_once(
     def respond(p):
         result = r.model_copy(deep=True)
         if 'retry_fact_ids' not in p:
-            # First response has a genuinely invalid binding plus a structurally valid conflict.
             result.checks[0].bindings[0].criterion_index = 999
         else:
             assert p['retry_fact_ids'] == ['S0-F0']

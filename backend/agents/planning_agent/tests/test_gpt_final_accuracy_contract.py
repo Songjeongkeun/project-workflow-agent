@@ -1,8 +1,4 @@
-"""CONTRACT01 final accuracy replay. No real provider calls or credentials.
-
-The recorded failing reply is never changed in the production runtime. Positive
-replies constructed in these tests are explicitly hypothetical test inputs.
-"""
+# 최종 정확성 계약 동작을 검증한다.
 from copy import deepcopy
 from pathlib import Path
 import json
@@ -117,7 +113,6 @@ def test_recorded_response_invalid_but_other_issues_preserved(case,mode):
     assert len(bad)==1 and list(bad[0].path)==['missing_checks']
     hypothetical=accuracy.model_copy(deep=True)
     hypothetical.missing_checks=[]
-    # This input only repairs the response contract, not the five findings.
     assert not list(v.iter_errors(hypothetical.model_dump(mode='json')))
     assert not accuracy_errors(hypothetical,coverage,source.text,t,draft,candidate.state)
     assert not field_audit_errors(hypothetical,draft,t,candidate.state)
@@ -164,7 +159,6 @@ def test_other_or_invalid_request_scope_keeps_existing_contract(case,mutation):
     assert prepare_contract_schema(AccuracyVerdict,payload=p)==prepare_schema(AccuracyVerdict.model_json_schema())
     wire,task=guide_request(p,'task','AccuracyVerdict',review=True)
     assert wire is p
-    # Common business policy is independent of the final-only receipt scope.
     assert '기계적으로 교차 연결하지 않는다' in task
     assert '이전 오류 ID는 현재 missing_issues에도' not in task
     assert 'missing_checks=[]' not in task

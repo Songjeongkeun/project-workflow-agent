@@ -27,14 +27,17 @@ export default function TestPage() {
   const rounds = data.rounds.slice(first).map((r) => r.results);
   const last = Object.values(rounds.at(-1) ?? {});
   const confirmed = data.rounds.at(-1)?.confirmed ?? {}; // 사람이 직접 확인한 조건
+  const reasons = data.rounds.at(-1)?.reasons ?? {}; // 마지막 검사에서 A04가 남긴 실패·미실행 이유
   const byHand = Object.keys(confirmed).length;
   const passed = last.filter((r) => r === "pass").length + byHand;
-  // 검사 실패로 멈춘 실행에서 개발 담당만 실패를 직접 확인하고 통과로 바꿀 수 있다
+  // 검사 실패로 멈춘 실행에서 개발 담당만 실패(와 돌지 않은 필수 조건)를 직접 확인하고 통과로 바꿀 수 있다
   const canOverride = run.status === "failed" && ["test_failed", "fix_limit"].includes(run.failure?.kind) && project.roles.includes("developer");
   const all = data.features.flatMap((f) => f.criteria);
   const hits = all.filter((c) => rounds.some((r) => r[c.id] === "fail")); // 한 번이라도 실패한 조건
   // 마지막 검사에서 실패했고 사람이 확인하지도 않은 조건
   const failing = all.filter((c) => rounds.at(-1)?.[c.id] === "fail" && !confirmed[c.id]);
+  // 테스트가 돌지 않은 필수 조건 (실행 오류 등). 실패처럼 고쳐야 다음 단계로 간다
+  const notRun = all.filter((c) => c.required && rounds.at(-1)?.[c.id] === "not_run" && !confirmed[c.id]);
   // 다시 검사와 질문(유료 모델 호출)은 개발·배포 담당만. 다른 역할은 결과와 지난 대화를 보기만 한다
   const testerRole = project.roles.some((r) => r === "developer" || r === "deployer");
   // 재배포는 같은 커밋을 다시 올리는 실행이라 다시 검사할 코드가 없다 (서버도 거부한다)
@@ -98,7 +101,8 @@ export default function TestPage() {
                 {byHand > 0 && ` (직접 확인 ${byHand})`}
               </span>
               <span className={failing.length ? styles.fail : ""}>실패 {failing.length}</span>
-              <span>미실행 {last.filter((r) => r === "not_run").length}</span>
+              {/* 직접 확인한 조건은 통과에 들어가므로 미실행에서는 뺀다 (실패 개수와 같은 방식) */}
+              <span>미실행 {Object.entries(rounds.at(-1) ?? {}).filter(([id, r]) => r === "not_run" && !confirmed[id]).length}</span>
               <span className={styles.rounds}>
                 {rounds.map((_, i) => (
                   <i key={i}>{first + i + 1}차</i>
@@ -116,13 +120,19 @@ export default function TestPage() {
                 </Button>
               </section>
             )}
-            {failing.map((c) => (
+            {[...failing, ...notRun].map((c) => (
               <section key={c.id} className={styles.failure}>
                 <h3>
                   <Icon name="fail" size={17} />
-                  {data.features.find((f) => f.criteria.includes(c))?.name} · 실패
+                  {data.features.find((f) => f.criteria.includes(c))?.name} · {failing.includes(c) ? "실패" : "테스트가 돌지 않음"}
                 </h3>
                 <p>{c.condition}</p>
+                {reasons[c.id] && (
+                  <dl className={styles.why}>
+                    <dt>{failing.includes(c) ? "실패 이유" : "돌지 않은 이유"}</dt>
+                    <dd>{reasons[c.id]}</dd>
+                  </dl>
+                )}
                 <small>{c.id}</small>
               </section>
             ))}
@@ -139,7 +149,7 @@ export default function TestPage() {
             <form className={styles.override} onSubmit={handleOverride}>
               <label htmlFor="override-reason">
                 <b>{picked.condition}</b>
-                직접 확인한 내용을 적으면 이 조건을 통과로 봅니다. 검사 결과는 실패로 남고, 누가 왜 바꿨는지 기록됩니다. 필수 조건이 모두 통과가 되면 검사 결과를 확정해 다음 단계로 넘깁니다.
+                직접 확인한 내용을 적으면 이 조건을 통과로 봅니다. 검사 결과는 그대로 남고, 누가 왜 바꿨는지 기록됩니다. 필수 조건이 모두 통과가 되면 검사 결과를 확정해 다음 단계로 넘깁니다.
               </label>
               <input id="override-reason" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} placeholder="예: 화면에서 직접 대여해 보고 이름과 반납 예정일이 나오는 것을 확인" autoFocus />
               <div>

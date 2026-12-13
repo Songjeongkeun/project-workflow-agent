@@ -1,4 +1,4 @@
-"""Recorded v3 failure and common source-proof safety regressions; no live API."""
+# 의미 근거 동작을 검증한다.
 from pathlib import Path
 from hashlib import sha256
 from copy import deepcopy
@@ -67,7 +67,6 @@ def test_recorded_rechecks_preserve_unchanged_fact_without_waiving_other_checks(
     assert first.status=='false_positive' and first.locations==[CoverageTarget(path=CRITERIA,item='R0005')]
     assert result.change_checks==raw.change_checks and result.issues==raw.issues
     assert proof(x)==proof(x,draft=x['new'],state=x['after'].state)
-    # The formerly accepted incorrect change must never pass as a good candidate.
     assert new_automatic_input_issues(x['draft'],x['new'],x['text'],x['segments'])
 
 @pytest.mark.parametrize('mode',['unconditional_true','unconditional_false','wrong_row','wrong_ref','wrong_kind','wrong_path','extra_target','wrong_action','no_criterion','changed_criterion','no_evidence','no_link','no_identity_evidence','partial_form','mismatched_segments'])
@@ -104,7 +103,6 @@ def test_other_receipt_failures_are_not_silently_accepted(replay,fault):
 
 def test_unproven_held_finding_stays_unresolved(replay):
     x=replay; v=receipt(x); previous=deepcopy(x['previous']); held=previous[0]; held.source_indices=[0]
-    # Same ID/valid existing references, but no proof of the requested fact.
     result=normalize(x,v,previous=previous)
     c=next(c for c in result.issue_checks if c.issue_id==issue_id(held))
     assert c.status=='unresolved' and not c.locations
@@ -117,7 +115,6 @@ def test_bad_actual_correction_is_rejected_or_safely_deferred(replay):
     result=validate_semantic_correction(x['patch'],**args)
     assert result.errors or not new_automatic_input_issues(x['draft'],result.draft,x['text'],x['segments'])
     if result.errors: assert any(e.startswith('semantic_automatic_data_as_user_input:') for e in result.errors)
-    # A hypothetical corrected response uses only the documented user inputs.
     corrected=x['patch'].model_copy(deep=True)
     for f in corrected.upsert:
         if f.path==CRITERIA and isinstance(f.value,list):

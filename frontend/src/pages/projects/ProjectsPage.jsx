@@ -199,7 +199,7 @@ export default function ProjectsPage() {
                   maxLength={100}
                 />
                 <span className={repoProblem ? styles.repoError : styles.repoHint}>
-                  {repoProblem || "공개 저장소로 만들고, A05가 G4 승인 뒤 여기에 올립니다. 만들지 못하면 프로젝트도 만들지 않습니다."}
+                  {repoProblem || "GitHub에 새 저장소를 만들고, Orbit이 작업 결과를 이 저장소에 올립니다. 만들지 못하면 프로젝트도 만들지 않습니다."}
                 </span>
               </label>
             )}

@@ -1,6 +1,4 @@
-"""FINAL05: replay the recorded decoded responses, then test hypothetical follow-ups.
-No API calls, environment keys, or hard-coded case logic in production.
-"""
+# 최종 완료 기준 진척 동작을 검증한다.
 from copy import deepcopy
 from hashlib import sha256
 from pathlib import Path
@@ -26,7 +24,6 @@ from extraction.structured_initial import ingest_initial
 
 ROOT = Path(__file__).resolve().parents[1]
 C = 'release_scope.features.done_criteria'
-# A hypothetical, explicit-source follow-up; this is not a new provider reply.
 OWN_VIEW = '직원은 자신의 예약 내역만 조회할 수 있고, 장비 관리자는 전체 예약 내역을 조회할 수 있다.'
 
 
@@ -107,8 +104,6 @@ class Replay:
                     for c in p['previous_changes']])
         if self.followup == 'final_failure':
             raise ModelError('synthetic final review failed',kind='request_rejected')
-        # The prior full review remains structurally applicable: the additional
-        # criterion does not change field indices or remove any covered value.
         reply=next(r['response'] for r in reversed(self.x.f['replies']) if r['stage']==phase)
         return REVIEW_SCHEMAS[phase].model_validate(reply)
 
@@ -118,7 +113,6 @@ class Replay:
         self.calls.append('followup')
         self.followup_payload = deepcopy(p)
         if self.followup == 'unavailable':
-            # The historical recording ends here. Do not invent a successful API reply.
             raise ModelError('recording ends before a new correction response', kind='request_rejected')
         assert self.calls.count('followup') == 1
         target=p['repair_targets'][0]
@@ -150,7 +144,7 @@ def observed(recorded):
 def test_actual_final05_keeps_all_verified_appends_and_only_two_gaps(recorded, observed):
     x=recorded;model,events,result,budget=observed.model,observed.events,observed.result,observed.budget
     assert not model.pending and model.calls.count('followup') == 1
-    assert len(model.calls) == 23  # 22 historical decoded responses, one unrecorded follow-up attempt
+    assert len(model.calls) == 23
     assert budget.remaining == 0 and budget.final_completion_repair_used
     accepted=[d for e,d in events if e=='structured_initial_semantic_patch']
     assert len(accepted)==2 and accepted[-1]['changes']==x.f['last_diff']
@@ -169,8 +163,6 @@ def test_actual_final05_keeps_all_verified_appends_and_only_two_gaps(recorded, o
 
 
 def test_old_rejection_on_same_recorded_responses(recorded):
-    # Disable only the new proof-based exception: the old rejection and stored
-    # requirements must be reproduced on exactly the same recorded replies.
     x=recorded;model=Replay(x);events=[]
     with patch('extraction.semantic_validator.verified_final_completion_gaps',return_value=False), \
          patch('extraction.semantic_coordinator.verified_final_completion_gaps',return_value=False):

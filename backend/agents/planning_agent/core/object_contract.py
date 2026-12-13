@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, StrictStr, StrictBool, StrictInt, Fi
 # LLM이 응답할 때 쓰는 외부 자료구조(Fact, Section, Record, ObjectDraft, Removal, ObjectPatch)
 
 # LLM이 반환한 필드 하나
-# `Fact`의 field · value · quotes · mode 필드와 검증 계약을 정의한다.
+# 원문에서 추출한 하나의 요구사항 값과 근거를 담는다.
 class Fact(BaseModel):
     model_config = ConfigDict(extra='forbid')
     field: StrictStr
@@ -19,19 +19,19 @@ class Fact(BaseModel):
     mode: Literal['set','append'] = 'set'
 
 # 최초 추출만 원문 문장 번호를 직접 선택할 수 있다. 기존 교정 응답 계약은 유지한다.
-# `IndexedFact`의 source_refs 필드와 검증 계약을 정의한다.
+# 원문 인용 대신 원문 번호를 사용하는 요구사항 값을 담는다.
 class IndexedFact(Fact):
     source_refs: list[StrictInt] = Field(default_factory=list)
 
 # 단일 값의 여러 Fact를 하나의 묶음으로 표시
-# `Section`의 section · facts 필드와 검증 계약을 정의한다.
+# 하나의 요구사항 구역에 포함된 사실 목록을 담는다.
 class Section(BaseModel):
     model_config = ConfigDict(extra='forbid')
     section: StrictStr
     facts: list[Fact]
 
 # 반복되는 행의 임시 Key와 그 행의 Fact 보관
-# `Record`의 collection · key · facts 필드와 검증 계약을 정의한다.
+# 반복되는 요구사항 행의 식별자와 필드 값을 담는다.
 class Record(BaseModel):
     model_config = ConfigDict(extra='forbid')
     collection: StrictStr
@@ -39,14 +39,14 @@ class Record(BaseModel):
     facts: list[Fact]
 
 # 신규 추출/교정 결과를 sections와 rows로 나눠 담음
-# `ObjectDraft`의 sections · rows 필드와 검증 계약을 정의한다.
+# 구역과 반복 행으로 이루어진 요구사항 초안을 담는다.
 class ObjectDraft(BaseModel):
     model_config = ConfigDict(extra='forbid')
     sections: list[Section]
     rows: list[Record]
 
 # 수정 요청에서 지울 그룹/행/필드 지정
-# `Removal`의 group · key · fields 필드와 검증 계약을 정의한다.
+# 삭제할 구역 또는 행과 세부 필드를 지정한다.
 class Removal(BaseModel):
     model_config = ConfigDict(extra='forbid')
     group: StrictStr
@@ -54,7 +54,7 @@ class Removal(BaseModel):
     fields: list[StrictStr]
 
 # 삭제/추가/수정을 함께 전달하는 응답 형태
-# `ObjectPatch`의 remove · upsert 필드와 검증 계약을 정의한다.
+# 기존 요구사항에 적용할 삭제와 추가·수정 목록을 담는다.
 class ObjectPatch(BaseModel):
     model_config = ConfigDict(extra='forbid')
     remove: list[Removal]
@@ -78,6 +78,7 @@ def _typed_contract(field_items, identity_items, indexed=False):
         groups.setdefault(group, {}).setdefault((kind, append), []).append(leaf)
     sections, rows = [], []
     types = {'text': StrictStr, 'bool': StrictBool, 'list': list[StrictStr]}
+    # 허용되는 자료형 후보들을 하나의 응답 자료형으로 합친다.
     def union_of(classes):
         return classes[0] if len(classes) == 1 else Union[tuple(classes)]
     for group, categories in groups.items():
@@ -127,7 +128,7 @@ INITIAL_FIELD_GUIDANCE = {
     'policies.exceptions.system_response': '이 행의 정확한 조건에 해당하는 시스템 대응만. 다른 조건과 대응을 또는으로 섞지 않는다.',
     'policies.exceptions.user_guidance': '이 조건에서 명시된 사용자 안내 내용이나 행동 지침. 시스템 내부 처리의 단순 반복은 제외한다.',
     'policies.exceptions.recovery': '이 조건에서 명시된 재시도·재확인·후속 대응. 미명시이면 null.',
-    'policies.open_considerations': '원문에서 미정/보류/추가 확인이라고 명시된 결정이나 다른 전용 필드로 분류할 수 없는 실제 추가 고려 사항. 확정된 일정·목표·출시 조건을 복사하지 않는다.',
+    'policies.open_considerations': '실제 미정·보류·추가 확인 또는 전용 필드가 없는 고려 사항. 확정된 처리 규칙이나 데이터 단위는 이 제목 아래에 적혀 있어도 해당 정책·데이터 규칙에 기록한다.',
     'data_rules.fields.source': '원문이 명시한 실제 입력 주체/생성 경로/외부 제공 출처만. 데이터 묶음 소속·사용 위치·추정된 저장 위치는 출처가 아니다. 불명확하면 null.',
     'data_rules.fields.format_and_structure': '명시된 값의 형식/구조/허용값. 보관·삭제 기간 및 처리 절차는 전용 정책으로 분류한다.',
     'data_rules.fields.required': '무조건 필수면 true, 명시적 선택이면 false. 특정 조건에서만 필수이거나 미명시이면 null; 조건 문장은 동작/입력 검증/목적에 보존한다.',
@@ -209,6 +210,7 @@ def initial_slot_contract(fields, identities):
 def to_initial_slot_draft(obj, *, source_text):
     if not isinstance(obj, InitialSlotDraft):
         raise ValueError('invalid_initial_slot_response')
+    # 응답의 필드별 값을 원문 번호가 붙은 사실 목록으로 바꾼다.
     def facts(values):
         return [IndexedFact(field=leaf, **fact) for leaf, fact in values.items() if fact is not None]
     raw = obj.model_dump(mode='python', by_alias=True)
@@ -220,6 +222,7 @@ def to_initial_slot_draft(obj, *, source_text):
 # 원시 JSON 객체의 중복 키가 파서에서 조용히 덮어써지는 경우도 최초 응답에서 차단한다.
 def reject_duplicate_initial_json_keys(text):
     import json
+    # 중복된 JSON 키를 거절하고 객체를 만든다.
     def checked(pairs):
         result = {}
         for key, value in pairs:
@@ -370,7 +373,7 @@ EXTRACT_PROMPT = '새 프로젝트의 자연어/TXT를 분야에 관계없이 �
 - 같은 필드에 속하는 모든 독립 사실을 원문 전체에서 먼저 수집하고 중복 없는 단일 value로 작성한다. 실제로 상충하는 명시 사실은 조용히 덮어쓰거나 임의 선택하지 말고 서로 다른 조건/진술임을 근거와 함께 드러내며 기존 검토 경로에 맡긴다. 기존 사실과 신규 사실을 섞어 mode를 반복 반환하지 않는다.
 - 원문 앞부분의 역할 설명과 후반의 개별 기능·제약을 모두 교차 확인한다. 각 역할의 허용 동작뿐 아니라 금지 동작, 자신의/다른 사람의 대상 제한, 관리자 접근 제한, 직접 접근 및 예외를 독립적으로 보존한다. 조건부 필수/시간/상태 제한은 해당 조건을 빼고 일반화하지 않는다.
 - overview.team_members는 개발 프로젝트 참여자로 명시된 사람만 기록한다. 서비스 사용자/권한 역할/고객은 팀원이 아니다. user_problem.evidence는 현재 문제의 근거이며 미래 목표는 goals에 기록한다.
-- open_considerations에는 실제 미정·보류·추가 확인 사항 또는 전용 필드가 없는 명시적 추가 고려사항만 기록한다. 확정된 일정·목표·출시 조건은 전용 필드에만 둔다. next_screen은 실제 명시된 화면 이동 목적지이며 상태 값이나 처리 결과가 아니다. 이동이 불명확하면 null로 둔다.
+- open_considerations에는 실제 미정·보류·추가 확인 사항 또는 전용 필드가 없는 명시적 추가 고려사항만 기록한다. 확정된 처리 규칙·데이터 단위·일정·목표·출시 조건은 원문 제목과 관계없이 해당 전용 필드에 둔다. next_screen은 실제 명시된 화면 이동 목적지이며 상태 값이나 처리 결과가 아니다. 이동이 불명확하면 null로 둔다.
 - data_rules.fields.source는 명시된 실제 입력 주체·생성 경로·외부 제공 출처다. 데이터가 속한 묶음이나 사용/저장 위치만으로 출처를 만들지 않는다. 화면 input_fields는 사용자가 그 화면에서 직접 입력/선택하는 값만, 자동 생성·기록 항목은 데이터 규칙에 보존한다. 형식과 처리 조건도 구별한다.
 - 다른 시스템 처리·안내·복구를 갖는 예외 조건은 반드시 별도 행으로 추출한다. 동일 대응을 가진 조건은 관계가 명확할 때만 묶을 수 있다. 정상 처리 분기 전체를 예외로 분류하지 않는다. 조건별 대응을 '또는'으로 뭉뚱그리지 않는다.
 - 기능 연결은 해당 행에서 직접 수행하거나 발동/처리하는 기능과 원문에 명시된 실제 관계만 연결한다. 모든 화면에 공통 접근 선행 기능을 일괄 연결하지 않는다. 이름이 비슷한 기능/화면을 서로 대신 참조하지 않는다. 동일 의미의 제외 범위는 구체적인 원문 항목을 잃지 않는 범위에서 중복 없이 기록한다.
@@ -380,11 +383,13 @@ EXTRACT_PROMPT = '새 프로젝트의 자연어/TXT를 분야에 관계없이 �
 # 공식 양식은 사용자가 지정한 분류의 출발점이다. 본문 추출·근거 판단은 여전히 모델이 수행한다.
 FIXED_FORM_GUIDANCE = """공식 TXT 양식의 제목·섹션·빈 레이블은 값이 아니다. 명시된 레이블과 반복 행을 먼저 기준으로 삼되 다른 섹션의 관련 사실과 충돌도 모두 확인한다.
 - 관련 기능 레이블은 최초 연결 근거이지 완전한 관계의 상한이 아니다. dependent/all 영역에서 각 데이터 행마다 원문 전체의 기능 동작·완료 기준·화면 표시/입력·실제 조회와 검증을 역방향 대조한다. 해당 값을 실제 사용하는 모든 명시 기능을 feature_catalog 또는 현재 기능 key로 연결하고 각 관계의 근거 번호를 함께 반환한다. 묶어 쓴 표현도 문맥상 동일한 데이터인지 확인한다. 추측한 DB 필드, 단순 이름 유사성, 공통 로그인만으로 연결하지 않는다.
-- core/all 영역에서 명시된 각 완료 기준과 원문의 다른 섹션에 있는 해당 기능의 직접 검증 조건을 한 번에 대조한다. 실제 조건·결과를 빠짐없이 보존하되 같은 의미의 완료 기준을 재서술해 중복하지 않는다. 전체 업무 정책이나 프로젝트 단위 테스트는 그 자체로 개별 기준을 만들 근거가 아니다. 원문에 없는 구현 결정을 확정하지 않는다."""
+- 공식 전체 양식에서 기능별 완료 기준은 사용자가 작성한 각 기준을 그대로 보존한다. 다른 섹션의 권한·예외·데이터 조건은 해당 필드에 빠짐없이 보존하고 기능과의 모순을 확인하되, 같은 조건을 완료 기준에 복사하도록 요구하지 않는다. 실제 누락이나 충돌은 독립 의미 검토에 남긴다. 양식 밖 자연어의 완료 조건 추출 규칙은 그대로다.
+- 미기재 여부는 전체 문서에서 확인한다. 다른 섹션에 존재하는 보관 기간·기산점·삭제 조건·데이터 형식·출처·조건부 필수 규칙을 앞부분에 없다는 이유로 미정으로 단정하지 않는다. 공식 데이터 행의 조건부 필수·선택은 required를 미기재로 두고 해당 행의 purpose에 원문 조건 전체를 보존한다. 복수 상태, 조건의 연결어 및 예외를 생략하지 않고 해당 필수 여부 원문 번호를 근거로 연결한다. 무조건 필수·선택은 기존 bool 계약을 따른다. 다른 필드의 동작·검증 규칙은 그대로 유지한다.
+- 기술 선택과 무결성 구현 규칙, 상태 전이와 목록 제공 주체, 출시 제외 범위를 구분한다. 같은 기술 영역은 가능하면 한 선택 행에 보존하고 구체 제약은 무결성 등 적합한 필드에 기록한다. 원문이 별도 선택으로 명시한 항목을 임의 합치거나 없애지 않는다. 각 값의 근거는 해당 주장을 직접 입증해야 한다."""
 
 
+# 입력 양식에 맞는 기존 최초 추출 프롬프트를 반환한다.
 def initial_extract_prompt(source_text):
-    """확실한 전체 양식에서만 추가 지침을 적용한다. 자연어 및 잘린 구간의 기존 지침은 그대로다."""
     from core.planning_logic import review_segments
     from storage.template_validator import structural_source_refs
     return EXTRACT_PROMPT + ('\n' + FIXED_FORM_GUIDANCE

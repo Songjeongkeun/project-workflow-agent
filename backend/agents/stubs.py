@@ -21,6 +21,14 @@ def _title(text: str, n: int = 24) -> str:
 # ── A01 기획 ──────────────────────────────────────────────
 
 
+def keep_confirmed(pid: int) -> None:
+    """임시 A01은 상태를 따로 두지 않는다 (매번 대화 전체로 만든다)."""
+
+
+def restore_confirmed(pid: int) -> None:
+    """임시 A01은 되돌릴 상태가 없다."""
+
+
 def plan(inp: PlanningInput) -> PlanningOutput:
     """설명·수정 요청 메시지 하나를 기능 하나로 본다. 처음엔 대상 사용자를 한 번 묻는다."""
     user_msgs = [m for m in inp["messages"] if m["sender"] == "user"]
@@ -138,13 +146,14 @@ def design(ctx: RunContext) -> DesignOutput:
 
 def develop(ctx: RunContext) -> DevelopOutput:
     features = ctx["planning"].get("release_scope", {}).get("features", [])
-    tech_spec = {
-        "architecture": "React 화면 + FastAPI 서버 + SQLite (임시)",
+    tech_spec = {  # 모양은 code_agent/spec_schema.py의 TechSpec과 같다
+        "components": [{"name": "서버", "role": "FastAPI + SQLite (임시)", "feature_ids": [f["id"] for f in features]}],
         "apis": [
-            {"id": f"API-{i + 1:03d}", "method": "POST", "path": f"/api/{f['id'].lower()}", "related_features": [f["id"]]}
-            for i, f in enumerate(features)
+            {"method": "POST", "path": f"/api/{f['id'].lower()}", "purpose": f["name"], "request": None, "response": None,
+             "errors": [], "feature_ids": [f["id"]], "linked_ac_ids": []}
+            for f in features
         ],
-        "entities": [],
+        "data_entities": [],
         "planned_paths": ["frontend/", "backend/"],
     }
     return {"tech_spec": tech_spec, "candidate_sha": uuid.uuid4().hex[:12], "out_of_plan": [], "summary": f"기능 {len(features)}개 구현 (임시)"}
@@ -187,6 +196,6 @@ def deploy(ctx: RunContext, sha: str) -> DeployOutput:
 def qa(ctx: RunContext, sha: str) -> QAOutput:
     """결함이 없다고 돌려준다. 실제 QA는 agents/a06_qa.py."""
     return {
-        "sha": sha, "url": None, "defect_count": 0, "defects": [], "issue_urls": [],
+        "sha": sha, "url": None, "defect_count": 0, "defects": [], "issue_urls": [], "closed_issue_urls": [],
         "security_status": "not_run", "counts": {}, "report_path": None, "summary": "QA 결함 0건 (임시)",
     }

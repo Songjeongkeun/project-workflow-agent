@@ -165,6 +165,35 @@ def confirm_tests(pid: int, request: Request):
     return {"resumed": True}
 
 
+class QaPick(BaseModel):
+    index: int
+    comment: str = ""
+
+
+class QaReviewRequest(BaseModel):
+    sha: str
+    picks: list[QaPick]
+
+
+@router.post("/projects/{pid}/agents/A06/review", status_code=202)
+def review_qa(pid: int, body: QaReviewRequest, request: Request):
+    """QA 결함 확인: 고른 결함을 의견과 함께 A03으로 보내 고치게 하거나, 하나도 고르지 않으면 배포 승인(G4)으로 넘긴다."""
+    if any(len(p.comment.strip()) > controller.MAX_QA_COMMENT for p in body.picks):
+        raise HTTPException(status_code=400, detail=f"의견은 결함마다 {controller.MAX_QA_COMMENT:,}자 이내로 써 주세요.")
+    with get_connection() as conn:
+        user = sessions.get_login_user(conn, request)
+        members.project_access(conn, pid, user)
+        run = _latest_run(conn, pid)
+        saved = controller.review_qa(conn, run, user["id"], body.sha, [p.model_dump() for p in body.picks])
+        if saved:
+            lines = [f"- {p['id']} {p['name']}" + (f": {p['comment']}" if p["comment"] else "") for p in saved]
+            agent_screen.say(conn, pid, run["id"], "A06", user["id"], f"QA 결함 {len(saved)}건을 개발로 보냈습니다.\n" + "\n".join(lines))
+        else:
+            agent_screen.say(conn, pid, run["id"], "A06", user["id"], "QA 결함을 확인했고, 고치지 않고 배포 승인으로 넘겼습니다.")
+    jobs.submit_run(run["id"])
+    return {"status": "running", "next": "A03" if saved else "G4"}
+
+
 @router.post("/projects/{pid}/remind", status_code=202)
 def remind(pid: int, request: Request):
     """기다리는 담당에게 Slack으로 다시 알린다."""
@@ -323,7 +352,8 @@ def run_detail(rid: int, request: Request):
                 "source_message_ids": sources, "target": plan["target"],
             },
             "test_results": [
-                {"ac_id": t["ac_id"], "result": t["result"], "phase": t["phase"], "sha": t["sha"], "evidence_path": t["evidence_path"]}
+                {"ac_id": t["ac_id"], "result": t["result"], "phase": t["phase"], "sha": t["sha"], "evidence_path": t["evidence_path"],
+                 "reason": t["reason"]}
                 for t in tests
             ],
             "approvals": [{**h, "approver": h["approver"] or "(승계)"} for h in history],
@@ -341,12 +371,16 @@ def scope_confirm(rid: int, request: Request):
     return {"status": "running"}
 
 
+class RetryRequest(BaseModel):
+    retest: bool = False  # 테스트가 하나도 돌지 않은 A04를 A03 없이 다시 검사
+
+
 @router.post("/runs/{rid}/retry")
-def retry(rid: int, request: Request):
+def retry(rid: int, request: Request, body: RetryRequest | None = None):
     with get_connection() as conn:
         user = sessions.get_login_user(conn, request)
         run = _run_for_member(conn, rid, user)
-        controller.retry(conn, run, user["id"])
+        controller.retry(conn, run, user["id"], retest=bool(body and body.retest))
     jobs.submit_run(rid)
     return {"status": "running"}
 

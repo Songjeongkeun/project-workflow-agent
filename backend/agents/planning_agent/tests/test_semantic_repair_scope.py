@@ -1,4 +1,4 @@
-"""의미 교정 시 검토자가 지정한 경로·행·작업만 변경한다."""
+# 의미 교정 시 검토자가 지정한 경로·행·작업만 변경한다.
 import unittest
 from pathlib import Path
 from core.planning_schema import Template
@@ -8,7 +8,7 @@ from extraction.structured_initial import (StructuredDraft, StructuredField, Str
 
 
 class SemanticRepairScopeTests(unittest.TestCase):
-    """기존 분류 정정 시나리오의 보호 조건을 새 교정 계약으로 검증한다."""
+    # 기존 분류 정정 시나리오의 보호 조건을 새 교정 계약으로 검증한다.
 
     def setUp(self):
         self.template = Template(Path(__file__).resolve().parents[1] / 'templates' / 'planning-template.json')

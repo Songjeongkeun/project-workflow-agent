@@ -263,7 +263,8 @@ def test_recorded_print_corrupt_correction_is_still_blocked():
 
 
 def test_fresh_print_project_runs_initial_route_graph_persistence_and_documents(tmp_path):
-    from planning_agent import ClaudeExtractor, build_processor
+    from planning_agent import build_processor
+    from tests.common_adapter_fixture import RecordedCommonAdapter
     from main import Project
     from core.request_planning import RequestPlan, RequestAction, RequestReview
     from core.rule_catalog import expand_requirements
@@ -272,12 +273,10 @@ def test_fresh_print_project_runs_initial_route_graph_persistence_and_documents(
 
     from tests.initial_form_fixtures import recorded_form
     document = recorded_form(tmp_path, FIX['source_text'])
-    class ManagedModel(RecordedPrintAdapter, ClaudeExtractor):
+    class ManagedModel(RecordedPrintAdapter, RecordedCommonAdapter):
         # 이 기록 응답은 최초 단일 추출의 응답이다. 운영 분할 추출은 별도 회귀 테스트로 검증한다.
         supports_partitioned_initial = False
         def review_completion_bindings(self, p):
-            # New independent final evidence reply is synthetic; original
-            # recorded extraction/coverage/repair responses remain unchanged.
             from extraction.completion_evidence import CompletionBindingReview
             self.binding_audit_called = True
             return CompletionBindingReview(supported_ids=[r['binding_id'] for r in p['bindings']],problems=[])

@@ -29,7 +29,7 @@ log = logging.getLogger(__name__)
 # 승인 지점 → (부탁하는 말, 링크 글자, 열리는 에이전트 화면)
 GATE_ASK = {
     "G2": ("화면을 승인해 주세요", "화면 확인하기", "A02"),
-    "G3": ("계획에 없던 변경을 확인해 주세요", "바뀐 코드 확인하기", "A03"),
+    "G3": ("작업 계획 밖 파일을 확인해 주세요", "개발 화면 열기", "A03"),
     "G4": ("배포를 승인해 주세요", "배포 내용 확인하기", "A05"),
 }
 AGENT_NAME = {"A01": "기획", "A02": "화면 설계", "A03": "개발", "A04": "테스트", "A06": "QA", "A05": "배포"}
@@ -213,6 +213,18 @@ def scope_waiting(conn, run: dict, waiting: dict) -> None:
     enqueue(conn, p["id"], "scope_waiting", f"run{run['id']}-scope", text, run_id=run["id"], roles=("designer",))
 
 
+def qa_review(conn, run: dict, count: int) -> None:
+    """A06 QA에서 결함이 나와 확인을 기다림 → 개발 담당 (고칠 결함을 골라 개발로 보내거나 배포 승인으로 넘긴다)."""
+    p = _project(conn, run["project_id"])
+    n = fetch_one(conn, "select count(*) as n from run_steps where run_id = ?", (run["id"],))["n"]
+    text = (
+        f"[{_esc(p['name'])}] QA 결함을 확인해 주세요\n"
+        f"QA에서 결함 {count}건을 찾았습니다. 고칠 결함을 골라 개발로 보내거나, 고치지 않고 배포 승인으로 넘겨 주세요.\n"
+        + slack_link(agent_page(p["id"], "A06"), "QA 결함 확인하기")
+    )
+    enqueue(conn, p["id"], "qa_review", f"run{run['id']}-qa-review-{n}", text, run_id=run["id"], roles=("developer",))
+
+
 def a03_done(conn, run: dict, out: dict) -> None:
     """A03 개발 완료 → Notion 기술 명세 페이지 (Slack은 보내지 않는다)."""
     p = _project(conn, run["project_id"])
@@ -350,16 +362,6 @@ def member_joined(conn, project: dict, user: dict, by: dict, invite: dict | None
     enqueue(conn, project["id"], "member_joined", f"p{project['id']}-joined-{user['id']}", text, user_ids=(user["id"],))
 
 
-def github_invited(conn, project: dict, user: dict, invite: dict) -> None:
-    """GitHub 저장소 협력자로 초대함 → 그 사람에게 Slack 개인 메시지 (초대 메일은 GitHub이 따로 보낸다)."""
-    text = (
-        f"[{_esc(project['name'])}] GitHub 저장소 {_esc(project['repository'])}에 협력자로 초대했습니다.\n"
-        f"초대 수락: {_esc(invite['url'])}\n"
-        f"7일 안에 수락해 주세요. GitHub 메일({_esc(user['github_login'])} 계정)로도 초대가 갑니다."
-    )
-    enqueue(conn, project["id"], "github_invited", f"p{project['id']}-github-{user['id']}-{user['github_login']}", text, user_ids=(user["id"],))
-
-
 def change_registered(conn, cr: dict) -> None:
     """변경 요청 분석 끝 → 다시 승인해야 하는 담당 역할 (바뀐 기능, 영향받는 단계, 재승인 링크)."""
     p = _project(conn, cr["project_id"])
@@ -412,15 +414,17 @@ def _publish_notion(row: dict, notion) -> None:
         project = make("project", notion.page_id_of(config.NOTION_PARENT_PAGE), name, notion_docs.NOTICE)
     page = page_of(kind) or make(kind, project["page_id"], notion_docs.TITLES.get(kind, kind))
 
-    pdf = None
-    pdf_path = config.DATA_DIR / "planning_agent" / "outputs" / f"p{pid}_planning.pdf"
-    if kind == "planning" and pdf_path.exists():  # A01이 만든 기획서 PDF (임시 A01은 만들지 않는다)
-        pdf = pdf_path.read_bytes()
+    # 페이지 내용을 통째로 바꾼 뒤 붙이므로 늘 최신 PDF 하나만 남는다
+    pdf_name, pdf_path = {
+        "planning": ("기획서.pdf", artifacts.planning_pdf(pid)),  # A01. 지금 기획서로 만든 것만 (임시 A01은 만들지 않는다)
+        "tech_spec": ("API_명세서.pdf", config.DATA_DIR / "code_agent" / "outputs" / f"p{pid}_api_spec.pdf"),  # A03 (a03_developer.api_pdf_path)
+    }.get(kind, (None, None))
+    pdf = pdf_path.read_bytes() if pdf_path and pdf_path.exists() else None
 
     try:
         notion.replace_markdown(page["page_id"], row["payload"]["markdown"])
         if pdf:
-            notion.add_pdf(page["page_id"], "기획서.pdf", pdf)
+            notion.add_pdf(page["page_id"], pdf_name, pdf)
     except Exception as e:
         if notion.is_missing(e):  # Notion에서 페이지를 지웠다 → 기록을 지워 다음 시도 때 새로 만든다
             with get_connection() as conn:
