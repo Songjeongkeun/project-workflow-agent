@@ -224,7 +224,8 @@ def open_pull_requests(project_id: int, run_id: int) -> list[dict]:
     body = (
         f"Orbit 실행 {run_id}이 배포까지 마쳤습니다.\n\n"
         f"- 배포한 커밋: {sha}\n- 배포 주소: {run['deployment_url'] or '-'}\n\n"
-        "Orbit이 연 PR입니다. 검토한 뒤 사람이 병합합니다."
+        + ("Orbit이 연 PR입니다. 배포까지 마친 결과라 Orbit이 바로 병합합니다."
+           if config.AUTO_MERGE_PRS else "Orbit이 연 PR입니다. 검토한 뒤 사람이 병합합니다.")
     )
     results = []
     for branch in branches:

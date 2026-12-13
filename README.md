@@ -21,7 +21,7 @@ backend/                  FastAPI 서버
   config.py               설정 (저장소 맨 위의 .env에서 읽는다)
   db.py                   get_connection(), 테이블 만들기(create table ...), 조회·저장 도우미
   security.py             비밀번호 해시와 로그인 토큰
-  routers/                API 40개 (auth, projects, planning, runs, approvals, changes)
+  routers/                API 45개 (auth, projects, planning, runs, approvals, changes)
   services/               DB 작업과 흐름
     planning.py           명세서·대화 접수, A01 실행, G1 확정, 변경 요청 분석
     controller.py         ★ LangGraph 실행 제어기: A02 → G2 → A03 → (G3) → A04 → A06 → G4 → A05(배포·응답 확인)
@@ -58,11 +58,11 @@ frontend/                 React + Vite (JavaScript)
     utils/agents.js       단계 이름, 지금 일이 있는 단계 고르기
     components/           공통 컴포넌트 (폴더마다 X.jsx + X.module.css)
       topbar/             위쪽 줄 (프로젝트 메뉴, 결재 대기, 사용자)
-      orbit/              그 아래 다섯 단계 줄
+      orbit/              그 아래 여섯 단계 줄
       agent/              에이전트 화면이 같이 쓰는 부품 (대화, 입력창, 결정 상자, 완료 조건 목록)
     layouts/              위쪽 줄과 단계 줄을 두르는 틀 (Outlet)
-    pages/                화면 12개 + NotFound
-      agent/              기획·화면 설계·개발·테스트·배포 화면
+    pages/                화면 13개 + NotFound
+      agent/              기획·화면 설계·개발·테스트·QA·배포 화면
     index.css             :root 색 변수 (색을 바꿀 때 여기부터 바꾼다)
 docs/                     코드 안내서, 설계 문서 그림 원본(figures/)
 data/                     DB, 산출물, 작업 공간, 배포 폴더, 에이전트 상태 (git에 넣지 않는다)
@@ -95,9 +95,9 @@ python seed_demo.py
 
 > 이 PC처럼 `python` 명령이 없고 uv만 있으면 `uv venv --python 3.12 .venv` 후 `uv pip install -r requirements.txt`로 같은 가상환경을 만들 수 있습니다.
 
-팀원 계정은 `jeonggeun`(송정근), `juyeong`(조주영), `hyeongjun`(심형준), `nayeong`(양나영), `suyeon`(양수연)이고
+팀원 계정은 `jeongkeun`(송정근), `juyeong`(조주영), `hyeongjun`(심형준), `nayeong`(양나영), `suyeon`(양수연)이고
 비밀번호는 모두 `1111`입니다 (개발용). 다섯 명 모두 "회의실 예약" 프로젝트에서 네 역할을 다 가지고 있어 누구나 G1~G4를 시험할 수 있습니다.
-프로젝트를 만든 사람은 `jeonggeun`이라 멤버 화면에서 역할을 바꿀 수 있습니다.
+프로젝트를 만든 사람은 `jeongkeun`이라 멤버 화면에서 역할을 바꿀 수 있습니다.
 처음부터 다시 하려면 `data/` 폴더를 지우고 `python seed_demo.py`를 다시 실행합니다.
 
 2. 서버 켜기 (backend 폴더, 가상환경을 켠 상태)
@@ -140,7 +140,7 @@ python create_user.py kim --name 김기획
 4. **개발**과 **테스트**가 이어서 돌고, 검사를 통과하면 **배포**에서 [배포 승인](G4) → 배포하고 서비스가 응답하는지 확인하면 완료입니다.
 5. 위쪽 줄의 **실행 기록**에서 추적 경로·검사 결과·승인 이력을, **변경 요청**에서 확정 뒤 변경과 영향 범위를 봅니다.
 
-위쪽 줄 아래의 다섯 단계 줄에서 어느 단계가 일하는 중이고 누구의 승인을 기다리는지 볼 수 있습니다.
+위쪽 줄 아래의 여섯 단계 줄에서 어느 단계가 일하는 중이고 누구의 승인을 기다리는지 볼 수 있습니다.
 
 ## 실제 에이전트 켜기
 
@@ -156,7 +156,8 @@ python create_user.py kim --name 김기획
 | `ORBIT_A06_AGENT` | `qa_agent` | Docker, Codex CLI 로그인, Node.js의 `npx`와 Playwright 브라우저, `reportlab`, Issues 쓰기 권한이 있는 GitHub 토큰. 보안 검사는 `osv-scanner`가 있을 때만 |
 
 - A01은 OpenAI `gpt-6-luna`로 고정입니다 (planning_agent가 모델을 비교해 고른 운영 모델).
-- A02·A03·A04는 Claude입니다. 기본은 `claude-sonnet-5-5`이고 A04만 `claude-opus-5-5`입니다 (`ANTHROPIC_MODEL`, A04는 `ORBIT_A04_MODEL`로 바꾼다). A05는 모델을 쓰지 않습니다.
+- A02·A03·A04는 Claude입니다. 기본은 `claude-sonnet-5-5`이고 A04만 `claude-opus-5-5`입니다. `ANTHROPIC_MODEL`로 바꾸며, A04는 `ORBIT_A04_MODEL`이 있으면 그것을, 없으면 `ANTHROPIC_MODEL`을 따릅니다. A05는 모델을 쓰지 않습니다.
+- `ORBIT_A04_PROVIDER=google_genai`면 A04는 Gemini를 씁니다 (`GOOGLE_API_KEY`, 모델은 `ORBIT_A04_MODEL` 또는 `GOOGLE_MODEL`로 꼭 정한다).
 - 실제 에이전트는 오래 걸리므로 백그라운드에서 돌고, 화면은 3초마다 다시 조회합니다. 동시에 도는 수는 `ORBIT_AGENT_WORKERS`(기본 2)입니다.
 - 그 밖의 선택 기능 (기본은 모두 꺼짐)
 
@@ -277,7 +278,7 @@ npm run build
 
 아래는 지금 코드가 처음 문서(v2.0)와 다른 큰 줄기입니다. v2.1 문서에는 이 내용을 반영했습니다.
 
-- **화면 구조 (05)**: 왼쪽 메뉴와 대화·기획서 검토·실행 상태 화면 대신, 위쪽 줄과 다섯 단계 줄, 에이전트 화면 다섯 개를 씁니다. 승인도 승인 상세가 아니라 각 에이전트 화면에서 합니다.
+- **화면 구조 (05)**: 왼쪽 메뉴와 대화·기획서 검토·실행 상태 화면 대신, 위쪽 줄과 여섯 단계 줄, 에이전트 화면 여섯 개를 씁니다. 승인도 승인 상세가 아니라 각 에이전트 화면에서 합니다.
 - **기획 입력 (01, 02)**: 대화로 설명하는 대신 요구사항 명세서 txt를 올려 시작하고, 초안이 나온 뒤 대화로 다듬습니다.
 - **테스트 실패 (01, 02)**: 개발과 테스트를 자동으로 반복하지 않고, 실패할 때마다 멈춰 사람이 고릅니다.
 - **화면 설계 도구 (02, 04)**: Figma 작업은 Claude Code가 아니라 Codex가 합니다. 디자인 기준 CSS 올리기와 화면 수정 요청이 생겼습니다.
@@ -304,7 +305,7 @@ npm run build
 | notifications | 상태 `pending`, `payload`, `attempts`, `next_try_at`, `last_error`, `sent_at` | 알림을 먼저 쌓아 두고 따로 보내며, 실패하면 간격을 두고 다시 보낸다 (04 7.5) |
 
 - 오류 응답은 FastAPI 기본 모양 `{"detail": "메시지"}`입니다 (07 명세의 `{error: {code, message}}` 대신).
-- API는 문서의 28개에서 40개로 늘었습니다. 늘어난 것은 에이전트 화면 조회, 명세서 파일 올리기, 기획서 PDF, A03 수정 요청, A04 질문·다시 검사·통과 처리, Slack 다시 알리기, CSS 올리기, 화면 그림과 코드 보기입니다.
+- API는 문서의 28개에서 45개로 늘었습니다. 늘어난 것은 에이전트 화면 조회, 명세서 파일 올리기, 기획서 PDF, A03 수정 요청, A04 질문·다시 검사·통과 처리·확정, QA 보고서와 결함 확인, 범위 확인, Slack 다시 알리기, CSS 올리기, 화면 그림과 코드 보기입니다 (코드 보기는 지금 화면에서 쓰지 않습니다).
 - Slack 알림과 Notion 게시는 `services/notify.py`가 `notifications`에 쌓고, 서버의 백그라운드 작업자가 MCP로 보냅니다.
   `.env`의 `ORBIT_NOTIFY_ENABLED=true`일 때만 실제로 보냅니다. 연결 확인: `python scripts/slack_check.py`, `python scripts/notion_check.py`
 - Notion은 프로젝트 페이지 아래에 기획서와 완료 조건, 기술 명세, 검사 결과, 배포 기록 페이지를 하나씩 두고 내용을 바꿔 갑니다.

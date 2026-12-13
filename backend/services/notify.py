@@ -362,16 +362,6 @@ def member_joined(conn, project: dict, user: dict, by: dict, invite: dict | None
     enqueue(conn, project["id"], "member_joined", f"p{project['id']}-joined-{user['id']}", text, user_ids=(user["id"],))
 
 
-def github_invited(conn, project: dict, user: dict, invite: dict) -> None:
-    """GitHub 저장소 협력자로 초대함 → 그 사람에게 Slack 개인 메시지 (초대 메일은 GitHub이 따로 보낸다)."""
-    text = (
-        f"[{_esc(project['name'])}] GitHub 저장소 {_esc(project['repository'])}에 협력자로 초대했습니다.\n"
-        f"초대 수락: {_esc(invite['url'])}\n"
-        f"7일 안에 수락해 주세요. GitHub 메일({_esc(user['github_login'])} 계정)로도 초대가 갑니다."
-    )
-    enqueue(conn, project["id"], "github_invited", f"p{project['id']}-github-{user['id']}-{user['github_login']}", text, user_ids=(user["id"],))
-
-
 def change_registered(conn, cr: dict) -> None:
     """변경 요청 분석 끝 → 다시 승인해야 하는 담당 역할 (바뀐 기능, 영향받는 단계, 재승인 링크)."""
     p = _project(conn, cr["project_id"])

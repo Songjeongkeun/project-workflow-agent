@@ -39,3 +39,6 @@ backend/agents/qa_agent/security_test/outputs/
 backend/agents/qa_agent/security_test/data/
 backend/agents/qa_agent/security_test/workspace/
 backend/agents/qa_agent/security_test/tool_logs/
+
+# 시연용 로그인 토큰 (커밋하지 않는다)
+demo_tokens_*.tsv
