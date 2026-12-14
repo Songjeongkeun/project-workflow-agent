@@ -36,7 +36,9 @@ DESIGN_TEXT_NOTE = (
     "- 이미지·에셋 주소(localhost, figma.com/api/mcp/asset 등)는 배포 뒤 열리지 않으니 코드에 쓰지 않는다. "
     "그 자리는 CSS 도형·배경색이나 빈 자리 표시로 채운다.\n"
     "- 참고 코드는 그대로 옮기지 말고 <tech_stack>에 맞게 다시 쓴다 (Tailwind가 없으면 클래스 대신 CSS로). "
-    "문구·배치·색·크기만 따른다."
+    "문구·배치·색·크기만 따른다.\n"
+    "- 참고 코드의 absolute와 left/top px 좌표는 Figma 캔버스 기준이라 그대로 쓰지 않는다. "
+    "같은 순서·간격·정렬을 flex나 grid로 만들고, 창 너비가 바뀌어도 깨지지 않게 한다."
 )
 
 APP_PORT = 8000 # 컨테이너 안 서비스 포트
