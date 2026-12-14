@@ -198,6 +198,7 @@ def test_notion_pages_follow_the_run(client, monkeypatch):
         ("a01_done", "planning"), ("a01_done", "planning"),   # 초안 v1, v2
         ("g1_confirmed", "planning"),                         # 확정 v2
         ("a03_done", "tech_spec"), ("checks", "checks"), ("deployed", "deploy"),
+        ("deployed", "release1"),                              # 배포 이력 v1
     ]
 
     config.NOTIFY_ENABLED = True
@@ -207,20 +208,22 @@ def test_notion_pages_follow_the_run(client, monkeypatch):
     api_pdf.write_bytes(b"%PDF-")
     fake = FakeNotion()
     fake.fail_next = "rate_limited for ntn_secret-token"       # 처음 실제로 게시하는 것(확정 기획서)은 실패한다
-    # Slack 9(초대 3 포함) + Notion 3 (초안 v1·v2는 더 새 확정본이 있어 건너뛰고, 확정본은 실패)
-    assert notify.send_pending(sender=lambda to, text: None, notion=fake) == 12
+    # Slack 9(초대 3 포함) + Notion 4 (초안 v1·v2는 더 새 확정본이 있어 건너뛰고, 확정본은 실패)
+    assert notify.send_pending(sender=lambda to, text: None, notion=fake) == 13
 
     with get_connection() as conn:
         rows = fetch_all(conn, "select event, status, last_error from notifications where channel = 'notion' order by id")
         url = lambda: fetch_all(conn, "select external_url from artifact_versions where kind = 'planning' order by version desc limit 1")[0]["external_url"]
-        assert [r["status"] for r in rows] == ["sent", "sent", "failed", "sent", "sent", "sent"]
+        assert [r["status"] for r in rows] == ["sent", "sent", "failed", "sent", "sent", "sent", "sent"]
         assert rows[0]["last_error"] == "더 새 내용이 있어 건너뜀"
         assert "ntn_secret-token" not in rows[2]["last_error"]   # 토큰은 기록에 남지 않는다
         assert url() is None
 
-    # 프로젝트 페이지 하나 아래에 문서 페이지 네 개
+    # 프로젝트 페이지 하나 아래에 문서 페이지 네 개와 배포 이력. 배포 이력 아래에 배포마다 하위 페이지
     assert fake.titled("회의실 예약")["parent"] == "parent"
-    assert sorted(p["title"] for p in fake.pages.values() if p["parent"] == "page1") == ["검사 결과", "기술 명세", "기획서와 완료 조건", "배포 기록"]
+    assert sorted(p["title"] for p in fake.pages.values() if p["parent"] == "page1") == ["검사 결과", "기술 명세", "기획서와 완료 조건", "배포 기록", "배포 이력"]
+    history = next(k for k, p in fake.pages.items() if p["title"] == "배포 이력")
+    assert [p["title"][:7] for p in fake.pages.values() if p["parent"] == history] == ["배포 v1 ·"]
     assert "배포 확인: 배포 확인 생략 (임시)" in fake.titled("배포 기록")["markdown"]
     assert fake.titled("기술 명세")["pdf"] == "API_명세서.pdf" and "pdf" not in fake.titled("검사 결과")
     assert fake.titled("기획서와 완료 조건")["markdown"] is None
@@ -229,7 +232,7 @@ def test_notion_pages_follow_the_run(client, monkeypatch):
     with get_connection() as conn:
         update(conn, "notifications", fetch_all(conn, "select id from notifications where event = 'g1_confirmed'")[0]["id"], next_try_at="2000-01-01")
     assert notify.send_pending(sender=lambda to, text: None, notion=fake) == 1
-    assert len(fake.pages) == 5
+    assert len(fake.pages) == 7
     assert f"확정 v{version}" in fake.titled("기획서와 완료 조건")["markdown"]
     assert fake.titled("기획서와 완료 조건")["pdf"] == "기획서.pdf"
     with get_connection() as conn:

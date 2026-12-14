@@ -25,7 +25,7 @@ from langgraph.graph import END, START, StateGraph
 import config
 from agents import AGENTS
 from db import fetch_all, fetch_one, get_connection, insert, now, update, update_if, write_lock
-from services import approvals, artifacts, members, notify, publish
+from services import approvals, artifacts, members, notify, publish, releases
 from workspace_server import gitops
 from workspace_server.guards import workspace_dir
 
@@ -506,6 +506,7 @@ def _apply(conn, run: dict, step: str, out: dict) -> None:
         update(conn, "runs", run["id"], pushed_sha=out["pushed_sha"], deployment_id=out["deployment_id"],
                deployment_url=out["deployment_url"], deploy_check=out.get("check"), status="done", current_step=None, finished_at=now())
         notify.deployed(conn, get_run(conn, run["id"]), out.get("check", ""))
+        _record_release(conn, get_run(conn, run["id"]))
         if run["change_request_id"]:
             update(conn, "change_requests", run["change_request_id"], status="done")
 
@@ -612,6 +613,38 @@ def _next_state(conn, run_id: int) -> dict:
 def _still_here(run: dict | None, step: str) -> bool:
     """그사이 실행이 무효가 되거나 다른 단계로 넘어가지 않았는지."""
     return run is not None and run["status"] == "running" and run["current_step"] == step
+
+
+def _record_release(conn, run: dict) -> None:
+    """배포가 끝난 실행의 배포 기록(번호와 문서 사본)을 만들고 Notion 배포 이력 게시를 쌓는다.
+    실패해도 배포(실행 done)는 그대로 둔다."""
+    try:
+        plan = get_plan(conn, run["plan_id"])
+        qa = load_qa(run) if "A06" in plan["steps"] else None
+        release = releases.record(conn, run, plan, qa)
+        notify.release(conn, run, release)
+    except Exception:
+        log.exception("배포 기록을 남기지 못했습니다: run=%s", run["id"])
+
+
+def _publish_release(project_id: int, run_id: int) -> None:
+    """배포 기록으로 GitHub 릴리스를 만들고 실행 기록에 남긴다 (PR 기록보다 먼저). 실패해도 실행은 done 그대로다."""
+    try:
+        result = releases.publish_github(project_id, run_id)
+    except Exception:
+        log.exception("GitHub 릴리스를 만들지 못했습니다: run=%s", run_id)
+        return
+    if result is None:
+        return
+    name = f"배포 v{result['number']}"
+    with get_connection() as conn:
+        write_lock(conn)
+        run = get_run(conn, run_id)
+        if result["url"]:
+            _add_step(conn, run, "A05", "completed", f"{name} 기록 · GitHub 릴리스와 문서 PDF",
+                      None, [{"label": f"릴리스 {name}", "url": result["url"]}])
+        else:
+            _add_step(conn, run, "A05", "failed", f"{name} 기록 · GitHub 릴리스 못 만듦", None, [], error=result["error"])
 
 
 def _open_pull_requests(project_id: int, run_id: int) -> None:
@@ -749,6 +782,7 @@ def make_agent_node(step: str):
         if step in BRANCH_STEPS:
             publish.publish(run["project_id"], step, run_id)
         if step == "A05" and state["stop"] == "done":
+            _publish_release(run["project_id"], run_id)
             _open_pull_requests(run["project_id"], run_id)
         return state
     return node
