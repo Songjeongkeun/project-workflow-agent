@@ -1,6 +1,7 @@
 """에이전트가 일을 마칠 때마다 결과물을 GitHub 브랜치에 올린다.
 
 - A01, A02의 결과물은 문서다. 문서 폴더로 커밋을 만들어 올린다 (프로젝트 저장소면 기본 브랜치 위 docs/ 아래로).
+- A06의 결과물은 QA 보고서 PDF다. 문서처럼 올린다 (docs/qa/QA_보고서.pdf).
 - A03~A05의 결과물은 작업 공간의 커밋이다. 그 커밋을 그대로 올린다.
 - 실패해도 실행은 멈추지 않는다. 로그만 남긴다.
 - 배포까지 끝나면 올린 브랜치마다 기본 브랜치(main)로 PR을 연다 (프로젝트 저장소일 때만).
@@ -30,8 +31,10 @@ BRANCH = {
     "A03": "A03/code_agent",
     "A04": "A04/test_agent",
     "A05": "A05/deployer",
+    "A06": "A06/qa_agent",
 }
 KIND = {"A01": "planning", "A02": "screen_plan"}  # 문서 결과물의 종류
+QA_REPORT = "QA_보고서.pdf"  # A06 보고서를 올릴 이름 (늘 같은 이름으로 덮어써 최신 것 하나만 보인다)
 SHA = {"A03": "candidate_sha", "A04": "tested_sha", "A05": "pushed_sha"}  # 코드 결과물의 커밋이 적힌 칸
 
 def _remote(repository: str) -> str:
@@ -95,8 +98,17 @@ def _screen_images(project_id: int) -> dict[str, Path]:
     return files
 
 
-def _copy_into(source: Path, target: Path, extra: dict[str, Path] | None) -> None:
-    for f in source.iterdir():
+def _qa_report(run: dict | None) -> Path | None:
+    """A06: 이 실행의 마지막 QA 보고서 PDF. 보고서를 만들지 못했으면 None."""
+    from services.controller import load_qa  # controller가 이 모듈을 불러 쓰므로 여기서 부른다
+
+    qa = load_qa(run) if run else None
+    path = Path(qa["report_path"]) if qa and qa.get("report_path") else None
+    return path if path and path.is_file() else None
+
+
+def _copy_into(source: Path | None, target: Path, extra: dict[str, Path] | None) -> None:
+    for f in source.iterdir() if source else ():
         if f.is_file():
             shutil.copy(f, target / f.name)
     for name, path in (extra or {}).items():
@@ -104,7 +116,7 @@ def _copy_into(source: Path, target: Path, extra: dict[str, Path] | None) -> Non
         shutil.copy(path, target / name)
 
 
-def _commit_folder(source: Path, repo: Path, message: str, extra: dict[str, Path] | None = None) -> str:
+def _commit_folder(source: Path | None, repo: Path, message: str, extra: dict[str, Path] | None = None) -> str:
     """source 폴더의 파일(과 extra)을 repo에 옮겨 커밋하고 그 SHA를 돌려준다."""
     gitops.ensure_repo(repo)
     for old in repo.iterdir():  # 지난번에 올린 파일과 폴더(screens/)를 비운다
@@ -147,13 +159,20 @@ def publish(project_id: int, agent: str, run_id: int | None = None) -> None:
         if not repository:
             return
 
-        if agent in KIND:
-            if version is None:
-                return
+        if agent in DOC_FOLDER:
             root = config.DATA_DIR / "publish" / f"p{project_id}" / agent
-            source = config.DATA_DIR / version["content_path"]
-            message = f"{agent} {version['kind']} v{version['version']}"
-            extra = _extra_files(project_id, agent)
+            if agent == "A06":
+                report = _qa_report(run)
+                if report is None:
+                    return
+                source, extra = None, {QA_REPORT: report}
+                message = f"A06 QA 보고서 (실행 {run_id}, 커밋 {(run['tested_sha'] or '')[:12]})"
+            else:
+                if version is None:
+                    return
+                source = config.DATA_DIR / version["content_path"]
+                message = f"{agent} {version['kind']} v{version['version']}"
+                extra = _extra_files(project_id, agent)
             if project["repository"]:
                 # 프로젝트 저장소면 기본 브랜치 위에 docs/ 폴더로 올려 PR을 열 수 있게 한다
                 sha = _commit_docs(source, root, repository, DOC_FOLDER[agent], message, extra)
@@ -173,7 +192,7 @@ def publish(project_id: int, agent: str, run_id: int | None = None) -> None:
 # 저장소를 만들 때 생긴 main(README 커밋)과 Orbit의 커밋이 서로 다른 이력에서 시작하면
 # GitHub이 PR을 거절한다("no history in common"). 그래서 코드와 문서 모두 main 위에 쌓는다.
 
-DOC_FOLDER = {"A01": "docs/planning", "A02": "docs/screen_plan"}  # 문서 브랜치에서 문서가 들어갈 폴더
+DOC_FOLDER = {"A01": "docs/planning", "A02": "docs/screen_plan", "A06": "docs/qa"}  # 문서 브랜치에서 문서가 들어갈 폴더
 
 
 def _git_env(repository: str) -> dict | None:
@@ -225,7 +244,7 @@ def prepare_workspace(project_id: int) -> None:
         log.exception("기본 브랜치와 잇기 실패: project=%s", project_id)
 
 
-def _commit_docs(source: Path, repo: Path, repository: str, folder: str, message: str,
+def _commit_docs(source: Path | None, repo: Path, repository: str, folder: str, message: str,
                  extra: dict[str, Path] | None = None) -> str:
     """기본 브랜치를 받아 그 위에 source 폴더의 파일(과 extra)을 folder 아래로 커밋하고 SHA를 돌려준다."""
     gitops.ensure_repo(repo)
@@ -285,9 +304,9 @@ def open_pull_requests(project_id: int, run_id: int) -> list[dict]:
 
 
 def _merge_order(prs: list[dict]) -> list[dict]:
-    """코드는 가장 앞선 커밋(배포 브랜치 → A05 → A04 → A03)부터, 그다음 문서(A01, A02).
+    """코드는 가장 앞선 커밋(배포 브랜치 → A05 → A04 → A03)부터, 그다음 문서(A01, A02, A06).
     배포 브랜치를 먼저 병합하면 같은 커밋을 가진 A03~A05 PR은 GitHub이 병합된 것으로 바꾼다."""
-    docs = [BRANCH["A01"], BRANCH["A02"]]
+    docs = [BRANCH["A01"], BRANCH["A02"], BRANCH["A06"]]
     code = [BRANCH["A05"], BRANCH["A04"], BRANCH["A03"]]
     rank = {b: i for i, b in enumerate(code + docs)}
     return sorted(prs, key=lambda pr: rank.get(pr["branch"], -1))  # 배포 브랜치(release/...)가 맨 앞

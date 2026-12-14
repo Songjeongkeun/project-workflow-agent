@@ -42,7 +42,7 @@ STEP_AGENT = {
 STEP_ROLE = {"A01": "planner", "A02": "designer", "A03": "developer", "A04": "developer", "A05": "deployer", "A06": "developer"}
 GATE_STEPS = ("G2", "G3", "G4")
 ACTIVE = ("running", "waiting_input", "waiting_approval", "failed")
-BRANCH_STEPS = ("A02", "A03", "A04", "A05")
+BRANCH_STEPS = ("A02", "A03", "A04", "A06", "A05")
 # A03 어댑터가 작업 계획과 상관없이 직접 쓰는 파일 (배포 설정, API 명세서 PDF). G3의 계획 밖 변경으로 보지 않는다
 ORBIT_WRITTEN = ("docker-compose.yml", "docs/API_명세서.pdf")
 
