@@ -343,3 +343,8 @@ def test_compose_keeps_data_volume_across_redeploys():
     assert "data" in cfg["volumes"] and not (cfg["volumes"]["data"] or {}).get("driver_opts")  # 서버 폴더를 붙이지 않는다
     # A03에게 DB를 그 폴더에 두라고 알린다
     assert a03_developer.DATA_DIR in a03_developer.ORBIT_CONTRACT
+
+
+def test_contract_asks_for_tab_icon():
+    """아이콘이 없으면 브라우저가 /favicon.ico를 요청해 404가 나고 QA가 매번 결함으로 잡는다."""
+    assert '<link rel="icon"' in a03_developer.ORBIT_CONTRACT

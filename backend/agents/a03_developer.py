@@ -55,6 +55,7 @@ ORBIT_CONTRACT = f"""Orbit 실행 계약 (기획서의 실행 방법과 다르�
    비밀 값은 환경 변수로 읽되, 없어도 기본값으로 동작한다.
 6. 저장소 최상위 requirements.txt에 실행과 테스트에 필요한 Python 패키지(pytest 포함)를 모두 적는다.
 7. 테스트는 저장소 최상위에서 `python -m pytest`로, 네트워크 없이 통과해야 한다.
+8. 화면 HTML의 <head>에 탭 아이콘을 지정한다 (예: <link rel="icon" href="data:,">). 없으면 브라우저가 /favicon.ico를 요청해 404가 난다.
 """
 
 # 실행 계약을 지키려면 필요한 파일.
