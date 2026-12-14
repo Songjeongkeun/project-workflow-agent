@@ -30,6 +30,14 @@ from readers import load_screen_plan   # noqa: E402
 
 # A02(a02_designer._text_dir)가 Figma 화면마다 뽑아 둔 디자인 텍스트. 프로젝트별 p{번호}_UI 폴더
 DESIGN_TEXT_DIR = config.DATA_DIR / "design_agent" / "design_context"
+# Figma 디자인 텍스트를 읽는 법. 그 안의 이미지 주소는 Figma 앱 안에서만 열리거나 곧 만료되고, 참고 코드는 React+Tailwind 형식이다
+DESIGN_TEXT_NOTE = (
+    "[디자인 텍스트 사용 안내]\n"
+    "- 이미지·에셋 주소(localhost, figma.com/api/mcp/asset 등)는 배포 뒤 열리지 않으니 코드에 쓰지 않는다. "
+    "그 자리는 CSS 도형·배경색이나 빈 자리 표시로 채운다.\n"
+    "- 참고 코드는 그대로 옮기지 말고 <tech_stack>에 맞게 다시 쓴다 (Tailwind가 없으면 클래스 대신 CSS로). "
+    "문구·배치·색·크기만 따른다."
+)
 
 APP_PORT = 8000 # 컨테이너 안 서비스 포트
 
@@ -275,7 +283,7 @@ def _screen_plan(ctx: dict) -> str | None:
     plan = json.dumps(ctx["screen_plan"], ensure_ascii=False)
     folder = DESIGN_TEXT_DIR / f"p{ctx['project_id']}_UI"
     try:
-        return plan + "\n\n" + load_screen_plan(design_dir=str(folder))
+        return plan + "\n\n" + load_screen_plan(design_dir=str(folder)) + "\n\n" + DESIGN_TEXT_NOTE
     except ExtractionError:
         return plan
 

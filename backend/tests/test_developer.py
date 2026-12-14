@@ -204,4 +204,6 @@ def test_screen_plan_adds_design_text_from_a02(tmp_path, monkeypatch):
     assert text.startswith(only_json + "\n\n=== 페이지별 디자인 텍스트")
     assert "[디자인 페이지: SCR-001.txt]\n로그인 버튼은 파란색" in text
     assert "design_result" not in text
+    assert text.endswith(a03_developer.DESIGN_TEXT_NOTE)  # Figma 이미지 주소·참고 코드를 그대로 쓰지 말라는 안내
+    assert "사용 안내" not in only_json
     assert a03_developer._screen_plan({"project_id": 3, "screen_plan": None}) is None
