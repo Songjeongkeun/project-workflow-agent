@@ -198,13 +198,17 @@ def create_release(repository: str, tag: str, sha: str, name: str, body: str) ->
     return r.json()
 
 
-def upload_release_asset(release: dict, filename: str, content: bytes) -> None:
-    """릴리스에 PDF 파일을 붙인다. 같은 이름의 파일이 이미 있으면 건너뛴다."""
+def upload_release_asset(release: dict, filename: str, content: bytes, label: str | None = None) -> None:
+    """릴리스에 PDF 파일을 붙인다. 같은 이름의 파일이 이미 있으면 건너뛴다.
+
+    GitHub는 파일 이름의 한글을 지운다. 이름은 영문으로 주고 한글은 label(목록에 보이는 이름)로 준다.
+    """
     if any(a.get("name") == filename for a in release.get("assets") or []):
         return
     url = release["upload_url"].split("{", 1)[0]  # ".../assets{?name,label}" 꼴
+    params = {"name": filename, **({"label": label} if label else {})}
     r = httpx.post(url, headers={**_issue_headers(), "Content-Type": "application/pdf"},
-                   params={"name": filename}, content=content, timeout=60)
+                   params=params, content=content, timeout=60)
     if r.status_code != 201:
         raise McpError(f"릴리스 파일({filename})을 올리지 못했습니다: {r.status_code} {r.text[:200]}")
 

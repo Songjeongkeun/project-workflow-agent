@@ -101,7 +101,8 @@ def test_github_release_with_pdfs(client, monkeypatch, tmp_path):  # noqa: F811
         return {"html_url": f"https://github.com/{repository}/releases/tag/{tag}", "upload_url": "u{?name}", "assets": []}
 
     monkeypatch.setattr(github, "create_release", create)
-    monkeypatch.setattr(github, "upload_release_asset", lambda rel, name, content: uploaded.append((name, content)))
+    monkeypatch.setattr(github, "upload_release_asset",
+                        lambda rel, name, content, label=None: uploaded.append((label, content, name)))
     controller._publish_release(pid, run_id)
 
     with get_connection() as conn:
@@ -110,7 +111,10 @@ def test_github_release_with_pdfs(client, monkeypatch, tmp_path):  # noqa: F811
     [(repo, tag, sha, name, body)] = made
     assert (repo, tag, name) == ("team/room", "v1", "배포 v1") and sha == rel["sha"]
     assert f"기획서: 확정 v{version}" in body and "QA: QA 결함 0건" in body
-    assert sorted(n for n, _ in uploaded) == sorted(rel["files"]) and ("QA_보고서.pdf", b"%PDF qa") in uploaded
+    # GitHub는 파일 이름의 한글을 지우므로 영문 이름으로 올리고 한글 이름은 label로 붙인다
+    assert sorted(label for label, _, _ in uploaded) == sorted(rel["files"])
+    assert ("QA_보고서.pdf", b"%PDF qa", "qa_report.pdf") in uploaded
+    assert all(name.isascii() for _, _, name in uploaded)
     assert rel["github_url"] == "https://github.com/team/room/releases/tag/v1" and rel["github_error"] is None
     assert step["agent"] == "A05" and step["summary"] == "배포 v1 기록 · GitHub 릴리스와 문서 PDF"
     assert step["links"] == [{"label": "릴리스 배포 v1", "url": rel["github_url"]}]
@@ -140,3 +144,12 @@ def test_no_repository_means_no_github_release(client, monkeypatch, tmp_path):  
     monkeypatch.setattr(config, "PUBLISH_BRANCHES", True)
     monkeypatch.setattr(github, "create_release", lambda *a, **kw: (_ for _ in ()).throw(AssertionError("부르면 안 된다")))
     assert releases.publish_github(pid, run_id) is None
+
+
+def test_asset_names_and_korean_date():
+    assert releases.asset_name("기획서_v3.pdf") == "plan_v3.pdf"
+    assert releases.asset_name("API_명세서_v2.pdf") == "api_spec_v2.pdf"
+    assert releases.asset_name("QA_보고서.pdf") == "qa_report.pdf"
+    # UTC 20:36은 한국 시간으로 다음 날 05:36
+    assert releases.day("2026-12-14T20:36:29.123+00:00") == "2026-12-15"
+    assert releases.day("2026-12-15T01:00:00.000+00:00") == "2026-12-15"

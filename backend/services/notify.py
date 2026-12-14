@@ -294,7 +294,7 @@ def release(conn, run: dict, rel: dict) -> None:
     """배포 기록 → Notion "배포 이력" 아래에 배포마다 하위 페이지 (그때의 기획서·API 명세서·QA 보고서 PDF를 붙인다)."""
     p = _project(conn, run["project_id"])
     record = link("/projects/" + str(p["id"]) + "/runs/" + str(run["id"]))
-    title = f"배포 v{rel['number']} · {rel['created_at'][:10]}"
+    title = f"배포 v{rel['number']} · {releases.day(rel['created_at'])}"
     publish(conn, p["id"], "deployed", f"run{run['id']}-release", f"release{rel['number']}",
             notion_docs.release(rel, record, releases.github_url(p, rel["number"])), run_id=run["id"],
             extra={"title": title, "files": rel["files"] or {}})

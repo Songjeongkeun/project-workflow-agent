@@ -11,6 +11,7 @@
 import logging
 import shutil
 import subprocess
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import config
@@ -23,6 +24,21 @@ from workspace_server.guards import workspace_dir
 log = logging.getLogger(__name__)
 
 QA_REPORT = "QA_보고서.pdf"
+KST = timezone(timedelta(hours=9), "KST")
+# GitHub 릴리스 파일 이름은 한글이 지워지므로 영문으로 바꿔 올린다 (한글 이름은 label로 보인다)
+ASSET_NAMES = {"기획서": "plan", "API_명세서": "api_spec", "QA_보고서": "qa_report"}
+
+
+def asset_name(name: str) -> str:
+    """'기획서_v1.pdf' → 'plan_v1.pdf' 처럼 GitHub 릴리스에 올릴 영문 파일 이름."""
+    for ko, en in ASSET_NAMES.items():
+        name = name.replace(ko, en)
+    return name
+
+
+def day(created_at: str) -> str:
+    """배포 날짜 (한국 시간). created_at은 DB의 UTC ISO 문자열."""
+    return datetime.fromisoformat(created_at).astimezone(KST).date().isoformat()
 
 
 def folder(project_id: int, number: int) -> Path:
@@ -143,7 +159,7 @@ def publish_github(project_id: int, run_id: int) -> dict | None:
         for name, rel in (release["files"] or {}).items():
             path = config.DATA_DIR / rel
             if path.is_file():
-                github.upload_release_asset(made, name, path.read_bytes())
+                github.upload_release_asset(made, asset_name(name), path.read_bytes(), label=name)
     except Exception as e:
         log.exception("GitHub 릴리스를 만들지 못했습니다: project=%s run=%s", project_id, run_id)
         error = str(e)[:500]
