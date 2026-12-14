@@ -248,3 +248,87 @@ def test_missing_real_file_still_fails(tmp_path):
     assert report["missing_files"] == ["app/main.py", "../outside/__init__.py"]
     assert report["written_files"] == ["a.py", "tests/__init__.py"]
     assert not (tmp_path / "outside").exists()
+
+
+def _new_build(workspace, monkeypatch, plan, writes):
+    """새로 만드는 실행. writes는 write_code를 부를 때마다 쓸 파일 목록 (부른 차례대로). 받은 계획·안내를 calls에 남긴다."""
+    calls = []
+    monkeypatch.setattr(a03_developer, "generate_tech_spec", lambda planning, previous=None, **kw: (SPEC, []))
+    monkeypatch.setattr(a03_developer, "plan_work", lambda spec, planning, **kw: (plan, []))
+
+    def fake_write(work_plan, spec, planning, root, trace=None, **kw):
+        paths = sorted({f["path"] for t in work_plan["tasks"] for f in t["files"]} | {"README.md"})
+        calls.append({"paths": paths, "contract": kw.get("execution_contract") or ""})
+        done = writes[len(calls) - 1]
+        for p in done:
+            (workspace / p).parent.mkdir(parents=True, exist_ok=True)
+            (workspace / p).write_text(f"# {p} AC-001\n", encoding="utf-8")
+            trace.append({"tool": "write_file", "arguments": {"path": p, "content": "x" * 10}, "result": "저장함", "ok": True})
+        trace.append({"tool": "read_file", "arguments": {"path": "app.py"}, "result": "비밀 내용", "ok": True})
+        return {"summary": f"{len(calls)}번째", "unresolved": []}, {
+            "planned_files": paths, "written_files": sorted(done),
+            "missing_files": [p for p in paths if not (workspace / p).is_file()],
+            "scope_violations": [], "ac_not_referenced": ["AC-001"] if len(calls) == 1 else [], "entry_warnings": [],
+        }
+
+    monkeypatch.setattr(a03_developer, "write_code", fake_write)
+    return calls
+
+
+DEPLOY = ["Dockerfile", ".dockerignore", "requirements.txt"]
+
+
+def test_missing_and_stale_files_are_written_in_second_pass(workspace, monkeypatch):
+    """모델이 일찍 끝내 빠진 파일(tests/test_a.py)과 예전 코드가 그대로 남은 파일(app.py)만 남긴 계획으로 한 번 더 쓴다."""
+    plan = {"tasks": [
+        {"id": "T1", "files": [{"path": "app.py", "action": "modify", "purpose": "서버"}]},
+        {"id": "T2", "files": [{"path": "tests/test_a.py", "action": "create", "purpose": "테스트"},
+                               {"path": "web.py", "action": "create", "purpose": "화면"}]},
+    ]}
+    calls = _new_build(workspace, monkeypatch, plan, [["web.py", "README.md", *DEPLOY], ["app.py", "tests/test_a.py"]])
+    out = a03_developer.develop({**ctx([]), "candidate_sha": None, "tech_spec": None})
+
+    assert len(calls) == 2
+    assert calls[1]["paths"] == ["README.md", "app.py", "tests/test_a.py"]
+    assert "아직 없는 파일: tests/test_a.py" in calls[1]["contract"] and "그대로 남은 파일 (이번 명세에 맞게 다시 써야 함): app.py" in calls[1]["contract"]
+    assert "남은 파일 2개를 다시 써서 채움" in out["summary"] and "예전 코드" not in out["summary"]
+    assert "코드에서 찾지 못한 완료 조건" not in out["summary"]  # 두 번째에 쓴 파일에 AC-001이 있다
+
+    state = a03_developer.STATE_DIR / "run7"
+    import json
+    report = json.loads((state / "report.json").read_text(encoding="utf-8"))
+    assert report["missing_files"] == [] and {"app.py", "tests/test_a.py", "web.py"} <= set(report["written_files"])
+    trace = json.loads((state / "code_trace.json").read_text(encoding="utf-8"))
+    assert trace[0] == {"tool": "write_file", "ok": True, "path": "web.py", "chars": 10, "result": "저장함"}
+    assert trace[-1] == {"tool": "read_file", "ok": True, "path": "app.py", "result_chars": 5}  # 읽은 내용은 남기지 않는다
+    assert json.loads((state / "code_rest_result.json").read_text(encoding="utf-8"))["summary"] == "2번째"
+
+
+def test_still_missing_after_second_pass_fails_and_stale_is_shown(workspace, monkeypatch):
+    """두 번째에도 안 쓴 예전 파일은 요약에 보이고, 여전히 없는 파일이 있으면 실패한다. 기록은 남는다."""
+    plan = {"tasks": [{"id": "T1", "files": [{"path": "app.py", "action": "modify", "purpose": "서버"},
+                                             {"path": "tests/test_a.py", "action": "create", "purpose": "테스트"}]}]}
+    _new_build(workspace, monkeypatch, plan, [["README.md", *DEPLOY], []])
+    with pytest.raises(Exception, match="계획한 파일을 다 만들지 못했습니다: tests/test_a.py"):
+        a03_developer.develop({**ctx([]), "candidate_sha": None, "tech_spec": None})
+    assert (a03_developer.STATE_DIR / "run7" / "code_rest_trace.json").is_file()
+
+    # 빠진 파일이 없고 예전 파일만 남으면 통과하되 요약에 보인다
+    (workspace / "tests").mkdir(exist_ok=True)
+    (workspace / "tests" / "test_a.py").write_text("x\n", encoding="utf-8")
+    gitops.git(workspace, "add", "-A")
+    gitops.git(workspace, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-m", "tests")
+    _new_build(workspace, monkeypatch, plan, [["README.md", *DEPLOY], []])
+    out = a03_developer.develop({**ctx([]), "candidate_sha": None, "tech_spec": None})
+    assert "예전 코드 그대로 둔 파일: app.py, tests/test_a.py" in out["summary"]
+
+
+def test_retry_with_same_plan_only_refills_missing_files(workspace, monkeypatch):
+    """지난 명세·계획을 그대로 쓰는 다시 시도는 예전 코드가 같은 계획의 것이라 빠진 파일만 다시 쓴다."""
+    plan = {"tasks": [{"id": "T1", "files": [{"path": "app.py", "action": "modify", "purpose": "서버"},
+                                             {"path": "web.py", "action": "create", "purpose": "화면"}]}]}
+    calls = _new_build(workspace, monkeypatch, plan, [["README.md", *DEPLOY], ["web.py"]])
+    c = {**ctx([]), "tech_spec": {**SPEC, "work_plan": plan, "planned_paths": [], "spec_problems": [], "base_sha": "b" * 40}}
+    out = a03_developer.develop(c)
+    assert calls[1]["paths"] == ["README.md", "web.py"]  # app.py(예전 코드)는 다시 쓰지 않는다
+    assert "남은 파일 1개를 다시 써서 채움" in out["summary"]

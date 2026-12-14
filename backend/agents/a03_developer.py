@@ -168,6 +168,78 @@ def _fill_empty_files(root: Path, report: dict) -> list[str]:
     return made
 
 
+def _brief(entry: dict) -> dict:
+    """도구 호출 기록 한 줄을 줄인다. 파일 내용은 남기지 않고 길이만 남긴다 (읽은 내용, 쓴 내용 모두)."""
+    args = entry.get("arguments") or {}
+    result = str(entry.get("result") or "")
+    item = {"tool": entry.get("tool"), "ok": entry.get("ok")}
+    if args.get("path"):
+        item["path"] = args["path"]
+    if entry.get("tool") == "write_file":
+        item["chars"] = len(args.get("content") or "")
+    if entry.get("tool") in ("read_file", "list_files"):
+        item["result_chars"] = len(result)
+    else:
+        item["result"] = result[-500:]  # 쓰기 결과 문장, 테스트 출력의 끝
+    return item
+
+
+def _write_code(run_id: int, name: str, work_plan: dict, spec: dict, planning: dict, root: Path, common: dict):
+    """write_code를 부르고 도구 호출 기록과 모델의 최종 응답을 남긴다 (실패해도 남긴다).
+    {name}_trace.json: 어떤 파일을 읽고 썼는지 순서대로, {name}_result.json: 모델의 요약·작업별 완료 여부·남은 질문"""
+    trace: list[dict] = []
+    code_result = None
+    try:
+        code_result, report = write_code(work_plan, spec, planning, str(root), trace=trace, **common)
+    finally:
+        _save(run_id, f"{name}_trace.json", [_brief(e) for e in trace])
+        _save(run_id, f"{name}_result.json", code_result)
+    return code_result, report
+
+
+def _rest_plan(work_plan: dict, paths: list[str]) -> dict:
+    """작업 계획에서 paths 파일만 남긴다 (파일이 남지 않은 작업은 뺀다). 남은 파일을 마저 쓰게 할 때 쓴다."""
+    keep = set(paths)
+    tasks = [{**t, "files": [f for f in t["files"] if f["path"].removeprefix("./") in keep]} for t in work_plan["tasks"]]
+    return {**work_plan, "tasks": [t for t in tasks if t["files"]]}
+
+
+def _rest_contract(contract: str, missing: list[str], stale: list[str]) -> str:
+    """두 번째 코드 작성에 붙이는 안내: 무엇이 남았고, 이미 쓴 파일은 읽어서 맞추라고."""
+    lines = ["이번 작업 (앞선 코드 작성에서 남은 파일):"]
+    if missing:
+        lines.append("- 아직 없는 파일: " + ", ".join(missing))
+    if stale:
+        lines.append("- 예전 코드가 그대로 남은 파일 (이번 명세에 맞게 다시 써야 함): " + ", ".join(stale))
+    lines.append("- 다른 파일은 이미 이번 명세대로 썼다. 필요하면 read_file로 읽고 이름·경로·API를 그대로 맞춘다.")
+    lines.append("- 위 파일을 모두 write_file로 쓴 뒤에 최종 응답한다.")
+    return (contract or "") + "\n\n" + "\n".join(lines)
+
+
+def _merge_reports(root: Path, first: dict, second: dict) -> dict:
+    """첫 코드 작성 보고서에 남은 파일을 마저 쓴 결과를 합친다. 빠진 파일은 작업 공간을 다시 보고 정한다."""
+    planned = first["planned_files"]
+    found = lambda ids: any(  # noqa: E731
+        any(i in (root / p).read_text(encoding="utf-8", errors="ignore") for i in ids)
+        for p in planned if (root / p).is_file()
+    )
+    return {
+        **first,
+        "written_files": sorted({*first["written_files"], *second["written_files"]}),
+        "missing_files": [p for p in planned if not (root / p).is_file()],
+        "scope_violations": sorted({*first["scope_violations"], *second["scope_violations"]}),
+        "ac_not_referenced": [a for a in first["ac_not_referenced"] if not found((a, a.replace("-", "_")))],
+        "entry_warnings": second.get("entry_warnings", first.get("entry_warnings", [])),
+        "tests": second.get("tests", first.get("tests")),
+    }
+
+
+def _stale_files(root: Path, report: dict) -> list[str]:
+    """계획에 있고 작업 공간에 있지만 이번에 쓰지 않은 파일 = 지난 커밋의 예전 코드가 그대로 남은 파일."""
+    written, missing = set(report["written_files"]), set(report["missing_files"])
+    return [p for p in report["planned_files"] if p not in written and p not in missing and (root / p).is_file()]
+
+
 def _add_deploy_files(work_plan: dict) -> list[str]:
     """게획에 없는 배포 필수 파일을 첫 작업에 넣는다 (계획이 있어야 code_agent가 사용 가능). 넣은 경로 목록을 반환"""
     planned = {f["path"].removeprefix("./") for t in work_plan["tasks"] for f in t["files"]}
@@ -354,7 +426,8 @@ def develop(ctx: dict) -> dict:
     if ctx.get("candidate_sha") and previous.get("work_plan") and feedback:
         # 같은 실행 안에서 고칠 것이 있어 다시 개발: 있는 코드에서 고칠 곳만 고친다
         return _revise(ctx, root, previous, planning, feedback, common, base_sha, notes)
-    if ctx.get("candidate_sha") and previous.get("work_plan"):
+    reuse = bool(ctx.get("candidate_sha") and previous.get("work_plan"))
+    if reuse:
         # 같은 실행 안에서 고칠 것 없이 다시 개발(다시 시도): 명세와 작업 계획을 그대로 쓰고 코드를 다시 쓴다.
         # 계획을 새로 세우면 파일 이름이 바뀌어, 이미 있는 파일과 새 이름의 파일이 엇갈린다
         spec = _spec_only(previous)
@@ -378,8 +451,24 @@ def develop(ctx: dict) -> dict:
     _save(run_id, "work_plan.json", work_plan)
 
     # 3) 코드 작성. 작업 계획의 파일만 쓸 수 있다.
-    code_result, report = write_code(work_plan, spec, planning, str(root), **common)
+    code_result, report = _write_code(run_id, "code", work_plan, spec, planning, root, common)
     made = _fill_empty_files(root, report)
+    # 모델이 계획한 파일을 다 쓰기 전에 끝내는 일이 있다. 빠진 파일과, 새로 만드는 실행에서 예전 코드가 그대로 남은 파일만
+    # 남긴 작업 계획으로 한 번 더 쓰게 한다 (지난 명세를 그대로 쓰는 다시 시도는 예전 코드가 같은 계획의 것이라 빠진 파일만)
+    missing = report["missing_files"]
+    stale = [] if reuse else _stale_files(root, report)
+    if missing or stale:
+        rest = _rest_plan(work_plan, missing + stale)
+        second_common = {**common, "execution_contract": _rest_contract(common.get("execution_contract"), missing, stale)}
+        _, second = _write_code(run_id, "code_rest", rest, spec, planning, root, second_common)
+        report = _merge_reports(root, report, second)
+        made += _fill_empty_files(root, report)
+        filled = [p for p in missing + stale if p in second["written_files"]]
+        if filled:
+            notes.append(f"남은 파일 {len(filled)}개를 다시 써서 채움")
+        left = [p for p in stale if p not in second["written_files"]]
+        if left:
+            notes.append("예전 코드 그대로 둔 파일: " + ", ".join(left))
     if made:
         notes.append("빈 파일을 Orbit이 만듦: " + ", ".join(made))
     _save(run_id, "report.json", report)
