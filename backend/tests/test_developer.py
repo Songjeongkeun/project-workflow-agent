@@ -332,3 +332,14 @@ def test_retry_with_same_plan_only_refills_missing_files(workspace, monkeypatch)
     out = a03_developer.develop(c)
     assert calls[1]["paths"] == ["README.md", "web.py"]  # app.py(예전 코드)는 다시 쓰지 않는다
     assert "남은 파일 1개를 다시 써서 채움" in out["summary"]
+
+
+def test_compose_keeps_data_volume_across_redeploys():
+    """배포할 때마다 컨테이너를 새로 만들므로 DB 폴더를 이름 있는 볼륨에 붙여 데이터가 남게 한다."""
+    import yaml
+
+    cfg = yaml.safe_load(a03_developer.COMPOSE)
+    assert cfg["services"]["app"]["volumes"] == [f"data:{a03_developer.DATA_DIR}"]
+    assert "data" in cfg["volumes"] and not (cfg["volumes"]["data"] or {}).get("driver_opts")  # 서버 폴더를 붙이지 않는다
+    # A03에게 DB를 그 폴더에 두라고 알린다
+    assert a03_developer.DATA_DIR in a03_developer.ORBIT_CONTRACT

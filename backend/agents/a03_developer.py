@@ -42,6 +42,7 @@ DESIGN_TEXT_NOTE = (
 )
 
 APP_PORT = 8000 # 컨테이너 안 서비스 포트
+DATA_DIR = "/app/data"  # 컨테이너 안 데이터 폴더. 볼륨으로 붙여 재배포(컨테이너 교체) 뒤에도 남긴다
 
 # 모든 생성 프로젝트가 지킬 Orbit 실행 계약
 ORBIT_CONTRACT = f"""Orbit 실행 계약 (기획서의 실행 방법과 다르면 이것을 우선한다.)
@@ -49,7 +50,9 @@ ORBIT_CONTRACT = f"""Orbit 실행 계약 (기획서의 실행 방법과 다르�
 2. 컨테이너 안에서 서버는 0.0.0.0:{APP_PORT}에서 듣고, `/`에 화면을, API도 같은 서버가 제공한다.
 3. GET /health는 200과 {{"status": "ok"}}를, GET /version은 {{"sha": 환경 변수 GIT_SHA 값}}을 돌려준다.
 4. docker-compose.yml은 Orbit이 만든다. 작업 계획에 넣거나 직접 쓰지 않는다. 
-5. 외부 DB 없이 SQLite(파일 또는 메모리)를 쓴다. 비밀 값은 환경 변수로 읽되, 없어도 기본값으로 동작한다.
+5. 외부 DB 없이 SQLite 파일을 쓴다. 컨테이너 안에서 DB 파일은 {DATA_DIR} 폴더 아래에 둔다 (Dockerfile에서 이 폴더를 만들고 앱이 쓸 수 있게 한다).
+   Orbit이 이 폴더를 볼륨으로 붙이므로 다시 배포해도 데이터가 남는다. 테스트에서는 임시 경로를 쓸 수 있게 경로를 환경 변수로 바꿀 수 있게 한다.
+   비밀 값은 환경 변수로 읽되, 없어도 기본값으로 동작한다.
 6. 저장소 최상위 requirements.txt에 실행과 테스트에 필요한 Python 패키지(pytest 포함)를 모두 적는다.
 7. 테스트는 저장소 최상위에서 `python -m pytest`로, 네트워크 없이 통과해야 한다.
 """
@@ -62,15 +65,21 @@ DEPLOY_FILES = {
 }
 
 # 배포(deploy_local)가 쓰는 파일. ORBIT_PORT와 GIT_SHA는 배포할 때 Orbit이 넘긴다.
+# data 볼륨: 배포할 때마다 컨테이너를 새로 만들므로, DB가 든 폴더를 이름 있는 볼륨에 둬야 예약 같은 데이터가 남는다.
+# 볼륨 이름은 compose 프로젝트(orbit-test-p{번호})마다 따로라 프로젝트끼리 섞이지 않는다. QA(orbit-qa-p{번호})와도 따로다.
 COMPOSE = f"""# Orbit이 만든 파일입니다 (A03). 직접 고치지 마세요.
 services:
-    app: 
+    app:
         build: .
         ports:
             - "${{ORBIT_PORT}}:{APP_PORT}"
         environment:
             GIT_SHA: ${{GIT_SHA}}
+        volumes:
+            - data:{DATA_DIR}
         restart: unless-stopped
+volumes:
+    data:
 """
 
 def _criteria(ctx: dict) -> list[dict]:
