@@ -25,6 +25,11 @@ STATE_DIR = config.DATA_DIR / "code_agent"
 sys.path.append(str(AGENT_DIR))
 from code_generator import plan_work, revise_code, write_code # noqa: E402
 from spec_generator import generate_tech_spec   # noqa: E402
+from extractor import ExtractionError   # noqa: E402
+from readers import load_screen_plan   # noqa: E402
+
+# A02(a02_designer._text_dir)가 Figma 화면마다 뽑아 둔 디자인 텍스트. 프로젝트별 p{번호}_UI 폴더
+DESIGN_TEXT_DIR = config.DATA_DIR / "design_agent" / "design_context"
 
 APP_PORT = 8000 # 컨테이너 안 서비스 포트
 
@@ -263,14 +268,26 @@ def _revise(ctx: dict, root: Path, previous: dict, planning: dict, feedback: lis
     return {"tech_spec": tech_spec, "candidate_sha": sha, "out_of_plan": out_of_plan, "summary": summary}
 
 
+def _screen_plan(ctx: dict) -> str | None:
+    """화면 계획 JSON(구조) 뒤에 A02가 뽑은 화면별 디자인 텍스트(문구·배치)를 붙인다. 텍스트가 없으면 JSON만."""
+    if not ctx.get("screen_plan"):
+        return None
+    plan = json.dumps(ctx["screen_plan"], ensure_ascii=False)
+    folder = DESIGN_TEXT_DIR / f"p{ctx['project_id']}_UI"
+    try:
+        return plan + "\n\n" + load_screen_plan(design_dir=str(folder))
+    except ExtractionError:
+        return plan
+
+
 def develop(ctx: dict) -> dict:
     pid, run_id = ctx["project_id"], ctx["run_id"]
     planning = _with_release_flag(ctx["planning"])
     criteria = _criteria(ctx)
     stack = _stack(planning)
     contract = _contract(planning, ctx.get("feedback") or [])
-    screen_plan = json.dumps(ctx["screen_plan"], ensure_ascii=False) if ctx.get("screen_plan") else None
-    common = dict(acceptance_criteria=criteria or None, screen_plan=screen_plan, tech_stack=stack, execution_contract=contract)
+    screen_plan = _screen_plan(ctx)
+    common =dict(acceptance_criteria=criteria or None, screen_plan=screen_plan, tech_stack=stack, execution_contract=contract)
 
     notes = []
     root = workspace_dir(pid)

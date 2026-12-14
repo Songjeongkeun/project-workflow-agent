@@ -187,3 +187,21 @@ def test_revisions_pile_up_across_rework(workspace, monkeypatch):
     again = {**ctx(["QA 결함 EXP-01 빈 제목:\n  - 입력과 행동: 제목 비우기"]), "tech_spec": first["tech_spec"]}
     second = a03_developer.develop(again)
     assert [r["requests"] for r in second["tech_spec"]["revisions"]] == [["G4 반려: 첫 번째"], ["QA 결함 EXP-01 빈 제목:"]]
+
+
+def test_screen_plan_adds_design_text_from_a02(tmp_path, monkeypatch):
+    monkeypatch.setattr(a03_developer, "DESIGN_TEXT_DIR", tmp_path)
+    plan = {"screens": [{"screen_id": "SCR-001"}]}
+    only_json = a03_developer._screen_plan({"project_id": 3, "screen_plan": plan})
+    assert only_json == '{"screens": [{"screen_id": "SCR-001"}]}'  # A02 텍스트가 없으면 JSON만
+
+    folder = tmp_path / "p3_UI"
+    folder.mkdir()
+    (folder / "SCR-001.txt").write_text("로그인 버튼은 파란색", encoding="utf-8")
+    (folder / "design_result.json").write_text("{}", encoding="utf-8")
+    text = a03_developer._screen_plan({"project_id": 3, "screen_plan": plan})
+
+    assert text.startswith(only_json + "\n\n=== 페이지별 디자인 텍스트")
+    assert "[디자인 페이지: SCR-001.txt]\n로그인 버튼은 파란색" in text
+    assert "design_result" not in text
+    assert a03_developer._screen_plan({"project_id": 3, "screen_plan": None}) is None

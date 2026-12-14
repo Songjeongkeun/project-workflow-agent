@@ -9,6 +9,7 @@ AGENT_DIR = Path(__file__).resolve().parent / "design_agent"
 STATE_DIR = config.DATA_DIR / "design_agent"
 
 sys.path.append(str(AGENT_DIR))
+import design_exporter
 import figma_runner
 import llm_client
 import validator
@@ -20,6 +21,25 @@ log = logging.getLogger(__name__)
 
 def _plan_path(pid: int) -> Path:
     return STATE_DIR / f"p{pid}_UI.json"
+
+def _text_dir(pid: int) -> Path:
+    """화면별 디자인 텍스트 폴더. design_exporter가 화면 계획 파일 이름(p{pid}_UI)으로 만든다. A03이 같은 위치를 읽는다."""
+    return STATE_DIR / "design_context" / f"p{pid}_UI"
+
+def _export_design_text(path: Path, pid: int) -> int:
+    """Figma 화면마다 디자인 컨텍스트를 뽑아 txt로 남기고, 남은 txt 수를 돌려준다.
+
+    지난번 글이 섞이지 않게 먼저 지운다. 뽑지 못해도 A02는 멈추지 않는다 (A03은 화면 계획 JSON만 받는다).
+    """
+    folder = _text_dir(pid)
+    for old in folder.glob("*.txt"):
+        old.unlink()
+    design_exporter.OUTPUT_DIR = folder.parent
+    try:
+        design_exporter.export_design_context(str(path))
+    except Exception:
+        log.exception("디자인 텍스트 추출 실패: %s", path.name)
+    return len(list(folder.glob("*.txt")))
 
 def _style_file(pid: int) -> str | None:
     """화면 설계 단계에서 올린 디자인 기준 CSS (routers/runs.py의 style_path와 같은 위치). 없으면 None."""
@@ -90,12 +110,16 @@ def design(ctx: dict) -> dict:
         {"id": s.screen_id, "name": s.name, "figma_url": (s.design_ref or {}).get("figma_url")} for s in plan.screens
     ]
     missing = [s["id"] for s in screens if not s["figma_url"]]
+    # Figma가 바뀌지 않았으면(수정 실패) 지난번 디자인 텍스트를 그대로 쓴다
+    texts = len(list(_text_dir(ctx["project_id"]).glob("*.txt"))) if problem else _export_design_text(path, ctx["project_id"])
     if problem:
         summary = f"요청을 반영하지 못했습니다: {problem}"
     elif request:
         summary = "요청한 내용을 Figma 화면에 반영했습니다."
     else:
         summary = f"화면 {len(screens)}개 Figma 반영" + (f", 빠진 화면 {len(missing)}개" if missing else "")
+    if not problem:
+        summary += f" (디자인 텍스트 {texts}/{len(screens)}개)"
     return {
         "screen_plan": plan.model_dump(mode="json"),
         "screens": screens,
