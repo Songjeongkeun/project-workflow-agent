@@ -115,6 +115,49 @@ def test_rework_failure_reason_starts_with_short_line(workspace, monkeypatch):
     assert long_note.strip() in detail and "수정안: body에 overflow-wrap 추가" in detail
 
 
+def test_rework_makes_requested_new_file_and_retries_once(workspace, monkeypatch):
+    (workspace / "frontend").mkdir()
+    calls = []
+
+    def fake_revise(request, spec, plan, root, **kw):
+        calls.append(request)
+        if len(calls) == 1:  # 첫 번째: 새 파일이 필요하다며 아무것도 못 고침
+            return ({"summary": "못 고쳤다", "unresolved": [
+                        "[쓰기 권한 필요] frontend/src/styles.css를 계획에 추가해 주세요.",
+                        "frontend/node_modules/x.js, ../out.py, Dockerfile.css, .github/a.py는 만들면 안 된다"]},
+                    {"changed_files": [], "scope_violations": [], "entry_warnings": [], "tests": None})
+        css = workspace / "frontend" / "src" / "styles.css"
+        assert css.exists() and css.read_bytes() == b""  # 빈 파일로 만들어 두었다
+        css.write_text("body { overflow-wrap: anywhere; }\n", encoding="utf-8")
+        return {"summary": "고쳤다", "unresolved": []}, {"changed_files": ["frontend/src/styles.css"], "scope_violations": [], "entry_warnings": [], "tests": None}
+
+    monkeypatch.setattr(a03_developer, "revise_code", fake_revise)
+    out = a03_developer.develop(ctx(["AC-003 실패: 긴 제목이 화면을 넘친다"]))
+
+    assert len(calls) == 2 and "frontend/src/styles.css" in calls[1]
+    assert "새 파일 1개를 만들고 다시 수정" in out["summary"]
+    assert not (workspace / "frontend" / "node_modules").exists() and not (workspace / ".github").exists()
+    assert "frontend/src/styles.css" in gitops.git(workspace, "show", "--name-only", "--format=", "HEAD")
+
+
+def test_rework_removes_empty_new_file_when_retry_changes_nothing(workspace, monkeypatch):
+    (workspace / "frontend").mkdir()
+    head = gitops.git(workspace, "rev-parse", "HEAD")
+    calls = []
+
+    def fake_revise(request, spec, plan, root, **kw):
+        calls.append(request)
+        return ({"summary": "못 고쳤다", "unresolved": ["[쓰기 권한 필요] frontend/src/styles.css가 필요합니다."]},
+                {"changed_files": ["frontend/src/styles.css"] if len(calls) == 2 else [], "scope_violations": [], "entry_warnings": [], "tests": None})
+
+    monkeypatch.setattr(a03_developer, "revise_code", fake_revise)
+    with pytest.raises(Exception, match="계획에 없는 파일을 고쳐야 해서 멈췄습니다: frontend/src/styles.css"):
+        a03_developer.develop(ctx(["AC-003 실패"]))
+    assert len(calls) == 2  # 다시 고치기는 한 번뿐
+    assert not (workspace / "frontend" / "src" / "styles.css").exists()  # 빈 파일은 남기지 않는다
+    assert gitops.git(workspace, "rev-parse", "HEAD") == head
+
+
 def test_rework_failure_reason_cuts_long_first_sentence():
     reason = a03_developer._no_change_reason(["가" * 300, "두 번째 메모"], "")
     head = reason.split("\n\n")[0]

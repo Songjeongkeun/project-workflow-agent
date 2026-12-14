@@ -154,8 +154,37 @@ def _revision(feedback: list[str], code_result: dict, report: dict) -> dict:
     }
 
 
-WRITE_PERMISSION = "[쓰기 권한 필요]"  # code_agent가 계획에 없는 파일이 필요할 때 unresolved 앞에 붙이는 표시
+WRITE_PERMISSION = "[쓰기 권한 필요]"  # 모델이 없는 파일이 필요할 때 unresolved 앞에 흔히 붙이는 표시
 PATH_LIKE = re.compile(r"[A-Za-z0-9_./-]*[A-Za-z0-9_-]\.[A-Za-z0-9]+")
+
+
+NEW_FILE_TYPES = {".css", ".scss", ".js", ".jsx", ".mjs", ".ts", ".tsx", ".py", ".html", ".json", ".svg"}
+MAX_NEW_FILES = 5
+SKIP_FOLDERS = {"node_modules", "dist", "build", "__pycache__"}  # 빌드 결과·패키지 폴더에는 만들지 않는다
+
+
+def _make_requested_files(root: Path, unresolved: list[str]) -> list[str]:
+    """모델이 unresolved에 적은 경로 중 아직 없는 파일을 빈 파일로 만든다. 만든 경로 목록을 돌려준다.
+    작업 공간 안, 이미 있는 맨 위 폴더(frontend/, backend/ 등) 아래의 코드·스타일 파일만 만든다.
+    배포 설정(Dockerfile, compose 등)과 숨김 폴더는 만들지 않는다."""
+    made = []
+    base = root.resolve()
+    for text in unresolved:
+        for path in PATH_LIKE.findall(text or ""):
+            parts = path.split("/")
+            if len(made) >= MAX_NEW_FILES or path in made or len(parts) < 2 or path.startswith("/"):
+                continue
+            if any(not part or part.startswith(".") or part in SKIP_FOLDERS for part in parts):
+                continue
+            f = root / path
+            if Path(path).suffix.lower() not in NEW_FILE_TYPES or f.name in DEPLOY_FILES or f.exists():
+                continue
+            if not (root / parts[0]).is_dir() or not f.resolve().is_relative_to(base):
+                continue
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_bytes(b"")
+            made.append(path)
+    return made
 
 
 def _first_sentence(text: str, limit: int = 120) -> str:
@@ -196,6 +225,22 @@ def _revise(ctx: dict, root: Path, previous: dict, planning: dict, feedback: lis
     common = {**common, "execution_contract": _contract(planning, [])}
     code_result, report = revise_code(request, _spec_only(previous), planning, str(root), **common)
     _save(run_id, "revise_report.json", {"request": request, "result": code_result, "report": report})
+
+    # 수정은 지금 있는 파일만 고칠 수 있다. 모델이 새 파일이 필요하다며 아무것도 못 고쳤으면
+    # 그 파일을 빈 파일로 만들어 두고 한 번만 다시 고친다
+    made = _make_requested_files(root, code_result.get("unresolved") or []) if not report["changed_files"] else []
+    if made:
+        retry = request + "\n- 필요하다고 한 새 파일을 빈 파일로 만들어 두었습니다. 이제 쓸 수 있습니다: " + ", ".join(made)
+        code_result, report = revise_code(retry, _spec_only(previous), planning, str(root), **common)
+        _save(run_id, "revise_report_retry.json", {"request": retry, "result": code_result, "report": report})
+        # 내용을 쓰지 않은 빈 파일은 지운다
+        for path in made:
+            f = root / path
+            if f.exists() and not f.read_bytes():
+                f.unlink()
+        report = {**report, "changed_files": [c for c in report["changed_files"] if (root / c).exists()]}
+        if report["changed_files"]:
+            notes.append(f"새 파일 {len(made)}개를 만들고 다시 수정")
 
     unresolved = code_result.get("unresolved") or []
     if not report["changed_files"]:
