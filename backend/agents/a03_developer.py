@@ -134,6 +134,40 @@ def _save(run_id: int, name: str, data) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     (folder / name).write_text(json.dumps(data ,ensure_ascii=False, indent=2), encoding="utf-8")
 
+# 계획 모델이 가끔 "용도: 사용하지 않음"처럼 만들 필요 없는 파일을 계획에 넣는다. 용도가 이 말뿐일 때만 뺀다
+UNUSED_PURPOSE = re.compile(r"(사용하지 않음|사용 안 ?함|쓰지 않음|미사용|불필요|필요 없음)\.?")
+# 내용이 없어도 되는 파일. 코드 모델이 건너뛰면 Orbit이 빈 파일로 만든다
+EMPTY_OK = {"__init__.py"}
+
+
+def _drop_unused_files(work_plan: dict) -> list[str]:
+    """작업 계획에서 용도가 '사용하지 않음'뿐인 파일을 뺀다. 뺀 경로 목록을 반환"""
+    dropped = []
+    for task in work_plan["tasks"]:
+        keep = []
+        for f in task["files"]:
+            if UNUSED_PURPOSE.fullmatch((f.get("purpose") or "").strip()):
+                dropped.append(f["path"])
+            else:
+                keep.append(f)
+        task["files"] = keep
+    return dropped
+
+
+def _fill_empty_files(root: Path, report: dict) -> list[str]:
+    """빠진 파일 중 빈 파일이어도 되는 것(__init__.py)을 만들고 report에서 뺀다. 만든 경로 목록을 반환"""
+    made = []
+    for p in report["missing_files"]:
+        path = (root / p).resolve()
+        if Path(p).name in EMPTY_OK and path.is_relative_to(root.resolve()):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("", encoding="utf-8")
+            made.append(p)
+    report["missing_files"] = [p for p in report["missing_files"] if p not in made]
+    report["written_files"] = sorted({*report["written_files"], *made})
+    return made
+
+
 def _add_deploy_files(work_plan: dict) -> list[str]:
     """게획에 없는 배포 필수 파일을 첫 작업에 넣는다 (계획이 있어야 code_agent가 사용 가능). 넣은 경로 목록을 반환"""
     planned = {f["path"].removeprefix("./") for t in work_plan["tasks"] for f in t["files"]}
@@ -337,11 +371,17 @@ def develop(ctx: dict) -> dict:
         _save(run_id, "work_plan.json", work_plan)
         if plan_problems:
             raise Exception("작업 계획 검증 실패: " + "; ".join(plan_problems))
+    dropped = _drop_unused_files(work_plan)
+    if dropped:
+        notes.append("계획에서 쓰지 않는 파일 뺌: " + ", ".join(dropped))
     added = _add_deploy_files(work_plan)
     _save(run_id, "work_plan.json", work_plan)
 
     # 3) 코드 작성. 작업 계획의 파일만 쓸 수 있다.
     code_result, report = write_code(work_plan, spec, planning, str(root), **common)
+    made = _fill_empty_files(root, report)
+    if made:
+        notes.append("빈 파일을 Orbit이 만듦: " + ", ".join(made))
     _save(run_id, "report.json", report)
     if report["missing_files"]:
         raise Exception("계획한 파일을 다 만들지 못했습니다: " + ", ".join(report["missing_files"]))

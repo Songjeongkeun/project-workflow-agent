@@ -207,3 +207,44 @@ def test_screen_plan_adds_design_text_from_a02(tmp_path, monkeypatch):
     assert text.endswith(a03_developer.DESIGN_TEXT_NOTE)  # Figma 이미지 주소·참고 코드를 그대로 쓰지 말라는 안내
     assert "사용 안내" not in only_json
     assert a03_developer._screen_plan({"project_id": 3, "screen_plan": None}) is None
+
+
+def test_new_build_drops_unused_plan_file_and_fills_empty_init(workspace, monkeypatch):
+    """계획 모델이 넣은 '사용하지 않음' 파일은 빼고, 코드 모델이 건너뛴 빈 __init__.py는 Orbit이 만든다."""
+    plan = {"tasks": [{"id": "T1", "files": [
+        {"path": "app.py", "action": "modify", "purpose": "서버"},
+        {"path": "tests/__init__.py", "action": "create", "purpose": "tests 패키지 표시"},
+        {"path": "screen.jsx.md", "action": "create", "purpose": "사용하지 않음"},
+        {"path": "clean.py", "action": "modify", "purpose": "사용하지 않는 import 정리"},
+    ]}]}
+    seen = {}
+    monkeypatch.setattr(a03_developer, "generate_tech_spec", lambda planning, previous=None, **kw: (SPEC, []))
+    monkeypatch.setattr(a03_developer, "plan_work", lambda spec, planning, **kw: (plan, []))
+
+    def fake_write(work_plan, spec, planning, root, **kw):
+        paths = [f["path"] for t in work_plan["tasks"] for f in t["files"]]
+        seen["paths"] = paths
+        (workspace / "app.py").write_text("print('v2')\n", encoding="utf-8")
+        (workspace / "clean.py").write_text("x = 1\n", encoding="utf-8")
+        missing = ["tests/__init__.py"]  # 코드 모델이 빈 __init__.py만 건너뛰었다
+        return {"summary": "썼다"}, {"planned_files": sorted(paths), "written_files": ["app.py", "clean.py"], "missing_files": missing,
+                                    "scope_violations": [], "ac_not_referenced": [], "entry_warnings": []}
+
+    monkeypatch.setattr(a03_developer, "write_code", fake_write)
+    c = {**ctx([]), "candidate_sha": None, "tech_spec": None}
+    out = a03_developer.develop(c)
+
+    assert "screen.jsx.md" not in seen["paths"] and "clean.py" in seen["paths"]
+    assert (workspace / "tests" / "__init__.py").read_text(encoding="utf-8") == ""
+    assert "계획에서 쓰지 않는 파일 뺌: screen.jsx.md" in out["summary"]
+    assert "빈 파일을 Orbit이 만듦: tests/__init__.py" in out["summary"]
+    assert gitops.git(workspace, "show", f"{out['candidate_sha']}:tests/__init__.py") == ""
+
+
+def test_missing_real_file_still_fails(tmp_path):
+    report = {"missing_files": ["tests/__init__.py", "app/main.py", "../outside/__init__.py"], "written_files": ["a.py"]}
+    made = a03_developer._fill_empty_files(tmp_path / "ws", report)
+    assert made == ["tests/__init__.py"]
+    assert report["missing_files"] == ["app/main.py", "../outside/__init__.py"]
+    assert report["written_files"] == ["a.py", "tests/__init__.py"]
+    assert not (tmp_path / "outside").exists()
