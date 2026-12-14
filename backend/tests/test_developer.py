@@ -100,6 +100,28 @@ def test_rework_without_changes_fails(workspace, monkeypatch):
     assert gitops.git(workspace, "rev-parse", "HEAD") == head  # 새 후보를 만들지 않는다
 
 
+def test_rework_failure_reason_starts_with_short_line(workspace, monkeypatch):
+    long_note = "[쓰기 권한 필요] frontend/src/styles.css를 계획에 추가해 주세요. 원인은 " + "긴 설명 " * 100
+    monkeypatch.setattr(
+        a03_developer, "revise_code",
+        lambda *a, **kw: ({"summary": "못 고쳤다", "unresolved": [long_note, "수정안: body에 overflow-wrap 추가"]},
+                          {"changed_files": [], "scope_violations": [], "entry_warnings": [], "tests": None}),
+    )
+    with pytest.raises(Exception) as e:
+        a03_developer.develop(ctx(["AC-003 실패: 긴 제목이 화면을 넘친다"]))
+    head, detail = str(e.value).split("\n\n", 1)
+    # 첫 줄은 짧은 이유, 빈 줄 뒤에 모델이 남긴 글 전체 (화면이 접어서 보여 준다)
+    assert head == "수정 요청을 받았지만 고친 파일이 없습니다. 계획에 없는 파일을 고쳐야 해서 멈췄습니다: frontend/src/styles.css"
+    assert long_note.strip() in detail and "수정안: body에 overflow-wrap 추가" in detail
+
+
+def test_rework_failure_reason_cuts_long_first_sentence():
+    reason = a03_developer._no_change_reason(["가" * 300, "두 번째 메모"], "")
+    head = reason.split("\n\n")[0]
+    assert head.endswith("… 외 1건") and len(head) < 160
+    assert a03_developer._no_change_reason([], "") == "수정 요청을 받았지만 고친 파일이 없습니다. 이유를 남기지 않았습니다."
+
+
 def test_unresolved_questions_reach_summary(workspace, monkeypatch):
     def fake_revise(request, spec, plan, root, **kw):
         (workspace / "app.py").write_text("print('v2')\n", encoding="utf-8")

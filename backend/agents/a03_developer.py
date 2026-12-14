@@ -9,6 +9,7 @@ code_agent 순서: 기술 명세 -> 작업 계획(쓸 수 있는 파일 범위) 
 """
 
 import json
+import re
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -153,6 +154,40 @@ def _revision(feedback: list[str], code_result: dict, report: dict) -> dict:
     }
 
 
+WRITE_PERMISSION = "[쓰기 권한 필요]"  # code_agent가 계획에 없는 파일이 필요할 때 unresolved 앞에 붙이는 표시
+PATH_LIKE = re.compile(r"[A-Za-z0-9_./-]*[A-Za-z0-9_-]\.[A-Za-z0-9]+")
+
+
+def _first_sentence(text: str, limit: int = 120) -> str:
+    """글의 첫 문장(첫 줄). 길면 limit자에서 자른다"""
+    line = text.strip().splitlines()[0] if text.strip() else ""
+    m = re.search(r"[.!?。](\s|$)", line)
+    line = line[: m.end()].strip() if m else line
+    return line if len(line) <= limit else line[: limit - 1].rstrip() + "…"
+
+
+def _no_change_reason(unresolved: list[str], summary: str) -> str:
+    """수정했는데 고친 파일이 없을 때의 실패 이유.
+    첫 줄은 사람이 바로 알아볼 짧은 이유, 빈 줄 뒤에는 모델이 남긴 글 전체 (대화 화면은 빈 줄 뒤를 접어서 보여 준다)"""
+    items = [u.strip() for u in unresolved if u and u.strip()]
+    need = [u for u in items if u.startswith(WRITE_PERMISSION)]
+    if need:
+        paths = []
+        for u in need:
+            for path in PATH_LIKE.findall(_first_sentence(u[len(WRITE_PERMISSION):], 400)):
+                if path not in paths:
+                    paths.append(path)
+        short = ("계획에 없는 파일을 고쳐야 해서 멈췄습니다: " + ", ".join(paths)) if paths else \
+            "계획에 없는 파일을 고쳐야 해서 멈췄습니다: " + _first_sentence(need[0][len(WRITE_PERMISSION):])
+    elif items:
+        short = _first_sentence(items[0]) + (f" 외 {len(items) - 1}건" if len(items) > 1 else "")
+    else:
+        short = _first_sentence(summary) or "이유를 남기지 않았습니다."
+    head = f"수정 요청을 받았지만 고친 파일이 없습니다. {short}"
+    detail = "\n".join(f"- {u}" for u in items) or summary.strip()
+    return f"{head}\n\n{detail}" if detail and detail != short else head
+
+
 def _revise(ctx: dict, root: Path, previous: dict, planning: dict, feedback: list[str], common: dict, base_sha, notes: list[str]) -> dict:
     """반려 의견, 실패한 완료 조건, 개발 담당 요청을 수정 요청으로 넘겨 있는 코드에서 고칠 곳만 고친다."""
     run_id = ctx["run_id"]
@@ -164,8 +199,7 @@ def _revise(ctx: dict, root: Path, previous: dict, planning: dict, feedback: lis
 
     unresolved = code_result.get("unresolved") or []
     if not report["changed_files"]:
-        reason = "; ".join(unresolved) or code_result.get("summary") or "이유를 남기지 않았습니다."
-        raise Exception(f"수정 요청을 받았지만 고친 파일이 없습니다: {reason}")
+        raise Exception(_no_change_reason(unresolved, code_result.get("summary") or ""))
 
     # 배포 설정은 고정 틀로 Orbit이 쓴다 (수정 중에 바뀌었어도 되돌린다)
     (root / "docker-compose.yml").write_text(COMPOSE, encoding="utf-8", newline="\n")
