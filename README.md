@@ -153,7 +153,7 @@ python create_user.py kim --name 김기획
 | `ORBIT_A03_AGENT` | `code_agent` | `ANTHROPIC_API_KEY` |
 | `ORBIT_A04_AGENT` | `test_agent` | `ANTHROPIC_API_KEY`(Gemini를 쓰면 `GOOGLE_API_KEY`). 배포 전 검사. 배포 뒤에는 A05가 첫 화면과 `/version` 커밋을 확인 |
 | `ORBIT_A05_AGENT` | `deployer` | Docker, `GITHUB_TOKEN`(또는 `GITHUB_PUSH_TOKEN`), 배포 저장소 설정 |
-| `ORBIT_A06_AGENT` | `qa_agent` | Docker, Codex CLI 로그인, Node.js의 `npx`와 Playwright 브라우저, `reportlab`, Issues 쓰기 권한이 있는 GitHub 토큰. 보안 검사는 `osv-scanner`가 있을 때만 |
+| `ORBIT_A06_AGENT` | `qa_agent` | Docker, Codex CLI 로그인, Node.js의 `npx`와 Playwright 브라우저, `reportlab`, Issues 쓰기 권한이 있는 GitHub 토큰. 보안 검사 중 의존성은 `osv-scanner`, 정적은 `semgrep`이 있을 때만 |
 
 - A01은 OpenAI `gpt-6-luna`로 고정입니다 (planning_agent가 모델을 비교해 고른 운영 모델).
 - A02·A03·A04는 Claude입니다. 기본은 `claude-sonnet-5-5`이고 A04만 `claude-opus-5-5`입니다. `ANTHROPIC_MODEL`로 바꾸며, A04는 `ORBIT_A04_MODEL`이 있으면 그것을, 없으면 `ANTHROPIC_MODEL`을 따릅니다. A05는 모델을 쓰지 않습니다.
@@ -238,7 +238,14 @@ v2.2 문서에 반영되어 있습니다(02 1.6, 05 SCR-015).
   배포 호스트가 공개 도메인이고 방화벽이 QA 포트(9500번대)를 막는 서버에서는 `127.0.0.1`로 둡니다.
   `backend/agents/qa_phase1.py`가 qa_agent의 1차 탐색 함수를 불러, Codex와 Playwright MCP로 사전 정보 없이 화면을 눌러 보며 검사하고 PDF 보고서를 만듭니다. 끝나면 QA 환경을 내립니다.
   qa_agent의 2차 요구사항 확인은 A04 테스트 에이전트(완료 조건 검사)와 겹쳐서 쓰지 않습니다.
-  `osv-scanner`가 있으면 잠금 파일의 의존성도 검사합니다. QA 도구에는 Orbit의 토큰·키 환경 변수를 넘기지 않습니다.
+  보안 검사는 세 가지입니다. 하나가 멈추거나 도구가 없어도 QA는 "오류"·"하지 않음"으로 적고 계속합니다.
+  - 의존성: `osv-scanner`가 있으면 컨테이너에 설치된 패키지와 잠금 파일의 알려진 취약점을 찾습니다.
+  - 정적: `semgrep`이 있으면 `backend/agents/qa_security_tests.py`가 Semgrep 결과를 참고해 Codex로 소스 코드를 검사합니다 (26항목).
+  - 동적: 같은 실행기가 Codex와 Playwright로 QA 환경을 써 보며 인증·권한·입력·세션을 검사합니다 (26항목).
+  - 정적·동적 검사에는 확정한 요구사항(기능, 제외 범위, 이용 권한, 데이터 규칙)을 함께 넘깁니다. 로그인처럼 일부러 뺀 것은 요구사항 원문을 인용해 "해당 없음"으로 적고, 인용문이 요구사항에 없으면 인정하지 않습니다. 요구사항에 없던 약점은 그대로 결함입니다.
+  - Ubuntu 24.04 서버에서는 Codex가 소스 코드를 읽도록 `bubblewrap`을 설치하고, `apparmor-profiles` 패키지에 든 `bwrap-userns-restrict` 프로필을 `/etc/apparmor.d/`에 넣어 적용합니다. 없으면 정적 검사가 코드를 읽지 못합니다.
+
+  정적·동적 검사는 `ORBIT_QA_SECURITY_TESTS=false`로 끕니다. QA 도구에는 Orbit의 토큰·키 환경 변수를 넘기지 않습니다.
 - **결함이 나오면**: 결함(FAIL)마다 Orbit의 GitHub 연결(REST API)로 프로젝트 저장소에 이슈를 남기고, 개발 담당의 확인을 기다립니다(QA 결함 확인).
   같은 결함은 이슈 본문의 표시로 찾아 다시 만들지 않습니다. 개발 담당은 QA 화면에서 고칠 결함을 체크하고, 체크한 결함마다 의견을 적어 개발로 보냅니다.
   A03은 고른 결함의 이슈 본문과 의견만 받아 고치고, 고친 커밋은 A04와 A06을 다시 거칩니다. 하나도 고르지 않으면 고치지 않고 G4로 넘어갑니다.
@@ -246,7 +253,7 @@ v2.2 문서에 반영되어 있습니다(02 1.6, 05 SCR-015).
 - **실패하면**: QA 환경이 뜨지 않거나 도구가 멈추면 실행이 실패로 멈추고, 개발 담당이 [다시 시도]를 누르면 A06부터 다시 합니다.
 - **화면**: 단계 줄의 테스트와 배포 사이에 QA 화면이 있습니다. 결함 목록, 이슈 링크, 단계별 통과·실패 수, QA 보고서(PDF)를 보고, 결함 확인을 기다릴 때는 고칠 결함 체크와 의견 칸이 나옵니다. 배포 화면과 G4 승인 상세에도 결과가 나옵니다.
 - **QA 브랜치와 다르게 정한 것**: 이슈는 `gh` 대신 Orbit의 GitHub 토큰으로 올립니다. `can_open_g4()`(결함 0건이어야 G4)와 2차 요구사항 확인은 쓰지 않습니다.
-- **시간과 비용**: 1차 탐색 최대 `ORBIT_QA_TIMEOUT`초(기본 30분)이고, Codex(OpenAI 계정)를 씁니다.
+- **시간과 비용**: 1차 탐색, 정적, 동적 검사가 각각 최대 `ORBIT_QA_TIMEOUT`초(기본 30분)이고, Codex(OpenAI 계정)를 씁니다.
 
 ## 테스트
 
