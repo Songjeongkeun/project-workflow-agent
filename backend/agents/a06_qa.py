@@ -8,7 +8,9 @@
    팀원 코드가 schemas 같은 흔한 모듈 이름을 쓰므로 Orbit 프로세스에 섞지 않는다.
 3. FAIL 판정마다 프로젝트 저장소에 GitHub 이슈를 하나씩 남긴다. 본문의 기록 ID로 같은 결함은 한 번만 올린다.
 4. 서버에 osv-scanner가 있으면 잠금 파일의 알려진 취약 의존성도 검사한다 (없으면 not_run).
-5. QA 환경을 내린다.
+5. qa_security_tests.py를 별도 프로세스로 불러 정적(Semgrep + Codex)·동적(Codex + Playwright) 보안 검사를 하고, 보고서에 더한다.
+   동적 검사는 잘못된 값을 넣어 보므로 탐색과 의존성 검사가 끝난 뒤에 한다. 이 검사가 멈춰도 QA는 "오류"로 적고 계속한다.
+6. QA 환경을 내린다.
 
 결함이 있어도 예외를 던지지 않는다. 결함이 있으면 실행은 개발 담당의 QA 결함 확인에서 멈추고(controller.review_qa),
 개발 담당이 고칠 결함을 골라 A03으로 보내거나 고치지 않고 G4로 넘긴다. 결함이 없으면 바로 G4로 간다.
@@ -37,7 +39,9 @@ from workspace_server.server import COMPOSE_ENV, _checkout, _compose_up
 QA_DIR = Path(__file__).resolve().parent / "qa_agent"
 QA_RUNNER = Path(__file__).resolve().parent / "qa_phase1.py"  # 1차 탐색 + PDF (qa_agent 함수를 부른다)
 QA_SECURITY = QA_DIR / "security_test"
-PHASES = (("1차 탐색", "exploratory_result.json"),)
+QA_SECURITY_RUNNER = Path(__file__).resolve().parent / "qa_security_tests.py"  # 정적·동적 보안 검사
+SECURITY_PHASES = (("정적 보안", "static_result.json"), ("동적 보안", "dynamic_result.json"))
+PHASES = (("1차 탐색", "exploratory_result.json"), *SECURITY_PHASES)
 LOCKFILES = (
     "package-lock.json", "frontend/package-lock.json", "yarn.lock", "frontend/yarn.lock", "pnpm-lock.yaml",
     "requirements.txt", "backend/requirements.txt", "poetry.lock", "uv.lock", "Pipfile.lock",
@@ -50,7 +54,7 @@ SECRET = re.compile(r"TOKEN|KEY|SECRET|PASSWORD|CREDENTIAL", re.I)
 
 log = logging.getLogger(__name__)
 
-SECURITY_TEXT = {"pass": "통과", "fail": "취약한 의존성 있음", "error": "오류", "not_run": "하지 않음"}
+SECURITY_TEXT = {"pass": "통과", "fail": "취약점 있음", "error": "오류", "not_run": "하지 않음"}
 
 
 def qa_root(project_id: int, run_id: int) -> Path:
@@ -119,7 +123,8 @@ def _run_qa(name: str, url: str, out: Path) -> Path:
         )
     except subprocess.TimeoutExpired as e:
         raise RuntimeError("QA 검사가 제한 시간 안에 끝나지 않았습니다.") from e
-    (out / "qa_stdout.log").write_text((r.stdout or "") + "\n--- stderr ---\n" + (r.stderr or ""), encoding="utf-8")
+    with (out / "qa_stdout.log").open("a", encoding="utf-8") as f:  # 보고서를 다시 만들 때 탐색 기록을 덮어쓰지 않게 이어 쓴다
+        f.write((r.stdout or "") + "\n--- stderr ---\n" + (r.stderr or "") + "\n")
     if r.returncode != 0:
         tail = [line for line in (r.stdout or "").splitlines() if line.strip()][-3:]
         raise RuntimeError("QA 검사 실패: " + (" / ".join(tail) or (r.stderr or "")[-500:]))
@@ -142,7 +147,9 @@ def _defects(run_dir: Path) -> tuple[list[dict], dict, list[dict]]:
     defects, counts, checks = [], {}, []
     for phase, file in PHASES:
         path = run_dir / file
-        results = json.loads(path.read_text(encoding="utf-8"))["results"] if path.exists() else []
+        if not path.exists():
+            continue
+        results = json.loads(path.read_text(encoding="utf-8"))["results"]
         counts[phase] = dict(Counter(r["status"] for r in results))
         for r in results:
             checks.append({
@@ -151,6 +158,8 @@ def _defects(run_dir: Path) -> tuple[list[dict], dict, list[dict]]:
                 "actual_result": r.get("actual_result", ""), "note": r.get("note", ""),
             })
             if r["status"] == "FAIL":
+                # 보안 검사의 근거는 파일·주소만 적는다 (근거 원문에는 비밀값이 섞일 수 있고, 이슈는 공개 저장소에도 남는다)
+                where = list(dict.fromkeys(e["source"] for e in r.get("evidence") or [] if e.get("source")))
                 defects.append({
                     "id": r["id"], "name": r["test_name"], "phase": phase, "note": r.get("note", ""),
                     "body": "\n".join([
@@ -159,6 +168,7 @@ def _defects(run_dir: Path) -> tuple[list[dict], dict, list[dict]]:
                         f"- 기대 결과: {r.get('expected_result', '-')}",
                         f"- 실제 결과: {r.get('actual_result', '-')}",
                         f"- 비고: {r.get('note', '-')}",
+                        *([f"- 확인한 위치: {', '.join(where)}"] if where else []),
                     ]),
                 })
     return defects, counts, checks
@@ -254,7 +264,77 @@ def _security(folder: Path, sha: str, project: str) -> tuple[str, list[dict], li
     return ("pass" if "pass" in statuses else "not_run"), defects, scanned
 
 
-CHECKLIST_ID = re.compile(r"(EXP|REQ)-\d{2}-\d{2}")  # 고정 체크리스트의 검사 ID (REQ-ADD-…는 QA가 그때그때 더한 항목)
+def _requirements(planning: dict) -> dict:
+    """보안 검사에 넘길 확정 요구사항. 무엇을 만들고 빼기로 했는지, 누가 무엇을 할 수 있는지만 추린다 (팀원 이름·일정 등은 뺀다)."""
+    scope = planning.get("release_scope") or {}
+    features = [
+        {k: f[k] for k in ("name", "behavior_and_value", "done_criteria") if f.get(k)}
+        for f in scope.get("features") or [] if f.get("included_in_release", f.get("included", True)) is not False
+    ]
+    data = {
+        "target_users": (planning.get("user_problem") or {}).get("target_users"),
+        "features": features,
+        "out_of_scope": scope.get("out_of_scope"),
+        "access_install_and_run": scope.get("access_install_and_run"),
+        "policies": planning.get("policies"),
+        "data_rules": planning.get("data_rules"),
+    }
+    return {k: v for k, v in data.items() if v}
+
+
+def _security_tests(url: str, folder: Path, run_dir: Path, out: Path, requirements: dict) -> dict[str, dict]:
+    """정적·동적 보안 검사를 하고 {"정적 보안": {"status", "reason"}, ...}을 돌려준다. 판정은 run_dir의 JSON에 남는다.
+
+    탐색 결과까지 잃지 않도록, 검사가 멈춰도 예외를 던지지 않고 error로 적는다.
+    """
+    if not config.QA_SECURITY_TESTS:
+        return {phase: {"status": "not_run", "reason": "설정에서 껐습니다."} for phase, _ in SECURITY_PHASES}
+    cmd = [
+        sys.executable, "-X", "utf8", str(QA_SECURITY_RUNNER), url, "--source", str(folder),
+        "--run-dir", str(run_dir), "--timeout", str(config.QA_TIMEOUT),
+    ]
+    reason = "보안 검사 도구가 결과를 남기지 못했습니다."
+    try:
+        if requirements:
+            path = run_dir / "requirements.json"
+            path.write_text(json.dumps(requirements, ensure_ascii=False), encoding="utf-8")
+            cmd += ["--requirements", str(path)]
+        r = subprocess.run(
+            cmd, cwd=QA_SECURITY, env=_qa_env(), capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=config.QA_TIMEOUT * 2 + 900,
+        )
+        (out / "security_stdout.log").write_text((r.stdout or "") + "\n--- stderr ---\n" + (r.stderr or ""), encoding="utf-8")
+    except subprocess.TimeoutExpired:
+        reason = "보안 검사가 제한 시간 안에 끝나지 않았습니다."
+    except OSError as e:
+        reason = f"보안 검사를 시작하지 못했습니다 ({type(e).__name__})."
+    parts = {}
+    for phase, file in SECURITY_PHASES:
+        path = run_dir / file
+        saved = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"status": "error", "reason": reason}
+        parts[phase] = {"status": saved["status"], "reason": saved["reason"]}
+    return parts
+
+
+def _security_status(parts: dict[str, dict]) -> str:
+    """세 보안 검사(의존성·정적·동적)를 합친 상태. 하나라도 하지 않았으면 통과로 적지 않는다."""
+    statuses = {p["status"] for p in parts.values()}
+    return next((s for s in ("fail", "error", "not_run") if s in statuses), "pass")
+
+
+def _security_summary(parts: dict[str, dict], counts: dict) -> str:
+    """예: "의존성 통과, 정적 실패 1·통과 20·못 함 2, 동적 오류" """
+    texts = []
+    for phase, part in parts.items():
+        n = counts.get(phase) or {}
+        text = SECURITY_TEXT[part["status"]]
+        if phase != "의존성" and part["status"] in ("pass", "fail"):
+            text = "·".join(f"{label} {n[k]}" for k, label in (("FAIL", "실패"), ("PASS", "통과"), ("NOT_TESTED", "못 함")) if n.get(k))
+        texts.append(f"{phase.removesuffix(' 보안')} {text}")
+    return ", ".join(texts)
+
+
+CHECKLIST_ID = re.compile(r"(EXP|REQ|SAST|DAST)-\d{2}-\d{2}")  # 고정 체크리스트의 검사 ID (REQ-ADD-…는 QA가 그때그때 더한 항목)
 
 
 def _marker_prefix(project_id: int) -> str:
@@ -371,9 +451,12 @@ def qa(ctx: dict, sha: str) -> dict:
 
         name = (ctx["planning"].get("overview") or {}).get("project_name") or f"p{pid}"
         run_dir = _run_qa(name, url, out)
+        osv, sec_defects, scanned = _security(folder, sha, project)  # QA 환경을 내리기 전에 (설치 목록을 받는다)
+        security = {"의존성": {"status": osv, "reason": ""}, **_security_tests(url, folder, run_dir, out, _requirements(ctx["planning"]))}
+        (run_dir / "security.json").write_text(json.dumps(security, ensure_ascii=False), encoding="utf-8")
+        _run_qa(name, url, out)  # 탐색은 끝났으므로 다시 검사하지 않고, 보안 검사까지 넣어 보고서만 다시 만든다
         defects, counts, checks = _defects(run_dir)
         passed = {c["id"] for c in checks if c["status"] == "PASS"}  # 고쳐진 결함의 이슈를 닫는 데 쓴다
-        security, sec_defects, scanned = _security(folder, sha, project)  # QA 환경을 내리기 전에 (설치 목록을 받는다)
         defects += sec_defects
     finally:
         # 내리지 못해도 QA 결과는 남긴다. 다만 QA 포트에 컨테이너가 남았을 수 있으니 서버 로그에 적는다
@@ -394,10 +477,10 @@ def qa(ctx: dict, sha: str) -> dict:
             summary += f" ({failed}건은 등록하지 못함)"
     if closed:
         summary += f", 고쳐진 결함 이슈 {len(closed)}건 닫음"
-    summary += f" · 보안 검사 {SECURITY_TEXT.get(security, security)}"
+    summary += f" · 보안 검사: {_security_summary(security, counts)}"
     return {
         "sha": sha, "url": url, "defect_count": len(defects),
         "defects": [{k: d.get(k) for k in ("id", "name", "phase", "note", "body", "issue_url")} for d in defects],
-        "issue_urls": issue_urls, "closed_issue_urls": closed, "security_status": security, "counts": counts, "checks": checks,
+        "issue_urls": issue_urls, "closed_issue_urls": closed, "security_status": _security_status(security), "security": security, "counts": counts, "checks": checks,
         "report_path": str(pdf) if pdf else None, "summary": summary,
     }

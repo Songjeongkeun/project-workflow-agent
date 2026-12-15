@@ -12,6 +12,8 @@ import { shortSha } from "../../utils/labels";
 import styles from "./AgentPages.module.css";
 
 const SECURITY = { pass: "취약한 의존성 없음", fail: "취약한 의존성 있음", error: "검사 중 오류", not_run: "하지 않음" };
+const PART = { pass: "통과", fail: "문제 있음", error: "검사 중 오류", not_run: "하지 않음" }; // 의존성·정적·동적 보안 검사마다의 상태
+const phaseName = (p) => (p === "보안" ? "의존성 보안" : p);
 const STATUS = [
   ["PASS", "통과"],
   ["FAIL", "실패"],
@@ -63,7 +65,10 @@ export default function QaPage() {
     ? [
         ["결과", qa.summary],
         ["검사한 커밋", shortSha(qa.sha)],
-        ["보안 검사", SECURITY[qa.security_status] ?? qa.security_status],
+        // 예전 결과(security 없음)는 의존성만 검사했다
+        ...(qa.security
+          ? Object.entries(qa.security).map(([k, v]) => [k === "의존성" ? "의존성 보안" : k, [PART[v.status], v.reason].filter(Boolean).join(" · ")])
+          : [["보안 검사", SECURITY[qa.security_status] ?? qa.security_status]]),
         ["멈춘 이유", failed && run.failure?.reason],
       ]
     : [["멈춘 이유", failed && run.failure?.reason]];
@@ -106,7 +111,7 @@ export default function QaPage() {
           run={run}
           working={working}
           title={working ? "실제 화면을 눌러 보고 있어요" : "QA에서 찾은 결함을 여기서 봅니다"}
-          text={working ? "테스트를 통과한 버전을 따로 띄워 화면을 직접 눌러 보고, 의존성에 알려진 취약점이 있는지 확인합니다. 길면 30분쯤 걸립니다." : undefined}
+          text={working ? "테스트를 통과한 버전을 따로 띄워 화면을 직접 눌러 보고, 의존성·소스 코드·실행 중인 화면의 보안을 검사합니다. 길면 1시간 넘게 걸립니다." : undefined}
         />
       </AgentLayout>
     );
@@ -148,7 +153,7 @@ export default function QaPage() {
                       <b>{d.name}</b>
                       {d.note && <span>{d.note}</span>}
                       <small>
-                        {d.phase} · {d.id}
+                        {phaseName(d.phase)} · {d.id}
                         {d.issue_url && (
                           <>
                             {" · "}
@@ -208,7 +213,7 @@ export default function QaPage() {
         {phases.length > 0 && (
           <div className={styles.qaTabs}>
             <Tabs
-              items={phases.map((p) => ({ value: p, label: p, count: checks.filter((c) => c.phase === p).length }))}
+              items={phases.map((p) => ({ value: p, label: phaseName(p), count: checks.filter((c) => c.phase === p).length }))}
               value={nowPhase}
               onChange={(p) => {
                 setPhase(p);
@@ -220,7 +225,7 @@ export default function QaPage() {
         )}
         {!qa.checks && <p className={styles.oldNote}>예전 QA 결과라 실패 항목만 볼 수 있습니다.</p>}
         {phases.length === 0 && <Nothing>찾은 결함이 없습니다.</Nothing>}
-        {phases.length > 0 && shown.length === 0 && <p className={styles.oldNote}>{nowPhase}에서 {nowLabel} 판정을 받은 항목이 없습니다.</p>}
+        {phases.length > 0 && shown.length === 0 && <p className={styles.oldNote}>{phaseName(nowPhase)}에서 {nowLabel} 판정을 받은 항목이 없습니다.</p>}
         {shown.map((c, i) => {
           const issue = issueOf(c);
           return (

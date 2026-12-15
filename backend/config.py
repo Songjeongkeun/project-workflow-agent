@@ -81,8 +81,10 @@ QA_PORT_BASE = int(os.getenv("ORBIT_QA_PORT_BASE", "9500"))
 # QA 환경은 같은 서버의 A06만 연다. 비우면 DEPLOY_HOST를 쓴다.
 # DEPLOY_HOST가 공개 도메인이고 방화벽이 QA 포트를 막는 서버에서는 127.0.0.1로 둔다
 QA_HOST = os.getenv("ORBIT_QA_HOST", "").strip()
-# QA 1차 탐색 검사의 제한 시간(초)
+# QA 검사 하나(1차 탐색, 정적 보안, 동적 보안)마다의 제한 시간(초)
 QA_TIMEOUT = int(os.getenv("ORBIT_QA_TIMEOUT", "1800"))
+# QA의 정적·동적 보안 검사. false면 1차 탐색과 의존성 검사만 한다 (시간과 Codex 사용량을 줄일 때)
+QA_SECURITY_TESTS = os.getenv("ORBIT_QA_SECURITY_TESTS", "true").strip().lower() != "false"
 
 # -- 게시와 배포 대상 (04 6장, 7.3) --
 # 생성 서비스를 올릴 GitHub 테스트 저장소 "owner/name". 비어 있으면 게시(push)를 막는다
