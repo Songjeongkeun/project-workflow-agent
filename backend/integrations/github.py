@@ -183,6 +183,36 @@ def create_issue(repository: str, title: str, body: str) -> str:
     return r.json()["html_url"]
 
 
+def create_release(repository: str, tag: str, sha: str, name: str, body: str) -> dict:
+    """sha 커밋에 tag 태그를 달고 릴리스를 만든다. 같은 태그의 릴리스가 이미 있으면 그것을 돌려준다 (다시 시도).
+    돌려주는 값은 GitHub 릴리스 그대로 (html_url, upload_url, assets 등)."""
+    base = f"https://api.github.com/repos/{repository}/releases"
+    r = httpx.post(base, headers=_issue_headers(), timeout=30,
+                   json={"tag_name": tag, "target_commitish": sha, "name": name, "body": body})
+    if r.status_code == 422:  # 이미 있는 태그
+        found = httpx.get(f"{base}/tags/{tag}", headers=_issue_headers(), timeout=20)
+        if found.status_code == 200:
+            return found.json()
+    if r.status_code != 201:
+        raise McpError(f"릴리스를 만들지 못했습니다: {r.status_code} {r.text[:200]}")
+    return r.json()
+
+
+def upload_release_asset(release: dict, filename: str, content: bytes, label: str | None = None) -> None:
+    """릴리스에 PDF 파일을 붙인다. 같은 이름의 파일이 이미 있으면 건너뛴다.
+
+    GitHub는 파일 이름의 한글을 지운다. 이름은 영문으로 주고 한글은 label(목록에 보이는 이름)로 준다.
+    """
+    if any(a.get("name") == filename for a in release.get("assets") or []):
+        return
+    url = release["upload_url"].split("{", 1)[0]  # ".../assets{?name,label}" 꼴
+    params = {"name": filename, **({"label": label} if label else {})}
+    r = httpx.post(url, headers={**_issue_headers(), "Content-Type": "application/pdf"},
+                   params=params, content=content, timeout=60)
+    if r.status_code != 201:
+        raise McpError(f"릴리스 파일({filename})을 올리지 못했습니다: {r.status_code} {r.text[:200]}")
+
+
 def default_branch(repository: str) -> str:
     """저장소의 기본 브랜치 이름 (보통 main). PR의 받는 쪽으로 쓴다."""
     try:

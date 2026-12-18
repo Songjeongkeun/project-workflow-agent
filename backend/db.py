@@ -15,7 +15,7 @@ import config
 JSON_COLUMNS = {
     "deploy_target", "detail", "changed_ids", "impact", "reapproval_gates",
     "steps", "input_versions", "gates", "target", "limits", "failure", "waiting_input", "links",
-    "payload", "picks",
+    "payload", "picks", "files",
 }
 # 0/1로 저장하는 참·거짓 열
 BOOL_COLUMNS = {"required", "has_ui", "allowed"}
@@ -393,6 +393,26 @@ create table if not exists notion_pages (
     url varchar(500),
     created_at varchar(40) not null,
     unique (project_id, kind)
+);
+
+-- 06에 더한 것: 배포 이력. 배포(A05)가 끝날 때마다 프로젝트별 번호(v1, v2, …)를 올리고 그때의 문서 사본을 남긴다
+-- files: {올린 이름: DATA_DIR 기준 경로} (기획서·API 명세서·QA 보고서 PDF 사본)
+create table if not exists releases (
+    id integer primary key autoincrement,
+    project_id integer not null references projects(id),
+    run_id integer not null unique references runs(id),
+    number integer not null,
+    sha varchar(64),
+    deployment_url varchar(500),
+    planning_version integer,
+    tech_spec_version integer,
+    qa_summary varchar(500),
+    files text,
+    notes varchar(500),
+    github_url varchar(500),
+    github_error varchar(500),
+    created_at varchar(40) not null,
+    unique (project_id, number)
 );
 """
 

@@ -10,10 +10,12 @@ TITLES = {
     "tech_spec": "기술 명세",
     "checks": "검사 결과",
     "deploy": "배포 기록",
+    "releases": "배포 이력",
 }
+RELEASES_INTRO = "배포할 때마다 그때의 기획서·API 명세서·QA 보고서를 하위 페이지로 남깁니다. 위 '배포 기록'은 마지막 배포만 보여 줍니다."
 
 # 페이지 아이콘 (project = 프로젝트 상위 페이지)
-ICONS = {"project": "📁", "planning": "📋", "tech_spec": "🧩", "checks": "✅", "deploy": "🚢"}
+ICONS = {"project": "📁", "planning": "📋", "tech_spec": "🧩", "checks": "✅", "deploy": "🚢", "releases": "🗂️"}
 
 NOTICE = "Orbit이 자동으로 게시하는 문서입니다. 여기서 고친 내용은 Orbit에 반영되지 않습니다. 내용을 바꾸려면 Orbit에서 변경 요청을 하세요."
 
@@ -116,4 +118,15 @@ def deploy(run: dict, check: str, link: str) -> str:
         f"- 배포 ID: {run['deployment_id']}",
         f"- 배포 확인: {check}",
     ]
+    return "\n".join(lines) + "\n"
+
+
+def release(rel: dict, link: str, github: str | None) -> str:
+    """배포 이력의 배포 한 건. PDF는 페이지 아래에 붙는다."""
+    from services.releases import body
+
+    lines = [_head(f"배포 v{rel['number']}", link, "green_bg"), "## 이번 배포의 문서", "", body(rel)]
+    if github:
+        lines.append(f"- GitHub 릴리스: {github}")
+    lines += ["", "기획서·API 명세서 번호는 바뀐 때만 올라갑니다. 지난 배포와 같으면 그 문서는 바뀌지 않은 것입니다."]
     return "\n".join(lines) + "\n"
