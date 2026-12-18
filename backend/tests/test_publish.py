@@ -231,6 +231,34 @@ def test_auto_merge_failure_leaves_pr_open(client, monkeypatch, tmp_path):  # no
     assert "병합하지 못한 PR을 확인" in note["payload"]["text"]
 
 
+def test_qa_report_goes_to_qa_branch_and_gets_pull_request(client, monkeypatch, tmp_path):  # noqa: F811
+    """A06이 만든 QA 보고서 PDF는 A06/qa_agent 브랜치의 docs/qa/QA_보고서.pdf로 main 위에 올라가고, 배포 뒤 PR도 열린다."""
+    report = tmp_path / "qa" / "회의실_exploratory_qa.pdf"
+    report.parent.mkdir()
+    report.write_bytes(b"%PDF-1.4 qa")
+
+    def qa(ctx, sha):
+        return {**stubs.qa(ctx, sha), "report_path": str(report), "summary": "QA 결함 0건"}
+
+    monkeypatch.setitem(AGENTS, "qa", qa)
+    remote, main_sha, opened, run_id = _run_with_repository(client, monkeypatch, tmp_path)
+
+    branch = "A06/qa_agent"
+    assert gitops.git(remote, "merge-base", "main", branch) == main_sha
+    files = gitops.git(remote, "-c", "core.quotepath=false", "ls-tree", "-r", "--name-only", branch).split()
+    assert files == ["README.md", "docs/qa/QA_보고서.pdf"]
+    assert gitops.git(remote, "show", f"{branch}:docs/qa/QA_보고서.pdf") == "%PDF-1.4 qa"
+    assert f"실행 {run_id}" in gitops.git(remote, "log", "-1", "--format=%s", branch)
+    assert branch in [h for _, h, _ in opened]
+
+
+def test_no_qa_report_means_no_qa_branch(client, monkeypatch, tmp_path):  # noqa: F811
+    """QA 보고서를 만들지 못했으면(report_path 없음) A06 브랜치를 올리지 않는다."""
+    remote, _, opened, _ = _run_with_repository(client, monkeypatch, tmp_path)
+    assert "A06/qa_agent" not in gitops.git(remote, "branch", "--format=%(refname:short)").split()
+    assert "A06/qa_agent" not in [h for _, h, _ in opened]
+
+
 def test_design_branch_gets_figma_screen_images(client, monkeypatch, tmp_path):  # noqa: F811
     """FIGMA_TOKEN이 있으면 A02 브랜치에 화면 그림(2배 PNG)을 screens/ 아래로 같이 올린다. 받지 못한 그림만 빠진다."""
     from integrations import figma

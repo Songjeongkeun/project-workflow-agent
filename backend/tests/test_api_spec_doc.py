@@ -62,3 +62,18 @@ def test_revisions_section():
     for expected in ("5. 반려 뒤 수정 내역", "수정 1 (2026-12-10 15:00)", "G4 반려: 409 메시지를 바꿔 주세요", "app/loans.py", "메시지 수정"):
         assert expected in text, expected
     assert "반려 뒤 수정 내역" not in _texts(api_spec_doc.render_docx(SPEC))
+
+
+def test_written_time_is_korean_time(monkeypatch):
+    """서버 시간대가 UTC여도 명세서에 적는 시각은 한국 시간이다 (UTC 20:23 → 다음 날 05:23)."""
+    from datetime import datetime, timezone
+
+    utc = datetime(2026, 12, 14, 20, 23, tzinfo=timezone.utc)
+
+    class Fixed(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return utc.astimezone(tz) if tz else utc.replace(tzinfo=None)
+
+    monkeypatch.setattr(api_spec_doc, "datetime", Fixed)
+    assert "(2026-12-15 05:23)" in _texts(api_spec_doc.render_docx(SPEC))

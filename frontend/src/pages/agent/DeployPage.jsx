@@ -23,6 +23,9 @@ const passText = (results, confirmed = {}) => {
   return (passed === all.length ? `${passed}개 모두 통과` : `${all.length}개 중 ${passed}개 통과`) + (byHand ? ` (${byHand}개는 직접 확인)` : "");
 };
 
+// https 페이지 안에는 http 페이지를 띄울 수 없다 (브라우저가 혼합 콘텐츠로 막아 빈칸이 된다)
+const framable = (url) => !(window.location.protocol === "https:" && /^http:/i.test(url || ""));
+
 // A05 배포: 대화 없이 내용을 확인하고 승인한다. 끝나면 실행 중인 서비스를 보인다
 export default function DeployPage() {
   const { project, reloadProject, run, reloadRun } = useOutletContext();
@@ -163,7 +166,17 @@ export default function DeployPage() {
       <AgentLayout side={side} title="배포">
         <Sheet className={styles.web}>
           <p>{run.deployment_url}</p>
-          <iframe title="실행 중인 서비스" src={run.deployment_url} />
+          {framable(run.deployment_url) ? (
+            <iframe title="실행 중인 서비스" src={run.deployment_url} />
+          ) : (
+            <div className={styles.unframed}>
+              <b>이 화면 안에서는 서비스를 띄울 수 없어요</b>
+              <span>Orbit은 https, 배포한 서비스는 http 주소라 브라우저가 보안 때문에 막습니다. 새 창에서는 그대로 열립니다.</span>
+              <a className={`${styles.linkButton} ${styles.open}`} href={run.deployment_url} target="_blank" rel="noreferrer">
+                새 창에서 열기
+              </a>
+            </div>
+          )}
         </Sheet>
       </AgentLayout>
     );

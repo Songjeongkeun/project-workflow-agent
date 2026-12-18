@@ -141,6 +141,10 @@
 .web { flex: 1 0 auto !important; display: flex; flex-direction: column; }
 .web p { padding: 10px 20px; border-bottom: 1px solid var(--line); background: var(--wash); color: var(--muted); font-size: 13px; }
 .web iframe { flex: 1; width: 100%; min-height: 420px; border: 0; }
+.unframed { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; min-height: 420px; padding: 32px 24px; text-align: center; }
+.unframed b { font-size: 16px; }
+.unframed span { max-width: 440px; color: var(--muted); font-size: 14px; line-height: 1.6; }
+.unframed .open { min-width: 160px; margin: 8px 0 0; padding: 0 20px; }
 
 @media (max-width: 760px) {
   .rounds i:not(:nth-last-child(-n + 2)) { display: none; }

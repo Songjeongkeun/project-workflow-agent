@@ -303,3 +303,277 @@ def test_qa_url_uses_qa_host_and_falls_back_to_deploy_host(monkeypatch):
     assert a06_qa.qa_url(17) == "http://orbit.example.com:9517"
     monkeypatch.setattr(config, "QA_HOST", "127.0.0.1")
     assert a06_qa.qa_url(17) == "http://127.0.0.1:9517"
+
+
+# ── 정적·동적 보안 검사 ───────────────────────────────────
+
+# 실행기를 실제처럼 별도 프로세스로 띄우고, Codex와 Semgrep만 흉내 낸다 (팀원 코드의 schemas 이름이 Orbit 것과 겹치지 않는지도 본다)
+FAKE_SECURITY = """
+import importlib.util, json, sys
+runner, mode = sys.argv[1], sys.argv[2]
+spec = importlib.util.spec_from_file_location("qa_security_tests", runner)
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+asked = []
+
+def row(id_, status, kind, tool, source, quote):
+    return {"id": id_, "test_name": "-", "input_action": "-", "expected_result": "-", "actual_result": "봤다", "status": status,
+            "note": "메모", "evidence": [{"evidence_type": kind, "tool": tool, "source": source, "observation": quote}]}
+
+def codex(prompt, use_playwright=True, evidence_records=None, target_url=None, **kw):
+    asked.append("dynamic" if use_playwright else "static")
+    if not use_playwright:
+        return {"results": [row("SAST-03-01", "FAIL", "STATIC", "code-review", "app.py", "db.execute(query + name)"),
+                            row("SAST-03-02", "PASS", "STATIC", "code-review", "app.py", "여기 없는 코드입니다")]}
+    if mode == "dynamic_down":
+        raise RuntimeError("Playwright MCP 시작 실패")
+    evidence_records.append({"evidence_id": "PW-1", "success": True, "tool": "browser_snapshot", "observation": "관리자 화면에 들어왔습니다"})
+    seen = ("BROWSER", "browser_snapshot", target_url + "/admin", "관리자 화면에 들어왔습니다")
+    return {"results": [row("DAST-02-05", "PASS", *seen), row("DAST-05-04", "FAIL", *seen)]}
+
+m.static_tester.run_codex_with_approvals = m.dynamic_tester.run_codex_with_approvals = codex
+m.shutil.which = lambda name: None if mode == "no_semgrep" else name
+m.static_tester.run_semgrep = lambda workspace, timeout: {"status": "completed", "report": {"results": []}, "message": None}
+sys.argv = [runner, *sys.argv[3:]]
+code = m.main()
+print("ASKED", json.dumps(asked))
+raise SystemExit(code)
+"""
+
+
+def _run_security(tmp_path, mode):
+    import subprocess
+    import sys
+
+    source, run_dir = tmp_path / "src", tmp_path / "run"
+    source.mkdir(exist_ok=True)
+    (source / "app.py").write_text("def find(name):\n    return db.execute(query + name)\n", encoding="utf-8")
+    r = subprocess.run(
+        [sys.executable, "-X", "utf8", "-c", FAKE_SECURITY, str(a06_qa.QA_SECURITY_RUNNER), mode, "http://127.0.0.1:9503",
+         "--source", str(source), "--run-dir", str(run_dir)],
+        cwd=a06_qa.QA_SECURITY, capture_output=True, text=True, encoding="utf-8",
+    )
+    assert r.returncode == 0, r.stdout + r.stderr
+    load = lambda f: json.loads((run_dir / f).read_text(encoding="utf-8"))  # noqa: E731
+    return load("static_result.json"), load("dynamic_result.json"), json.loads(r.stdout.split("ASKED ")[1])
+
+
+def test_security_runner_judges_static_and_dynamic(tmp_path):
+    static, dynamic, asked = _run_security(tmp_path, "ok")
+    by_id = {r["id"]: r for r in static["results"] + dynamic["results"]}
+    assert asked == ["static", "dynamic"] and len(static["results"]) == len(dynamic["results"]) == 26
+    assert static["status"] == "fail" and by_id["SAST-03-01"]["status"] == "FAIL"
+    assert by_id["SAST-03-02"]["status"] == "NOT_TESTED"  # 근거로 든 코드가 실제 파일에 없으면 통과로 치지 않는다
+    assert dynamic["status"] == "pass" and by_id["DAST-02-05"]["status"] == "PASS"
+    # QA 환경은 늘 http라서 HTTPS 항목은 만든 서비스의 결함으로 보지 않는다
+    assert by_id["DAST-05-04"]["status"] == "NOT_TESTED" and "http로만" in by_id["DAST-05-04"]["note"]
+
+    # 같은 커밋을 다시 시도하면 끝낸 검사는 다시 하지 않는다
+    assert _run_security(tmp_path, "ok")[2] == []
+
+
+def test_security_runner_keeps_going_when_one_test_cannot_run(tmp_path):
+    static, dynamic, asked = _run_security(tmp_path, "no_semgrep")
+    assert static["status"] == "not_run" and "semgrep" in static["reason"] and asked == ["dynamic"]
+    assert {r["status"] for r in static["results"]} == {"NOT_TESTED"} and dynamic["status"] == "pass"
+
+    other = tmp_path / "other"
+    other.mkdir()
+    static, dynamic, _ = _run_security(other, "dynamic_down")
+    assert static["status"] == "fail" and dynamic["status"] == "error"  # Codex가 멈춘 것을 "못 함"으로 숨기지 않는다
+    # 오류로 끝난 검사만 다시 한다
+    assert _run_security(other, "ok")[2] == ["dynamic"]
+
+
+def test_security_defects_show_place_but_not_quoted_code(tmp_path):
+    """보안 결함은 이슈 본문에 파일만 적고 근거 원문은 적지 않는다 (비밀값이 섞일 수 있다)."""
+    (tmp_path / "exploratory_result.json").write_text(json.dumps({"results": [_result("PASS", "EXP-01-01", "접속")]}), encoding="utf-8")
+    row = _result("FAIL", "SAST-04-01", "민감정보 하드코딩")
+    row["evidence"] = [{"evidence_type": "STATIC", "tool": "code-review", "source": "app.py", "observation": "SECRET = 'abc123'"}]
+    (tmp_path / "static_result.json").write_text(json.dumps({"status": "fail", "reason": "", "results": [row]}), encoding="utf-8")
+    defects, counts, checks = a06_qa._defects(tmp_path)
+    assert [(d["id"], d["phase"]) for d in defects] == [("SAST-04-01", "정적 보안")]
+    assert "확인한 위치: app.py" in defects[0]["body"] and "abc123" not in defects[0]["body"]
+    assert counts == {"1차 탐색": {"PASS": 1}, "정적 보안": {"FAIL": 1}} and len(checks) == 2
+    assert a06_qa._marker(3, defects[0]) == "orbit-qa:p3:SAST-04-01"
+    assert a06_qa._fixed("SAST-04-01", {"SAST-04-01"}, []) and not a06_qa._fixed("DAST-01-01", {"SAST-04-01"}, [])
+
+
+def test_security_tests_never_stop_qa(tmp_path, monkeypatch):
+    """보안 검사 프로세스가 멈추거나 결과를 남기지 못해도 예외 없이 오류로 적는다."""
+    import subprocess
+
+    calls = []
+
+    def timeout(cmd, **kw):
+        calls.append(cmd)
+        raise subprocess.TimeoutExpired(cmd, 1)
+
+    monkeypatch.setattr(a06_qa.subprocess, "run", timeout)
+    parts = a06_qa._security_tests("http://x", tmp_path, tmp_path, tmp_path, {})
+    assert {p["status"] for p in parts.values()} == {"error"} and "제한 시간" in parts["정적 보안"]["reason"]
+
+    # 정적은 끝내고 동적에서 멈췄으면 정적 결과는 살린다
+    (tmp_path / "static_result.json").write_text(json.dumps({"status": "pass", "reason": "", "results": []}), encoding="utf-8")
+    parts = a06_qa._security_tests("http://x", tmp_path, tmp_path, tmp_path, {})
+    assert [p["status"] for p in parts.values()] == ["pass", "error"]
+
+    calls.clear()
+    monkeypatch.setattr(a06_qa.config, "QA_SECURITY_TESTS", False)
+    parts = a06_qa._security_tests("http://x", tmp_path, tmp_path, tmp_path, {})
+    assert calls == [] and {p["status"] for p in parts.values()} == {"not_run"}
+
+
+def test_security_status_and_summary():
+    part = lambda s: {"status": s, "reason": ""}  # noqa: E731
+    parts = {"의존성": part("pass"), "정적 보안": part("fail"), "동적 보안": part("error")}
+    counts = {"정적 보안": {"FAIL": 1, "PASS": 20, "NOT_TESTED": 2, "NOT_APPLICABLE": 3}}
+    assert a06_qa._security_summary(parts, counts) == "의존성 통과, 정적 실패 1·통과 20·못 함 2, 동적 오류"
+    assert a06_qa._security_status(parts) == "fail"
+    assert a06_qa._security_status({"의존성": part("pass"), "정적 보안": part("not_run")}) == "not_run"
+    assert a06_qa._security_status({"의존성": part("pass"), "정적 보안": part("pass")}) == "pass"
+
+
+def test_qa_puts_security_results_in_output_and_report(tmp_path, monkeypatch):
+    """qa() 전체: 탐색 → 의존성 → 정적·동적 → 보고서 다시 만들기 → 환경 내리기. 보고서는 실제로 만든다."""
+    from pypdf import PdfReader
+
+    order, folder = [], tmp_path / "checkout"
+    real_run_qa = a06_qa._run_qa
+
+    def checkout(root, target, sha):
+        target.mkdir(parents=True)
+        (target / "docker-compose.yml").write_text("services: {}", encoding="utf-8")
+
+    def run_qa(name, url, out):
+        order.append("보고서" if list(out.glob("runs/*/security.json")) else "탐색")
+        if order == ["탐색"]:
+            run_dir = out / "runs" / "1"
+            run_dir.mkdir(parents=True)
+            items = json.loads((a06_qa.QA_DIR / "exploratory_test/checklists/exploratory_checklist.json").read_text(encoding="utf-8"))["items"]
+            rows = [{**_result("PASS", i["id"], i["test_name"]), "evidence_ids": []} for i in items]
+            (run_dir / "exploratory_result.json").write_text(json.dumps({"evidence_log": "-", "results": rows}), encoding="utf-8")
+            return run_dir
+        return real_run_qa(name, url, out)
+
+    def security_tests(url, source, run_dir, out, requirements):
+        assert requirements["out_of_scope"] == ["로그인", "참가비 결제"]
+        order.append("정적·동적")
+        for file, row in (("static_result.json", _result("FAIL", "SAST-03-01", "SQL Injection")),
+                          ("dynamic_result.json", _result("PASS", "DAST-02-05", "직접 URL 접근"))):
+            (run_dir / file).write_text(json.dumps({"status": "-", "reason": "", "results": [row]}), encoding="utf-8")
+        return {"정적 보안": {"status": "fail", "reason": ""}, "동적 보안": {"status": "pass", "reason": ""}}
+
+    monkeypatch.setattr(a06_qa.config, "DATA_DIR", tmp_path / "data")
+    monkeypatch.setattr(a06_qa.config, "USE_CONTAINER", False)
+    monkeypatch.setattr(a06_qa, "workspace_dir", lambda pid: tmp_path / "demo")
+    monkeypatch.setattr(a06_qa, "_checkout", checkout)
+    monkeypatch.setattr(a06_qa, "_compose_up", lambda *a: None)
+    monkeypatch.setattr(a06_qa, "_wait_ready", lambda *a: None)
+    monkeypatch.setattr(a06_qa, "_compose_down", lambda *a: order.append("내림"))
+    monkeypatch.setattr(a06_qa, "_run_qa", run_qa)
+    monkeypatch.setattr(a06_qa, "_security", lambda *a: order.append("의존성") or ("pass", [], []))
+    monkeypatch.setattr(a06_qa, "_security_tests", security_tests)
+    ctx = {"project_id": 3, "run_id": 1, "planning": PLANNING, "target": {}}
+    out = a06_qa.qa(ctx, "a" * 40)
+
+    assert order == ["탐색", "의존성", "정적·동적", "보고서", "내림"]
+    assert out["security_status"] == "fail" and list(out["security"]) == ["의존성", "정적 보안", "동적 보안"]
+    assert [d["id"] for d in out["defects"]] == ["SAST-03-01"] and out["defect_count"] == 1
+    assert out["summary"].endswith("보안 검사: 의존성 통과, 정적 실패 1, 동적 통과 1")
+    text = "".join(p.extract_text() for p in PdfReader(out["report_path"]).pages)
+    assert "SAST-03-01" in text and "DAST-02-05" in text and "EXP-01-01" in text
+
+
+def test_static_codex_command_has_transport():
+    """Codex 설정에 playwright가 없는 서버에서도 정적 검사의 Codex가 뜨게 실행 명령을 함께 준다."""
+    code = """
+import subprocess, sys
+sys.path.insert(0, sys.argv[1])
+import qa_security_tests as m
+seen = []
+subprocess.Popen = lambda command, **kw: seen.append(command)
+off = ["codex", "-c", "mcp_servers.playwright.enabled=false"]
+m.codex_app_server.subprocess.Popen(off)
+m.codex_app_server.subprocess.Popen(["codex", "-c", "mcp_servers.playwright.enabled=true"])
+assert seen[0] == off + ["-c", "mcp_servers.playwright.command=npx"], seen
+assert len(seen[1]) == 3, seen
+"""
+    import subprocess
+    import sys
+
+    agents = a06_qa.QA_SECURITY_RUNNER.parent
+    done = subprocess.run([sys.executable, "-c", code, str(agents)], capture_output=True, text=True, encoding="utf-8")
+    assert done.returncode == 0, done.stderr
+
+
+PLANNING = {
+    "overview": {"project_name": "행사 신청", "team_members": ["김하나"]},
+    "user_problem": {"target_users": "운영진과 직원"},
+    "release_scope": {
+        "features": [
+            {"id": "FEAT-001", "name": "행사 등록", "behavior_and_value": "행사를 올린다.", "included_in_release": True, "done_criteria": ["목록에 보인다."]},
+            {"id": "FEAT-002", "name": "통계", "behavior_and_value": "다음에 만든다.", "included_in_release": False},
+        ],
+        "out_of_scope": ["로그인", "참가비 결제"],
+    },
+    "policies": {"eligibility_and_permissions": "사내망에 접속한 직원은 누구나 행사를 등록할 수 있다."},
+    "release_plan": {"schedule": "1월"},
+}
+
+
+def test_security_tests_get_confirmed_requirements(tmp_path, monkeypatch):
+    """보안 검사에 필요한 요구사항만 추려 파일로 넘긴다."""
+    req = a06_qa._requirements(PLANNING)
+    assert [f["name"] for f in req["features"]] == ["행사 등록"] and req["out_of_scope"] == ["로그인", "참가비 결제"]
+    assert "김하나" not in json.dumps(req, ensure_ascii=False) and "release_plan" not in req and "data_rules" not in req
+    assert a06_qa._requirements({}) == {}
+
+    commands = []
+    monkeypatch.setattr(a06_qa.config, "QA_SECURITY_TESTS", True)
+    monkeypatch.setattr(a06_qa.subprocess, "run", lambda cmd, **kw: commands.append(cmd) or a06_qa.subprocess.CompletedProcess(cmd, 0, "", ""))
+    a06_qa._security_tests("http://x", tmp_path, tmp_path, tmp_path, req)
+    a06_qa._security_tests("http://x", tmp_path, tmp_path, tmp_path, {})
+    assert commands[0][-2:] == ["--requirements", str(tmp_path / "requirements.json")] and "--requirements" not in commands[1]
+    assert json.loads((tmp_path / "requirements.json").read_text(encoding="utf-8")) == req
+
+
+def test_security_runner_uses_requirements(tmp_path):
+    """요구사항이 지시문에 들어가고, 요구사항을 이유로 뺀 판정은 인용문이 실제 요구사항에 있을 때만 인정한다."""
+    import subprocess
+    import sys
+
+    path = tmp_path / "requirements.json"
+    path.write_text(json.dumps(a06_qa._requirements(PLANNING), ensure_ascii=False), encoding="utf-8")
+    code = """
+import json, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import qa_security_tests as m
+req = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
+m._add_requirements(req)
+load = lambda t: m.load_checklist(t.CHECKLIST_PATH)
+static = m.static_tester.build_prompt(workspace=Path("."), checklist=load(m.static_tester), scan={"status": "completed", "report": {}, "message": None})
+dynamic = m.dynamic_tester.build_prompt("http://x", Path("."), load(m.dynamic_tester), m._not_tested(m.static_tester.CHECKLIST_PATH, "-"))
+for text, own in ((static, "SAST-01-01"), (dynamic, "DAST-01-01")):
+    assert text.count("[확정한 요구사항]") == 1 and "참가비 결제" in text and own in text
+
+notes = ['요구사항 근거: "로그인" 사내망 밖에서는 "누구나" 볼 수 있다.',
+         '요구사항 근거: "사내망에 접속한 직원은 누구나 행사를 등록할 수 있다."',
+         '요구사항 근거: "보안 헤더는 만들지 않는다"',
+         '요구사항 근거: "누구나"',
+         '요구사항 근거: 로그인은 제외',
+         '파일 업로드 기능이 없다.']
+results = m._not_tested(m.static_tester.CHECKLIST_PATH, "-")
+for r, note in zip(results.results, notes):
+    r.status, r.note = m.TestStatus.NOT_APPLICABLE, note
+fail = results.results[len(notes)]
+fail.status, fail.note = m.TestStatus.FAIL, '요구사항 근거: "없는 문장입니다"'
+m._check_requirement_quotes(results, req)
+print("GOT", json.dumps([r.status.value for r in results.results[:len(notes) + 1]]))
+"""
+    agents = a06_qa.QA_SECURITY_RUNNER.parent
+    r = subprocess.run([sys.executable, "-X", "utf8", "-c", code, str(agents), str(path)], capture_output=True, text=True, encoding="utf-8")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert json.loads(r.stdout.split("GOT ")[1]) == [
+        "NOT_APPLICABLE", "NOT_APPLICABLE", "NOT_TESTED", "NOT_TESTED", "NOT_TESTED", "NOT_APPLICABLE", "FAIL"]

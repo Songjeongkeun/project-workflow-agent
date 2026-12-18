@@ -25,6 +25,8 @@
 .user details p { margin-top: 6px; }
 .quiet { color: var(--muted); }
 .failed { color: var(--bad); }
+.more summary { width: fit-content; margin-top: 2px; color: var(--muted); font-size: 13px; font-weight: 600; cursor: pointer; }
+.more p { margin-top: 6px; }
 
 .composer { margin-block: 12px 18px; padding: 13px 14px; border: 1px solid var(--edge); border-radius: 14px; background: #fbfbfe; box-shadow: 0 2px 5px rgb(29 34 48 / 3%); }
 .composer:focus-within { border-color: #8287bb; box-shadow: 0 0 0 3px #f1f1fc; }

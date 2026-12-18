@@ -5,7 +5,7 @@ PDF 변환은 기획서와 같은 함수(planning_agent의 convert_docx_to_pdf, 
 """
 
 import re
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from io import BytesIO
 
 from docx import Document
@@ -16,6 +16,7 @@ from docx.shared import Inches, Pt, RGBColor
 FILENAME = "API_명세서.pdf"  # 작업 공간 docs/ 아래와 Notion 첨부에 쓰는 이름
 INK = RGBColor(0x22, 0x22, 0x22)
 MUTED = RGBColor(0x66, 0x66, 0x66)
+KST = timezone(timedelta(hours=9), "KST")  # 서버 시간대(UTC)와 상관없이 문서에는 한국 시간을 적는다
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")  # Word XML에 넣을 수 없는 글자
 
 
@@ -91,7 +92,7 @@ def render_docx(spec: dict, *, title: str = "API 명세서", font_name: str = "M
     doc = Document()
     _format(doc, font_name)
     doc.add_paragraph(title, style="Title")
-    note = doc.add_paragraph(f"Orbit A03이 기술 명세로 만든 문서입니다. 코드와 같은 커밋에 들어 있습니다. ({datetime.now():%Y-%m-%d %H:%M})")
+    note = doc.add_paragraph(f"Orbit A03이 기술 명세로 만든 문서입니다. 코드와 같은 커밋에 들어 있습니다. ({datetime.now(KST):%Y-%m-%d %H:%M})")
     note.runs[0].font.color.rgb = MUTED
 
     apis = spec.get("apis") or []

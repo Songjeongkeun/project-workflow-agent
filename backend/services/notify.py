@@ -22,7 +22,7 @@ from datetime import datetime, timedelta, timezone
 
 import config
 from db import fetch_all, fetch_one, get_connection, insert, now, update
-from services import artifacts, members, notion_docs
+from services import artifacts, members, notion_docs, releases
 
 log = logging.getLogger(__name__)
 
@@ -80,7 +80,7 @@ def enqueue(conn, project_id: int, event: str, key: str, text: str, *,
 
 
 def publish(conn, project_id: int, event: str, key: str, kind: str, markdown: str, *,
-            run_id: int | None = None, version_id: int | None = None) -> int:
+            run_id: int | None = None, version_id: int | None = None, extra: dict | None = None) -> int:
     """Notion 문서 게시를 쌓는다. NOTION_TOKEN과 NOTION_PARENT_PAGE가 없으면 쌓지 않는다.
 
     kind      : 문서 종류. 프로젝트마다 종류별로 페이지 하나를 두고 내용을 바꿔 간다
@@ -88,7 +88,7 @@ def publish(conn, project_id: int, event: str, key: str, kind: str, markdown: st
     """
     if not config.notion_on():
         return 0
-    payload = {"kind": kind, "markdown": markdown, "version_id": version_id}
+    payload = {"kind": kind, "markdown": markdown, "version_id": version_id, **(extra or {})}
     try:
         insert(
             conn, "notifications",
@@ -290,6 +290,16 @@ def deployed(conn, run: dict, check: str) -> None:
             notion_docs.deploy(run, check, record), run_id=run["id"])
 
 
+def release(conn, run: dict, rel: dict) -> None:
+    """배포 기록 → Notion "배포 이력" 아래에 배포마다 하위 페이지 (그때의 기획서·API 명세서·QA 보고서 PDF를 붙인다)."""
+    p = _project(conn, run["project_id"])
+    record = link("/projects/" + str(p["id"]) + "/runs/" + str(run["id"]))
+    title = f"배포 v{rel['number']} · {releases.day(rel['created_at'])}"
+    publish(conn, p["id"], "deployed", f"run{run['id']}-release", f"release{rel['number']}",
+            notion_docs.release(rel, record, releases.github_url(p, rel["number"])), run_id=run["id"],
+            extra={"title": title, "files": rel["files"] or {}})
+
+
 PR_STATUS = {"opened": "새로 엶", "already": "이미 열려 있음"}
 PR_MERGE = {"merged": "main에 병합함", "already": "다른 PR로 함께 병합됨", "failed": "병합하지 못함, 확인 필요"}
 
@@ -412,19 +422,24 @@ def _publish_notion(row: dict, notion) -> None:
         with get_connection() as conn:
             name = _project(conn, pid)["name"]
         project = make("project", notion.page_id_of(config.NOTION_PARENT_PAGE), name, notion_docs.NOTICE)
-    page = page_of(kind) or make(kind, project["page_id"], notion_docs.TITLES.get(kind, kind))
-
-    # 페이지 내용을 통째로 바꾼 뒤 붙이므로 늘 최신 PDF 하나만 남는다
-    pdf_name, pdf_path = {
-        "planning": ("기획서.pdf", artifacts.planning_pdf(pid)),  # A01. 지금 기획서로 만든 것만 (임시 A01은 만들지 않는다)
-        "tech_spec": ("API_명세서.pdf", config.DATA_DIR / "code_agent" / "outputs" / f"p{pid}_api_spec.pdf"),  # A03 (a03_developer.api_pdf_path)
-    }.get(kind, (None, None))
-    pdf = pdf_path.read_bytes() if pdf_path and pdf_path.exists() else None
+    if kind.startswith("release") and kind[len("release"):].isdigit():
+        # 배포 기록: "배포 이력" 페이지(내용을 바꾸지 않는다) 아래에 배포마다 하위 페이지. 배포 순간의 PDF 사본을 붙인다
+        history = page_of("releases") or make("releases", project["page_id"], notion_docs.TITLES["releases"], notion_docs.RELEASES_INTRO)
+        page = page_of(kind) or make(kind, history["page_id"], row["payload"].get("title") or kind)
+        pdfs = [(name, config.DATA_DIR / rel) for name, rel in (row["payload"].get("files") or {}).items()]
+    else:
+        page = page_of(kind) or make(kind, project["page_id"], notion_docs.TITLES.get(kind, kind))
+        # 페이지 내용을 통째로 바꾼 뒤 붙이므로 늘 최신 PDF 하나만 남는다
+        pdfs = [{
+            "planning": ("기획서.pdf", artifacts.planning_pdf(pid)),  # A01. 지금 기획서로 만든 것만 (임시 A01은 만들지 않는다)
+            "tech_spec": ("API_명세서.pdf", config.DATA_DIR / "code_agent" / "outputs" / f"p{pid}_api_spec.pdf"),  # A03 (a03_developer.api_pdf_path)
+        }.get(kind, (None, None))]
+    pdfs = [(name, path.read_bytes()) for name, path in pdfs if path and path.exists()]
 
     try:
         notion.replace_markdown(page["page_id"], row["payload"]["markdown"])
-        if pdf:
-            notion.add_pdf(page["page_id"], pdf_name, pdf)
+        for name, content in pdfs:
+            notion.add_pdf(page["page_id"], name, content)
     except Exception as e:
         if notion.is_missing(e):  # Notion에서 페이지를 지웠다 → 기록을 지워 다음 시도 때 새로 만든다
             with get_connection() as conn:

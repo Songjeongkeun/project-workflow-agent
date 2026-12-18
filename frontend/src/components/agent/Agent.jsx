@@ -55,6 +55,35 @@ function Marked({ text, refs }) {
   return text.split(pattern).map((part, i) => (i % 2 ? <mark key={i}>{part}</mark> : part));
 }
 
+// 긴 글은 앞부분만 보이고 나머지는 접는다. 빈 줄이 있으면 그 앞까지(예: 실패 이유 한 줄), 없으면 첫 줄까지 보인다
+function splitLong(body) {
+  if (body.length <= 300) return [body, ""];
+  const blank = body.indexOf("\n\n");
+  const at = blank > 0 && blank <= 300 ? blank : body.indexOf("\n");
+  if (at <= 0 || at > 300) return [body, ""];
+  return [body.slice(0, at), body.slice(at).trim()];
+}
+
+function AgentMessage({ m, refs }) {
+  const [head, rest] = splitLong(m.body);
+  return (
+    <div className={styles.agent}>
+      <small>Orbit</small>
+      <p className={m.failed ? styles.failed : ""}>
+        <Marked text={head} refs={refs} />
+      </p>
+      {rest && (
+        <details className={styles.more}>
+          <summary>자세히 보기</summary>
+          <p>
+            <Marked text={rest} refs={refs} />
+          </p>
+        </details>
+      )}
+    </div>
+  );
+}
+
 // 대화. messages = [{ id, sender, author, body, failed }], working = 지금 하고 있는 일
 export function Log({ messages, refs = [], working, empty }) {
   const { me } = useContext(AuthContext);
@@ -74,12 +103,7 @@ export function Log({ messages, refs = [], working, empty }) {
       )}
       {messages.map((m) =>
         m.sender === "agent" ? (
-          <div key={m.id} className={styles.agent}>
-            <small>Orbit</small>
-            <p className={m.failed ? styles.failed : ""}>
-              <Marked text={m.body} refs={m === lastAgent ? refs : []} />
-            </p>
-          </div>
+          <AgentMessage key={m.id} m={m} refs={m === lastAgent ? refs : []} />
         ) : (
           <div key={m.id} className={styles.user}>
             <small>{m.author === me.name ? "나" : m.author}</small>
