@@ -46,9 +46,7 @@ flowchart LR
 
 ## 로컬 데모
 
-**Python 3.12 · Node.js 20 이상**이 필요합니다. 기본 설정에서는 모의 에이전트가 미리 준비된 결과를 반환합니다. API 키 없이 승인 흐름을 확인할 수 있으며, 실제 코드를 생성하거나 서비스를 배포하지 않습니다.
-
-**1. 백엔드** · 저장소 루트에서 실행합니다. 데모 계정은 로컬에서만 사용하세요.
+**1. 백엔드** ·
 
 ```bash
 cd backend
@@ -61,8 +59,7 @@ python -m uvicorn main:app --reload
 
 Windows PowerShell에서는 `source .venv/bin/activate` 대신 `.\.venv\Scripts\Activate.ps1`을 실행합니다.
 
-**2. 프런트엔드** · 새 터미널을 열고 저장소 루트에서 실행합니다.
-
+**2. 프런트엔드** · 
 ```bash
 cd frontend
 npm install
