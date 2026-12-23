@@ -89,11 +89,11 @@ LangGraph를 활용해 여섯 개의 AI 에이전트의 실행 순서와 상태�
 
 | 팀원 | 주요 기여 |
 | --- | --- |
-| [@Songjeongkeun](https://github.com/Songjeongkeun) | LangGraph 실행 제어, 에이전트 연동, MCP 권한 관리, 검토·배포 화면 |
-| [@YsuY](https://github.com/YsuY) | 기획 에이전트의 요구사항 검증과 추가 질문 생성 |
-| [@yasd5](https://github.com/yasd5) | 화면 설계 에이전트의 Figma 시안 생성·수정, QA 탐색·보안 검사 |
-| [@JuYoung710](https://github.com/JuYoung710) | 개발 에이전트의 코드 생성과 대화 기반 수정 |
-| [@Shim-HyoungJoon](https://github.com/Shim-HyoungJoon) | 배포 전 테스트 에이전트와 QA 에이전트 개발 |
+| [송정근](https://github.com/Songjeongkeun) | LangGraph 실행 제어, 에이전트 연동, MCP 권한 관리, 검토·배포 화면 |
+| [양수연](https://github.com/YsuY) | 기획 에이전트의 요구사항 검증과 추가 질문 생성 |
+| [양나영](https://github.com/yasd5) | 화면 설계 에이전트의 Figma 시안 생성·수정, QA 탐색·보안 검사 |
+| [조주영](https://github.com/JuYoung710) | 개발 에이전트의 코드 생성과 대화 기반 수정 |
+| [심형준](https://github.com/Shim-HyoungJoon) | 배포 전 테스트 에이전트와 QA 에이전트 개발 |
 
 ## 관련 문서
 
