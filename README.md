@@ -85,6 +85,16 @@ LangGraph를 활용해 여섯 개의 AI 에이전트의 실행 순서와 상태�
 | 실행 환경 | Docker, AWS Lightsail | 생성한 서비스의 테스트·배포 환경 분리 및 Orbit 서버 운영 |
 | 도구 연동 | MCP, GitHub, Slack, Notion | 작업 권한 관리, 브랜치 게시, 알림 및 배포 기록 공유 |
 
+## 팀원별 역할
+
+| 팀원 | 주요 기여 |
+| --- | --- |
+| [@Songjeongkeun](https://github.com/Songjeongkeun) | LangGraph 실행 제어, 에이전트 연동, MCP 권한 관리, 검토·배포 화면 |
+| [@YsuY](https://github.com/YsuY) | 기획 에이전트의 요구사항 검증과 추가 질문 생성 |
+| [@yasd5](https://github.com/yasd5) | 화면 설계 에이전트의 Figma 시안 생성·수정, QA 탐색·보안 검사 |
+| [@JuYoung710](https://github.com/JuYoung710) | 개발 에이전트의 코드 생성과 대화 기반 수정 |
+| [@Shim-HyoungJoon](https://github.com/Shim-HyoungJoon) | 배포 전 테스트 에이전트와 QA 에이전트 개발 |
+
 ## 관련 문서
 
 - **기획과 화면** · [프로젝트 기획서](./01_프로젝트_기획서_v2.3.docx) · [기능 명세서](./02_기능_명세서_v2.3.docx) · [화면 설계서](./05_화면_계획_v2.3.docx)
