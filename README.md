@@ -19,8 +19,18 @@
 </p>
 
 <p align="center">
-  <a href="./05_화면_계획_v2.3.docx">화면 설계서</a> · <a href="#개발-흐름">개발 흐름</a> · <a href="#설계-과정에서-고민한-점">설계 과정에서 고민한 점</a> · <a href="./docs/Orbit_코드_안내서.pdf">코드 안내서</a>
+  <a href="#시연-화면">시연 화면</a> · <a href="#개발-흐름">개발 흐름</a> · <a href="#설계-과정에서-고민한-점">설계 과정에서 고민한 점</a> · <a href="./docs/Orbit_코드_안내서.pdf">코드 안내서</a>
 </p>
+
+## 시연 화면
+
+Orbit으로 사내 **분실물센터**를 만든 과정입니다. 기획서와 화면 시안을 검토하고, QA에서 발견한 모바일 화면 잘림 문제를 배포 전에 수정할지 결정합니다.
+
+| 01. 기획서 검토 | 02. 화면 설계안 검토 |
+| :---: | :---: |
+| [![분실물 등록과 반환 조건을 정리한 기획서](./docs/screenshots/planning.png)](./docs/screenshots/planning.png) | [![분실물 목록 시안과 화면별 수정 요청 창](./docs/screenshots/design.png)](./docs/screenshots/design.png) |
+| **03. QA 결과와 수정 항목 선택** | **04. 완성된 분실물센터** |
+| [![모바일에서 안내 문구가 잘리는 문제와 수정 항목 선택 화면](./docs/screenshots/qa-review.png)](./docs/screenshots/qa-review.png) | [![분실물을 검색하고 주인에게 돌려준 기록을 남기는 서비스](./docs/screenshots/lost-and-found.png)](./docs/screenshots/lost-and-found.png) |
 
 ## 주요 기능
 
