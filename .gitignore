@@ -16,7 +16,8 @@ frontend/.vite/
 *.tsbuildinfo
 
 # 개인 설정
-.claude/settings.local.json
+.claude/
+.vscode/
 *.log
 
 # code_agent (A03) 입력, 결과, 백업
